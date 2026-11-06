@@ -1,0 +1,895 @@
+/* ==========================================================================
+   QUICKORA WEB — HOMEPAGE PREMIUM MODERN UI
+   Color Tokens:
+     Primary Magenta: #c028d7
+     Dark Purple: #9e00b5
+     Deep Purple: #7c008e
+     Accent Lime: #aef500 / #b0f800 / #131f00
+     Canvas: #F8FAFC
+     Card Surface: #FFFFFF
+     Heading & Text: #0F172A / #1b1b20
+     Subtext: #64748B
+     Borders: rgba(226, 232, 240, 0.9)
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200');
+
+.quickora-home-portal {
+  min-height: 100vh;
+  background-color: #F8FAFC;
+  font-family: 'Satoshi', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #0F172A;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Material Symbols Default Helper */
+.quickora-home-portal .material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  display: inline-block;
+  line-height: 1;
+  text-transform: none;
+  letter-spacing: normal;
+  word-wrap: normal;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+/* ── 2. Main Page Layout ── */
+.home-main-scrollable {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 20px 100px;
+  background-color: #F8FAFC;
+  box-sizing: border-box;
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .home-main-scrollable {
+    padding-top: 16px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+.home-content-stack {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+/* ── 3. Search & Filter Bar ── */
+.home-search-bar-wrap {
+  margin-top: 10px;
+  width: 100%;
+}
+
+.home-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: #FFFFFF;
+  border-radius: 14px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  padding: 10px 14px;
+  transition: all 0.2s ease;
+}
+
+.home-search-box:focus-within {
+  border-color: #9E00B5;
+  box-shadow: 0 4px 16px rgba(158, 0, 181, 0.12), 0 0 0 3px rgba(158, 0, 181, 0.08);
+}
+
+.search-input-field {
+  width: 100%;
+  background: transparent;
+  color: #0F172A;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  outline: none;
+  font-family: inherit;
+}
+
+.search-input-field::placeholder {
+  color: #94A3B8;
+}
+
+.search-action-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-left: 8px;
+}
+
+.search-clear-icon-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #64748B;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.search-filter-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #9E00B5;
+  background: #FBF0FD;
+  border: 1px solid rgba(158, 0, 181, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.search-filter-icon-btn:hover {
+  background: #F6E5FC;
+  border-color: #9E00B5;
+}
+
+/* ── 4. HERO PROMOTIONAL BANNER ── */
+.home-hero-banner-card {
+  margin-top: 20px;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 12px 32px -4px rgba(158, 0, 181, 0.35);
+  border: 1px solid rgba(243, 196, 250, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%);
+  padding: 28px 36px;
+  box-sizing: border-box;
+}
+
+.hero-banner-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  z-index: 2;
+}
+
+.hero-special-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #FFFFFF;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 4px 14px;
+  border-radius: 9999px;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.hero-banner-title {
+  margin: 12px 0 0;
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: #FFFFFF;
+}
+
+.hero-banner-subtitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 500;
+  max-width: 480px;
+  line-height: 1.4;
+}
+
+.hero-banner-cta-btn {
+  margin-top: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #AEF500;
+  color: #131F00;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 14px rgba(174, 245, 0, 0.35);
+  width: fit-content;
+}
+
+.hero-banner-cta-btn:hover {
+  background: #B6F80B;
+  transform: translateY(-1px) scale(1.02);
+}
+
+.hero-banner-cta-btn:active {
+  transform: scale(0.98);
+}
+
+.hero-banner-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  z-index: 2;
+}
+
+.hero-voucher-card {
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 16px;
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.hero-voucher-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(174, 245, 0, 0.2);
+  border: 1px solid rgba(174, 245, 0, 0.55);
+  color: #AEF500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hero-voucher-text-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.hero-voucher-discount-val {
+  font-size: 22px;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.hero-voucher-code-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .home-hero-banner-card {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 22px;
+    gap: 18px;
+  }
+  .hero-banner-title {
+    font-size: 28px;
+  }
+  .hero-banner-right {
+    width: 100%;
+  }
+  .hero-voucher-card {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* ── 6. Transport Services ── */
+.home-section-container {
+  margin-top: 32px;
+  width: 100%;
+}
+
+.section-headline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.section-main-heading {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0F172A;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.section-subtext {
+  font-size: 12px;
+  color: #64748B;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.section-see-all-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9E00B5;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+  padding: 0;
+}
+
+.section-see-all-link:hover {
+  color: #7C008E;
+  text-decoration: underline;
+}
+
+.transport-services-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .transport-services-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.transport-action-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #FFFFFF;
+  border-radius: 16px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+
+.transport-action-card.taxi-card:hover {
+  border-color: #9E00B5;
+  box-shadow: 0 6px 20px rgba(158, 0, 181, 0.12);
+  transform: translateY(-2px);
+}
+
+.transport-action-card.parcel-card:hover {
+  border-color: #16A34A;
+  box-shadow: 0 6px 20px rgba(22, 163, 74, 0.12);
+  transform: translateY(-2px);
+}
+
+.transport-card-left-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Icon Squircles */
+.transport-icon-squircle {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.taxi-squircle {
+  background: #FBF0FD;
+  border: 1px solid #F3E8FF;
+  color: #9E00B5;
+}
+
+.parcel-squircle {
+  background: #F0FDF4;
+  border: 1px solid #DCFCE7;
+  color: #16A34A;
+}
+
+.transport-action-card:hover .transport-icon-squircle {
+  transform: scale(1.05);
+}
+
+.transport-title-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.transport-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0;
+  transition: color 0.2s;
+}
+
+.taxi-card:hover .transport-card-title {
+  color: #9E00B5;
+}
+
+.parcel-card:hover .transport-card-title {
+  color: #16A34A;
+}
+
+.transport-card-desc {
+  font-size: 12px;
+  color: #64748B;
+  font-weight: 500;
+  margin: 3px 0 0;
+}
+
+.transport-circle-arrow {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #E2E8F0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94A3B8;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.taxi-card:hover .transport-circle-arrow {
+  border-color: #9E00B5;
+  color: #9E00B5;
+  background: #FBF0FD;
+  transform: translateX(2px);
+}
+
+.parcel-card:hover .transport-circle-arrow {
+  border-color: #16A34A;
+  color: #16A34A;
+  background: #F0FDF4;
+  transform: translateX(2px);
+}
+
+/* ── 7. Store Grids (Restaurants & Groceries) ── */
+.stores-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+@media (min-width: 640px) {
+  .stores-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .stores-cards-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.store-modern-card {
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+}
+
+.store-modern-card:hover {
+  border-color: rgba(192, 40, 215, 0.6);
+  box-shadow: 0 12px 28px rgba(192, 40, 215, 0.15);
+  transform: translateY(-2px);
+}
+
+.store-image-container {
+  position: relative;
+  width: 100%;
+  height: 176px;
+  overflow: hidden;
+  background-color: #F1F5F9;
+}
+
+.store-image-container.grocery-height {
+  height: 160px;
+}
+
+.store-featured-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s ease;
+}
+
+.store-modern-card:hover .store-featured-img {
+  transform: scale(1.05);
+}
+
+.store-tag-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.badge-magenta {
+  background: #c028d7;
+  color: #FFFFFF;
+}
+
+.badge-purple {
+  background: #9E00B5;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(158, 0, 181, 0.25);
+}
+
+.badge-green {
+  background: #16A34A;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+}
+
+.badge-express-grocery {
+  background: #FFFFFF;
+  color: #9E00B5;
+  border: 1px solid rgba(158, 0, 181, 0.2);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+.store-time-pill {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.store-card-body-content {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  justify-content: space-between;
+}
+
+.store-header-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.store-title-text {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.2s;
+}
+
+.store-modern-card:hover .store-title-text {
+  color: #9E00B5;
+}
+
+.store-rating-badge {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: #FBF0FD;
+  border: 1px solid rgba(158, 0, 181, 0.2);
+  padding: 2px 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.rating-star-icon {
+  color: #F59E0B;
+  font-size: 14px;
+}
+
+.rating-num-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.rating-count-val {
+  font-size: 10px;
+  color: #64748B;
+  font-weight: 400;
+}
+
+.store-cuisine-str {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grocery-tags-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.grocery-item-chip {
+  background: #FBF0FD;
+  color: #9E00B5;
+  font-weight: 600;
+  font-size: 10px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid rgba(158, 0, 181, 0.2);
+}
+
+.store-card-footer-line {
+  margin-top: 14px;
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #64748B;
+  font-size: 12px;
+  border-top: 1px solid #F1F5F9;
+}
+
+.footer-perk-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.footer-price-level {
+  font-weight: 600;
+  color: #94A3B8;
+  font-size: 12px;
+}
+
+/* ── 8. Live Delivery Activity Micro-Bar ── */
+.live-delivery-micro-bar {
+  margin-top: 32px;
+  padding: 16px 20px;
+  background: linear-gradient(90deg, #FBF0FD 0%, #FFFFFF 50%, #FBF0FD 100%);
+  border: 1px solid rgba(158, 0, 181, 0.2);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 1px 4px rgba(158, 0, 181, 0.05);
+}
+
+@media (min-width: 640px) {
+  .live-delivery-micro-bar {
+    flex-direction: row;
+  }
+}
+
+.micro-bar-left-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .micro-bar-left-side {
+    width: auto;
+  }
+}
+
+.micro-bar-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #9E00B5;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(158, 0, 181, 0.25);
+}
+
+.micro-bar-text-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.micro-bar-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.micro-bar-sub {
+  font-size: 12px;
+  color: #64748B;
+  margin-top: 1px;
+}
+
+.micro-bar-create-btn {
+  width: 100%;
+  padding: 10px 22px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 9999px;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(158, 0, 181, 0.25);
+  transition: all 0.2s;
+  text-align: center;
+}
+
+@media (min-width: 640px) {
+  .micro-bar-create-btn {
+    width: auto;
+  }
+}
+
+.micro-bar-create-btn:hover {
+  background: #7C008E;
+  transform: translateY(-1px);
+}
+
+.micro-bar-create-btn:active {
+  transform: scale(0.98);
+}
+
+/* ── 9. Fixed Bottom Navigation Bar ── */
+.home-fixed-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+}
+
+.bottom-nav-inner-container {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  height: 60px;
+}
+
+.bottom-nav-link-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 1;
+  padding: 6px 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.bottom-nav-link-btn.active {
+  color: #9E00B5;
+}
+
+.bottom-nav-link-btn.inactive {
+  color: #64748B;
+}
+
+.bottom-nav-link-btn.inactive:hover {
+  color: #9E00B5;
+}
+
+.bottom-nav-icon-relative {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bottom-cart-count-pill {
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  background: #AEF500;
+  color: #0F172A;
+  font-size: 10px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.bottom-active-dot {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  background: #10B981;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px #FFFFFF;
+}
+
+.bottom-nav-label-txt {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bottom-nav-link-btn.active .bottom-nav-label-txt {
+  font-weight: 700;
+}

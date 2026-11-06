@@ -1,0 +1,578 @@
+/* ==========================================================================
+   QUICKORA UNIFIED GLOBAL HEADER
+   Clean White Background • Compact Height • Premium Minimalist Design
+   Brand Colors: #9E00B5 (Deep Magenta) & #AEF500 (Neon Electric Lime)
+   Font Family: 'Satoshi', sans-serif
+   ========================================================================== */
+
+.unified-navbar-root {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 100;
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(214, 192, 211, 0.45);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.04);
+  font-family: 'Satoshi', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  transition: all 0.2s ease;
+}
+
+/* ── Main Container ── */
+.unified-navbar-container {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  box-sizing: border-box;
+}
+
+/* ── Left Section: Logo + Location Capsule ── */
+.unified-nav-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.unified-brand-logo-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.unified-logo-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px -2px rgba(158, 0, 181, 0.35);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.unified-brand-logo-btn:hover .unified-logo-icon-box {
+  transform: scale(1.05);
+}
+
+.unified-brand-text-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.unified-brand-name {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  color: #1B1B20;
+  line-height: 1.1;
+}
+
+.unified-brand-tagline {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #9E00B5;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  margin-top: 1px;
+}
+
+/* ── Location Selector Capsule ── */
+.unified-location-capsule {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: #F6F2FA;
+  border: 1px solid rgba(214, 192, 211, 0.55);
+  cursor: pointer;
+  max-width: 260px;
+  transition: all 0.18s ease;
+  user-select: none;
+  min-width: 0;
+}
+
+.unified-location-capsule:hover {
+  background: #FFFFFF;
+  border-color: #9E00B5;
+  box-shadow: 0 2px 10px rgba(158, 0, 181, 0.12);
+}
+
+.unified-loc-pin-icon {
+  color: #9E00B5;
+  flex-shrink: 0;
+}
+
+.unified-location-text-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.unified-location-label {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #847183;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+
+.unified-location-address {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1B1B20;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+  line-height: 1.25;
+  margin-top: 1px;
+}
+
+.unified-loc-chevron {
+  color: #847183;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.unified-location-capsule:hover .unified-loc-chevron {
+  transform: translateY(1px);
+  color: #9E00B5;
+}
+
+/* ── Center Main Navigation (The 4 Permanent Items on Desktop) ── */
+.unified-nav-center {
+  display: none; /* Controlled via media query */
+  align-items: center;
+  background: #F0ECF4;
+  padding: 4px;
+  border-radius: 9999px;
+  border: 1px solid rgba(214, 192, 211, 0.45);
+  gap: 4px;
+}
+
+.unified-nav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: #524251;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.unified-nav-tab:hover {
+  color: #1B1B20;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.unified-nav-tab.active {
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(158, 0, 181, 0.3);
+}
+
+.unified-nav-tab.active svg {
+  color: #FFFFFF;
+}
+
+/* ── Right Actions Section ── */
+.unified-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+/* Icon Buttons */
+.unified-icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(214, 192, 211, 0.45);
+  background: #FFFFFF;
+  color: #524251;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.unified-icon-btn:hover {
+  background: #F6F2FA;
+  border-color: #9E00B5;
+  color: #9E00B5;
+  transform: scale(1.04);
+}
+
+/* Unread Notification Badge */
+.unified-unread-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #AEF500;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 0 0 1px #4B6D00;
+}
+
+/* Language Switcher Pill */
+.unified-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(214, 192, 211, 0.45);
+  background: #FFFFFF;
+  color: #524251;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.unified-lang-btn:hover {
+  background: #F6F2FA;
+  border-color: #9E00B5;
+  color: #9E00B5;
+}
+
+/* Cart Button */
+.unified-cart-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  background: #FBF0FD;
+  border: 1px solid rgba(158, 0, 181, 0.3);
+  color: #9E00B5;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.unified-cart-btn:hover {
+  background: #9E00B5;
+  color: #FFFFFF;
+  box-shadow: 0 3px 12px rgba(158, 0, 181, 0.25);
+}
+
+.unified-cart-btn:hover .unified-cart-count-badge {
+  background: #AEF500;
+  color: #131F00;
+}
+
+.unified-cart-count-badge {
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+/* Profile / Sign In */
+.unified-profile-menu-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 2px 10px 2px 2px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 1px solid rgba(214, 192, 211, 0.45);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.unified-profile-menu-btn:hover {
+  border-color: #9E00B5;
+  background: #F6F2FA;
+}
+
+.unified-profile-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #9E00B5;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.unified-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.unified-profile-text-col {
+  display: none;
+  flex-direction: column;
+  text-align: left;
+}
+
+.unified-profile-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1B1B20;
+  line-height: 1.1;
+  max-width: 100px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unified-profile-sub {
+  font-size: 10px;
+  color: #847183;
+  line-height: 1.1;
+}
+
+.unified-signin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9999px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  border: none;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(158, 0, 181, 0.25);
+  transition: all 0.18s ease;
+}
+
+.unified-signin-btn:hover {
+  background: #7C008E;
+  transform: scale(1.02);
+}
+
+/* ── Mobile Navigation Sub-Bar (Permanent 4 items) ── */
+.unified-mobile-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 6px 12px 8px;
+  background: #FFFFFF;
+  border-top: 1px solid rgba(214, 192, 211, 0.35);
+  gap: 6px;
+}
+
+.unified-mobile-nav-tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  border-radius: 9999px;
+  border: none;
+  background: #F0ECF4;
+  color: #524251;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  padding: 0 8px;
+}
+
+.unified-mobile-nav-tab.active {
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(158, 0, 181, 0.3);
+}
+
+.unified-mobile-nav-tab.active svg {
+  color: #FFFFFF;
+}
+
+/* ── Responsive Media Queries ── */
+@media (min-width: 900px) {
+  .unified-nav-center {
+    display: flex;
+  }
+  .unified-mobile-nav-bar {
+    display: none;
+  }
+  .unified-profile-text-col {
+    display: flex;
+  }
+}
+
+@media (max-width: 899px) {
+  .unified-nav-center {
+    display: none;
+  }
+  .unified-mobile-nav-bar {
+    display: flex;
+  }
+  .unified-brand-tagline {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .unified-navbar-container {
+    padding: 7px 10px;
+    gap: 8px;
+    min-height: 52px;
+  }
+
+  .unified-logo-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .unified-brand-name {
+    font-size: 17px;
+  }
+
+  .unified-location-capsule {
+    padding: 4px 8px;
+    max-width: 160px;
+    gap: 5px;
+  }
+
+  .unified-location-address {
+    max-width: 95px;
+    font-size: 11px;
+  }
+
+  .unified-location-label {
+    font-size: 8.5px;
+  }
+
+  /* Compact right actions for mobile */
+  .unified-nav-right {
+    gap: 5px;
+  }
+
+  .unified-hide-mobile {
+    display: none !important;
+  }
+
+  .unified-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .unified-cart-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .unified-cart-btn span.cart-txt {
+    display: none;
+  }
+
+  .unified-cart-count-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    font-size: 9px;
+  }
+
+  .unified-profile-menu-btn {
+    height: 32px;
+    padding: 0;
+    width: 32px;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .unified-signin-btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .unified-mobile-nav-bar {
+    padding: 5px 8px 7px;
+    gap: 4px;
+  }
+
+  .unified-mobile-nav-tab {
+    height: 32px;
+    font-size: 11.5px;
+    gap: 4px;
+    padding: 0 6px;
+  }
+}
+
+/* Extra compact screens (e.g. 320px - 350px) */
+@media (max-width: 350px) {
+  .unified-brand-text-col {
+    display: none;
+  }
+  .unified-location-capsule {
+    max-width: 130px;
+  }
+  .unified-location-address {
+    max-width: 75px;
+  }
+}

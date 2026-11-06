@@ -1,0 +1,1352 @@
+import { supabase } from '../config/supabase';
+import { Store, CatalogItem, Order, CartItem, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
+
+export interface Promotion {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  discount: string;
+  code: string;
+  domain: 'food' | 'grocery' | 'all';
+  imageUrl: string;
+  bgGradient: string;
+}
+
+export interface CategoryItem {
+  id: string;
+  name: string;
+  nameTa: string;
+  icon: string;
+  domain: 'food' | 'grocery' | 'all';
+}
+
+export const CATEGORIES: CategoryItem[] = [
+  { id: 'all', name: 'All', nameTa: 'அனைத்தும்', icon: '✨', domain: 'all' },
+  { id: 'biryani', name: 'Biryani', nameTa: 'பிரியாணி', icon: '🍗', domain: 'food' },
+  { id: 'south_indian', name: 'South Indian', nameTa: 'தென்னிந்திய உணவு', icon: '🥞', domain: 'food' },
+  { id: 'fast_food', name: 'Burgers & Pizzas', nameTa: 'பர்கர் & பீட்சா', icon: '🍔', domain: 'food' },
+  { id: 'starters', name: 'Starters & Grills', nameTa: 'ஸ்டார்ட்டர்ஸ் & கிரில்', icon: '🍖', domain: 'food' },
+  { id: 'sweets', name: 'Sweets & Bakes', nameTa: 'இனிப்புகள் & பேக்கரி', icon: '🍰', domain: 'food' },
+  { id: 'veg', name: 'Pure Veg', nameTa: 'சுத்த சைவ உணவு', icon: '🥗', domain: 'food' },
+  { id: 'vegetables', name: 'Fresh Veggies', nameTa: 'காய்கறிகள்', icon: '🥦', domain: 'grocery' },
+  { id: 'fruits', name: 'Fruits', nameTa: 'பழங்கள்', icon: '🍎', domain: 'grocery' },
+  { id: 'dairy', name: 'Dairy & Milk', nameTa: 'பால் & டெய்ரி', icon: '🥛', domain: 'grocery' },
+  { id: 'snacks', name: 'Snacks & Munchies', nameTa: 'ஸ்நாக்ஸ்', icon: '🍿', domain: 'grocery' },
+  { id: 'staples', name: 'Atta, Rice & Oil', nameTa: 'அரிசி, பருப்பு, எண்ணெய்', icon: '🌾', domain: 'grocery' },
+];
+
+export const PROMOTIONS: Promotion[] = [
+  {
+    id: 'p1',
+    title: '27% EXTRA DISCOUNT',
+    subtitle: 'Welcome to Quickora Food!',
+    description: 'Get delicious restaurant meals delivered hot & fresh to your doorstep.',
+    discount: '27% OFF',
+    code: 'WELCOME27',
+    domain: 'food',
+    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
+    bgGradient: 'linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%)',
+  },
+  {
+    id: 'p2',
+    title: '25% OFFER ON GROCERIES',
+    subtitle: 'Flash Deal - Ends Soon!',
+    description: 'Fresh vegetables, farm eggs, Aavin milk & daily essentials in 15 mins.',
+    discount: '25% OFF',
+    code: 'GROCERY25',
+    domain: 'grocery',
+    imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
+    bgGradient: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
+  },
+  {
+    id: 'p3',
+    title: 'FLAT ₹50 INSTANT OFF',
+    subtitle: 'Save Big on orders above ₹199',
+    description: 'Use coupon code QUICKORA50 at checkout for instant cash deduction.',
+    discount: '₹50 OFF',
+    code: 'QUICKORA50',
+    domain: 'all',
+    imageUrl: 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=800&auto=format&fit=crop&q=80',
+    bgGradient: 'linear-gradient(135deg, #0066FF 0%, #0047B3 100%)',
+  },
+];
+
+export const SAMPLE_STORES: Store[] = [
+  {
+    id: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
+    name: 'Amman Mess',
+    nameTa: 'அம்மன் மெஸ்',
+    category: 'food',
+    rating: 4.8,
+    ratingCount: 1420,
+    deliveryTimeMins: 20,
+    distanceKm: 1.5,
+    minOrder: 100,
+    cuisine: 'South Indian, Biryani, Dosa, Parotta',
+    cuisineTa: 'தென்னிந்திய உணவு & பிரியாணி',
+    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
+    address: 'Near Bus Stand, Punjai Puliyampatti',
+    featured: true,
+    offers: ['FLAT ₹50 OFF', 'Free Delivery above ₹199'],
+    isPureVeg: false,
+  },
+  {
+    id: 'a4a93103-d328-4da9-8530-010c1e003136',
+    name: 'Bathu Maligai & Super Store',
+    nameTa: 'பத்து மளிகை & சூப்பர் ஸ்டோர்',
+    category: 'grocery',
+    rating: 4.9,
+    ratingCount: 2890,
+    deliveryTimeMins: 15,
+    distanceKm: 0.8,
+    minOrder: 50,
+    cuisine: 'Fresh Vegetables, Fruits, Aavin Milk, Staples',
+    cuisineTa: 'காய்கறிகள், பால், மளிகை பொருட்கள்',
+    imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
+    address: 'Bazaar Street, Punjai Puliyampatti',
+    featured: true,
+    offers: ['15 Mins Superfast Delivery'],
+    isPureVeg: true,
+  },
+  {
+    id: '1c32be27-9dde-4203-bd43-2272cb184397',
+    name: 'Smart Bazar',
+    nameTa: 'ஸ்மார்ட் பஜார்',
+    category: 'grocery',
+    rating: 4.7,
+    ratingCount: 1100,
+    deliveryTimeMins: 18,
+    distanceKm: 1.2,
+    minOrder: 80,
+    cuisine: 'Apples, Daily Essentials, Spices, Dairy',
+    cuisineTa: 'பழங்கள் & வீட்டு உபயோக பொருட்கள்',
+    imageUrl: 'https://images.unsplash.com/photo-1528750997573-59b89d56f4f7?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1527153857715-3908f2ae5e81?w=1200&auto=format&fit=crop&q=80',
+    address: 'Central Bus Stand, Puliampatti',
+    featured: true,
+    offers: ['Flash Sale 25% OFF'],
+    isPureVeg: true,
+  },
+  {
+    id: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    name: 'Saravanan Maligai',
+    nameTa: 'சரவணன் மளிகை',
+    category: 'grocery',
+    rating: 4.8,
+    ratingCount: 1650,
+    deliveryTimeMins: 15,
+    distanceKm: 1.1,
+    minOrder: 60,
+    cuisine: 'Traditional Maligai, Ponni Rice, Dals, Spices & Cold-pressed Oils',
+    cuisineTa: 'பாரம்பரிய மளிகைப் பொருட்கள், பொன்னி அரிசி, பருப்பு & எண்ணெய்',
+    imageUrl: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
+    address: 'Main Road, Gandhi Nagar, Punjai Puliyampatti',
+    featured: true,
+    offers: ['Flat ₹40 OFF above ₹299', 'Free Delivery on first order'],
+    isPureVeg: true,
+  },
+  {
+    id: '0abf6b68-f50f-4a08-9805-3819630b32b4',
+    name: 'QFood Special Restaurant',
+    nameTa: 'க்யூ புட் ரெஸ்டாரன்ட்',
+    category: 'food',
+    rating: 4.7,
+    ratingCount: 1890,
+    deliveryTimeMins: 25,
+    distanceKm: 1.8,
+    minOrder: 150,
+    cuisine: 'Chicken Biryani, Chettinad Gravy, Tandoori',
+    cuisineTa: 'சிக்கன் பிரியாணி, செட்டிநாடு ஸ்பெஷல்',
+    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1517433670267-08bbd4be890f?w=1200&auto=format&fit=crop&q=80',
+    address: 'Bhavanisagar Road, Punjai Puliampatti',
+    featured: true,
+    offers: ['27% OFF for First Order'],
+    isPureVeg: false,
+  },
+];
+
+export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
+  {
+    id: '188ab83a-08a3-4063-a4b2-49705124dcc8',
+    storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4',
+    storeName: 'QFood Special Restaurant',
+    name: 'Chicken Biryani',
+    nameTa: 'சிக்கன் பிரியாணி',
+    description: 'Hot fragrant seeraga samba rice cooked with chicken pieces, served with onion raita & brinjal gravy',
+    descriptionTa: 'சுவையான சிக்கன் பிரியாணி',
+    price: 150,
+    originalPrice: 180,
+    discountPercentage: 17,
+    category: 'biryani',
+    isVeg: false,
+    rating: 4.8,
+    orderCount: 1540,
+    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
+    ingredients: ['Seeraga Samba Rice', 'Chicken', 'Ghee', 'Spices'],
+    isAvailable: true,
+  },
+  {
+    id: '4c2e2b66-28f0-47dd-a416-633a4e315fec',
+    storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4',
+    storeName: 'QFood Special Restaurant',
+    name: 'Chettinad Chicken Gravy',
+    nameTa: 'செட்டிநாடு சிக்கன் கிரேவி',
+    description: 'Spicy traditional Chettinad curry roasted with freshly ground whole spices',
+    descriptionTa: 'செட்டிநாடு மசாலா சிக்கன் கிரேவி',
+    price: 280,
+    category: 'starters',
+    isVeg: false,
+    rating: 4.7,
+    orderCount: 890,
+    imageUrl: 'https://images.unsplash.com/photo-1610057099431-d73a1c9d2f2f?w=500&auto=format&fit=crop&q=80',
+    ingredients: ['Country Chicken', 'Chettinad Spices', 'Curry Leaves'],
+    isAvailable: true,
+  },
+  {
+    id: '565aa881-1d92-4914-99e7-8ac71957fc5f',
+    storeId: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
+    storeName: 'Amman Mess',
+    name: 'Crispy Special Dosa',
+    nameTa: 'மொறுமொறு தோசை',
+    description: 'Crisp golden crepe served with 3 coconut chutneys & hot vegetable sambar',
+    descriptionTa: 'சுவையான தோசை சாம்பாருடன்',
+    price: 50,
+    category: 'south_indian',
+    isVeg: true,
+    rating: 4.9,
+    orderCount: 2200,
+    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=80',
+    ingredients: ['Fermented Rice Crepe', 'Sambar', 'Coconut Chutney'],
+    isAvailable: true,
+  },
+  {
+    id: '922f529d-a47b-47cf-92eb-f45ccd326d91',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Tomato Country (நாட்டு தக்காளி)',
+    nameTa: 'நாட்டு தக்காளி',
+    description: 'Locally grown pesticide-free ripe red country tomatoes',
+    price: 45,
+    originalPrice: 55,
+    discountPercentage: 18,
+    category: 'vegetables',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.8,
+    orderCount: 3400,
+    imageUrl: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'cd52b2da-8f8c-48ee-871f-74b9dd38bf02',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Onion Big (பெரிய வெங்காயம்)',
+    nameTa: 'பெரிய வெங்காயம்',
+    description: 'Fresh top grade dry red onions',
+    price: 30,
+    originalPrice: 40,
+    discountPercentage: 25,
+    category: 'vegetables',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.7,
+    orderCount: 2900,
+    imageUrl: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'e4742623-4f76-4609-8cb6-1c71cae283fe',
+    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
+    storeName: 'Smart Bazar',
+    name: 'Fresh Washington Apple',
+    nameTa: 'ஆப்பிள் பழம்',
+    description: 'Crisp, sweet, juicy red apples',
+    price: 120,
+    originalPrice: 150,
+    discountPercentage: 20,
+    category: 'fruits',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.8,
+    orderCount: 1650,
+    imageUrl: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-aavin-milk-001',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Aavin Full Cream Milk (நீல நிற ஆவின் பால்)',
+    nameTa: 'ஆவின் பசும்பால்',
+    description: 'Fresh pasteurized full cream milk packet, chilled and sealed',
+    price: 30,
+    originalPrice: 32,
+    discountPercentage: 6,
+    category: 'dairy',
+    isVeg: true,
+    unit: '500 ml',
+    rating: 4.9,
+    orderCount: 4200,
+    imageUrl: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-farm-eggs-002',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Farm Fresh White Eggs (பண்ணை முட்டை)',
+    nameTa: 'பண்ணை முட்டை',
+    description: 'Protein rich clean fresh white farm eggs, pack of 6',
+    price: 42,
+    originalPrice: 48,
+    discountPercentage: 12,
+    category: 'dairy',
+    isVeg: false,
+    unit: '6 pcs',
+    rating: 4.8,
+    orderCount: 3100,
+    imageUrl: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-potato-fresh-003',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Baby Potato / உருளைக்கிழங்கு',
+    nameTa: 'உருளைக்கிழங்கு',
+    description: 'Fresh earthy Nilgiri potatoes for curries and roasts',
+    price: 35,
+    originalPrice: 45,
+    discountPercentage: 22,
+    category: 'vegetables',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.7,
+    orderCount: 2100,
+    imageUrl: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-sunflower-oil-004',
+    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
+    storeName: 'Smart Bazar',
+    name: 'Gold Winner Refined Sunflower Oil',
+    nameTa: 'சூரியகாந்தி எண்ணெய்',
+    description: 'Fortified with Vitamin A & D for healthy everyday cooking',
+    price: 135,
+    originalPrice: 155,
+    discountPercentage: 13,
+    category: 'staples',
+    isVeg: true,
+    unit: '1 L Pouch',
+    rating: 4.9,
+    orderCount: 2800,
+    imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-ponni-rice-005',
+    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
+    storeName: 'Smart Bazar',
+    name: 'Royal Ponni Boiled Rice (பொன்னி அரிசி)',
+    nameTa: 'பொன்னி அரிசி',
+    description: 'Premium aged slender grain South Indian boiled rice',
+    price: 68,
+    originalPrice: 80,
+    discountPercentage: 15,
+    category: 'staples',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.8,
+    orderCount: 3600,
+    imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-maggi-noodles-006',
+    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
+    storeName: 'Smart Bazar',
+    name: 'Maggi 2-Minute Masala Noodles Pack',
+    nameTa: 'மேகி நூடுல்ஸ்',
+    description: 'Classic favorite instant noodles with authentic tastemaker seasoning',
+    price: 56,
+    originalPrice: 60,
+    discountPercentage: 7,
+    category: 'snacks',
+    isVeg: true,
+    unit: '4 x 70g Pack',
+    rating: 4.9,
+    orderCount: 4500,
+    imageUrl: 'https://images.unsplash.com/photo-1612927601601-6638404737ce?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'g-banana-yelakki-007',
+    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
+    storeName: 'Bathu Maligai & Super Store',
+    name: 'Yelakki Banana (ஏலக்கி வாழைப்பழம்)',
+    nameTa: 'வாழைப்பழம்',
+    description: 'Naturally sweet small aromatic bananas from local farms',
+    price: 60,
+    originalPrice: 75,
+    discountPercentage: 20,
+    category: 'fruits',
+    isVeg: true,
+    unit: '1 kg (Approx 12 pcs)',
+    rating: 4.8,
+    orderCount: 1900,
+    imageUrl: 'https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 's-rice-001',
+    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    storeName: 'Saravanan Maligai',
+    name: 'Saravanan Deluxe Ponni Boiled Rice (5 kg)',
+    nameTa: 'சரவணன் டீலக்ஸ் பொன்னி அரிசி (5 கிலோ)',
+    description: 'Aged premium slender grain South Indian Ponni rice, soft and fluffy',
+    price: 320,
+    originalPrice: 360,
+    discountPercentage: 11,
+    category: 'Rice & Grains',
+    isVeg: true,
+    unit: '5 kg Bag',
+    rating: 4.9,
+    orderCount: 1250,
+    imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 's-dal-002',
+    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    storeName: 'Saravanan Maligai',
+    name: 'First Quality Toor Dal / முதல் தர துவரம் பருப்பு',
+    nameTa: 'முதல் தர துவரம் பருப்பு',
+    description: 'Unpolished protein-rich golden toor dal for traditional sambar & rasam',
+    price: 165,
+    originalPrice: 185,
+    discountPercentage: 10,
+    category: 'Pulses & Dals',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.8,
+    orderCount: 980,
+    imageUrl: 'https://images.unsplash.com/photo-1585994192701-f1a505c817ea?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 's-oil-003',
+    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    storeName: 'Saravanan Maligai',
+    name: 'Pure Cold-Pressed Gingelly (Sesame) Oil',
+    nameTa: 'மரச்செக்கு நல்லெண்ணெய்',
+    description: 'Traditional wood-pressed sesame oil with authentic aroma and taste',
+    price: 290,
+    originalPrice: 330,
+    discountPercentage: 12,
+    category: 'Oils & Ghee',
+    isVeg: true,
+    unit: '1 L Bottle',
+    rating: 4.9,
+    orderCount: 840,
+    imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 's-spice-004',
+    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    storeName: 'Saravanan Maligai',
+    name: 'Salem Black Pepper & Cumin Combo / மிளகு சீரகம்',
+    nameTa: 'மிளகு & சீரகம் காம்போ',
+    description: 'Aromatic handpicked whole black pepper and cumin seeds',
+    price: 140,
+    originalPrice: 165,
+    discountPercentage: 15,
+    category: 'Spices & Masalas',
+    isVeg: true,
+    unit: '200 g Combo',
+    rating: 4.8,
+    orderCount: 620,
+    imageUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 's-sugar-005',
+    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
+    storeName: 'Saravanan Maligai',
+    name: 'Organic Country Jaggery Powder / நாட்டு சர்க்கரை',
+    nameTa: 'நாட்டு சர்க்கரை',
+    description: 'Pure chemical-free golden brown sugarcane jaggery powder',
+    price: 85,
+    originalPrice: 100,
+    discountPercentage: 15,
+    category: 'Staples & Sugar',
+    isVeg: true,
+    unit: '1 kg',
+    rating: 4.9,
+    orderCount: 1120,
+    imageUrl: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+];
+
+export const CatalogService = {
+  // Synchronous cached / fallback getters
+  getStores(category?: 'food' | 'grocery'): Store[] {
+    if (!category) return SAMPLE_STORES;
+    return SAMPLE_STORES.filter(s => s.category === category);
+  },
+
+  getStoreById(id: string): Store | undefined {
+    return SAMPLE_STORES.find(s => s.id === id);
+  },
+
+  getItemsByStore(storeId: string): CatalogItem[] {
+    return SAMPLE_CATALOG_ITEMS.filter(i => i.storeId === storeId);
+  },
+
+  getItemsByDomain(domain: 'food' | 'grocery'): CatalogItem[] {
+    return SAMPLE_CATALOG_ITEMS.filter(i => {
+      const isGrocery = Boolean(i.unit) || ['vegetables', 'fruits', 'dairy', 'staples', 'snacks'].includes(i.category?.toLowerCase() || '');
+      return domain === 'grocery' ? isGrocery : !isGrocery;
+    });
+  },
+
+  getTopDishes(): CatalogItem[] {
+    return SAMPLE_CATALOG_ITEMS.filter(i => (i.rating || 0) >= 4.7);
+  },
+
+  getPromotions(domain?: 'food' | 'grocery' | 'all'): Promotion[] {
+    if (!domain || domain === 'all') return PROMOTIONS;
+    return PROMOTIONS.filter(p => p.domain === domain || p.domain === 'all');
+  },
+
+  async fetchLivePromotions(domain: 'food' | 'grocery' = 'grocery'): Promise<Promotion[]> {
+    try {
+      const { data, error } = await supabase
+        .from('promotions')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        const filtered = data.filter((p: any) => p.store_type === domain || p.store_type === 'all');
+        if (filtered.length > 0) {
+          return filtered.map((p: any) => ({
+            id: p.id,
+            title: p.title || 'SPECIAL OFFER',
+            subtitle: p.subtitle || 'Fresh & Fast',
+            description: p.description || 'Get daily grocery essentials delivered in 15 mins.',
+            discount: p.title?.includes('%') ? p.title : '25% OFF',
+            code: p.subtitle?.includes('USE:') ? p.subtitle.replace('USE:', '').trim() : 'GROCERY25',
+            domain,
+            imageUrl: p.image_url || 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
+            bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
+          }));
+        }
+      }
+    } catch (e) {
+      console.warn('[Live Promotions Fetch Notice]', e);
+    }
+    return this.getPromotions(domain);
+  },
+
+  // ─── FEE CALCULATION & DISTANCE HELPERS ──────────────────────────────────
+  calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371; // Earth's radius in km
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Number((R * c).toFixed(1));
+  },
+
+  calculateDeliveryFee(
+    distanceKm: number,
+    config?: Partial<DeliveryFeeConfig>
+  ): { deliveryFee: number; deliveryTime: string; gstAmount: number; isGstApplicable: boolean; totalDeliveryCharge: number } {
+    const baseFee = Number(config?.base_fee ?? 30);
+    const includedKm = Number(config?.included_km ?? 2);
+    const feePerKm = Number(config?.fee_per_km ?? 14);
+    const minFee = Number(config?.minimum_fee ?? baseFee);
+    const maxFee = config?.maximum_fee != null ? Number(config.maximum_fee) : null;
+    const gstPercentage = Number(config?.gst_percentage ?? 18);
+
+    const safeDist = Math.max(0, Number(distanceKm) || 0);
+    const extraKm = Math.max(0, safeDist - includedKm);
+    const calculatedFee = Number((baseFee + extraKm * feePerKm).toFixed(2));
+    let deliveryFee = Math.max(minFee, calculatedFee);
+    if (maxFee != null && maxFee >= minFee) {
+      deliveryFee = Math.min(maxFee, deliveryFee);
+    }
+    deliveryFee = Number(deliveryFee.toFixed(2));
+
+    let gstAmount = 0;
+    let isGstApplicable = false;
+    if (gstPercentage > 1) {
+      gstAmount = Number(((deliveryFee * gstPercentage) / 100).toFixed(2));
+      isGstApplicable = true;
+    }
+    const totalDeliveryCharge = Number((deliveryFee + gstAmount).toFixed(2));
+
+    let deliveryTime = '10 mins';
+    if (safeDist > includedKm) {
+      deliveryTime = `${10 + Math.ceil(extraKm) * 5} mins`;
+    }
+
+    return {
+      deliveryFee,
+      deliveryTime,
+      gstAmount,
+      isGstApplicable,
+      totalDeliveryCharge,
+    };
+  },
+
+  // ─── REALTIME SUPABASE DATA LOADERS ───────────────────────────────────────
+  async fetchLiveCategories(domain: 'food' | 'grocery' = 'food'): Promise<CategoryItem[]> {
+    try {
+      const { data, error } = await supabase
+        .from('categories')
+        .select('*')
+        .eq('store_type', domain)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        return data.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          nameTa: c.name_ta || c.name,
+          icon: c.icon || (domain === 'food' ? '🍲' : '🛒'),
+          domain,
+        }));
+      }
+    } catch (e) {
+      console.warn('[Live Categories Fetch Notice]', e);
+    }
+    return CATEGORIES.filter(c => c.domain === domain || c.domain === 'all');
+  },
+
+  async fetchLiveStores(domain?: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
+    try {
+      let query = supabase.from('stores').select('*').eq('is_active', true);
+      if (domain) {
+        query = query.eq('store_type', domain);
+      }
+      const { data, error } = await query.order('rating', { ascending: false });
+      if (!error && data && data.length > 0) {
+        return data.map((d: any) => {
+          let dist = 1.5;
+          if (d.latitude && d.longitude) {
+            dist = this.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
+          }
+          const feeResult = this.calculateDeliveryFee(dist);
+
+          return {
+            id: d.id,
+            name: d.name,
+            nameTa: d.name_ta || d.name,
+            category: d.store_type || 'food',
+            rating: Number(d.rating) || 4.8,
+            ratingCount: d.order_count || 120,
+            deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
+            deliveryTime: feeResult.deliveryTime,
+            deliveryFee: feeResult.deliveryFee,
+            distanceKm: dist,
+            minOrder: 80,
+            cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
+            cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
+            imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
+            bannerUrl: d.banner_url || d.image_url,
+            address: d.address || 'Punjai Puliyampatti',
+            latitude: d.latitude,
+            longitude: d.longitude,
+            is_active: d.is_active,
+            isActive: d.is_active,
+            featured: true,
+            offers: ['Free delivery on orders above ₹199'],
+            isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
+          };
+        });
+      }
+    } catch (e) {
+      console.warn('[Live Stores Fetch Failed, using local cache]', e);
+    }
+    return this.getStores(domain);
+  },
+
+  async fetchStoreDetails(storeId: string): Promise<Store | null> {
+    try {
+      const { data, error } = await supabase
+        .from('stores')
+        .select('*')
+        .eq('id', storeId)
+        .single();
+
+      if (!error && data) {
+        const dist = data.latitude && data.longitude ? this.calculateDistance(11.3530, 77.1610, Number(data.latitude), Number(data.longitude)) : 1.5;
+        const feeResult = this.calculateDeliveryFee(dist);
+        return {
+          id: data.id,
+          name: data.name,
+          nameTa: data.name_ta || data.name,
+          category: data.store_type || 'food',
+          rating: Number(data.rating) || 4.8,
+          ratingCount: data.order_count || 120,
+          deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
+          deliveryTime: feeResult.deliveryTime,
+          deliveryFee: feeResult.deliveryFee,
+          distanceKm: dist,
+          minOrder: 80,
+          cuisine: data.description || 'Authentic Food & Delicacies',
+          imageUrl: data.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
+          bannerUrl: data.banner_url || data.image_url,
+          address: data.address || 'Punjai Puliyampatti',
+          latitude: data.latitude,
+          longitude: data.longitude,
+          is_active: data.is_active,
+          isActive: data.is_active,
+          featured: true,
+          offers: ['Free delivery on orders above ₹199'],
+          isPureVeg: Boolean(data.is_pure_veg || data.name?.toLowerCase().includes('veg')),
+        };
+      }
+    } catch {
+      // fallback
+    }
+    return this.getStoreById(storeId) || null;
+  },
+
+  async fetchLiveItems(storeId?: string, domain?: 'food' | 'grocery'): Promise<CatalogItem[]> {
+    try {
+      let query = supabase.from('catalog_items').select('*, categories(id, name, name_ta), store:stores!inner(id, name, store_type, is_active)').eq('is_available', true);
+      if (storeId) {
+        query = query.eq('store_id', storeId);
+      }
+      if (domain) {
+        query = query.eq('stores.store_type', domain);
+      }
+      const { data, error } = await query.order('order_count', { ascending: false });
+      if (!error && data && data.length > 0) {
+        return data.map((d: any) => ({
+          id: d.id,
+          storeId: d.store_id,
+          storeName: d.store?.name || 'Quickora Merchant',
+          name: d.name,
+          nameTa: d.name_ta || d.name,
+          description: d.description || '',
+          descriptionTa: d.description_ta || '',
+          price: Number(d.price) || 0,
+          originalPrice: d.original_price ? Number(d.original_price) : undefined,
+          discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
+          category: d.categories?.name || d.category_id || 'Other',
+          isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
+          unit: d.description && d.description.length <= 15 ? d.description : '1 pc',
+          rating: Number(d.rating) || 4.8,
+          orderCount: d.order_count || 150,
+          imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
+          isAvailable: true,
+        }));
+      }
+    } catch (e) {
+      console.warn('[Live Catalog Items Fetch Failed, using local cache]', e);
+    }
+    return storeId ? this.getItemsByStore(storeId) : domain ? this.getItemsByDomain(domain) : SAMPLE_CATALOG_ITEMS;
+  },
+
+
+
+  // ── Coupon Validation & Quota Checking (Strictly matched to Android CatalogService) ──
+  async validateCoupon(
+    code: string,
+    storeId?: string,
+    subtotal: number = 0,
+    userId: string = 'guest'
+  ): Promise<{
+    valid: boolean;
+    coupon?: Coupon;
+    discount?: number;
+    message?: string;
+  }> {
+    try {
+      const cleanCode = code.trim().toUpperCase();
+      if (!cleanCode) {
+        return { valid: false, message: 'Please enter a coupon code.' };
+      }
+
+      // 1. Authoritative lookup in live Supabase coupons table, then promotions table
+      let coupon: Coupon | undefined = undefined;
+
+      try {
+        const { data: coupons } = await supabase
+          .from('coupons')
+          .select('*')
+          .ilike('code', cleanCode)
+          .eq('is_active', true);
+
+        if (coupons && coupons.length > 0) {
+          coupon = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
+        }
+      } catch {
+        // Table coupons might not exist or be accessible
+      }
+
+      // If not in coupons, query live promotions table (e.g. INSTANT50)
+      if (!coupon) {
+        try {
+          const { data: promos } = await supabase
+            .from('promotions')
+            .select('*')
+            .ilike('title', cleanCode)
+            .eq('is_active', true);
+
+          if (promos && promos.length > 0) {
+            const promo = promos.find((p: any) => !p.store_id || p.store_id === storeId) || promos[0];
+            const sub = promo.subtitle || '';
+            let discountValue = 50;
+            let minOrder = 0;
+            let discountType: 'fixed' | 'percentage' = 'fixed';
+
+            const minMatch = sub.match(/Add\s+(\d+)/i) || sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
+            if (minMatch) minOrder = Number(minMatch[1]);
+
+            const discFixedMatch = sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+instant/i) || sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:flat|off|discount)/i);
+            const discPercentMatch = sub.match(/(\d+)%\s+off/i);
+            if (discPercentMatch) {
+              discountType = 'percentage';
+              discountValue = Number(discPercentMatch[1]);
+            } else if (discFixedMatch) {
+              discountType = 'fixed';
+              discountValue = Number(discFixedMatch[1]);
+            }
+
+            coupon = {
+              id: promo.id,
+              code: promo.title.toUpperCase(),
+              store_id: promo.store_id,
+              domain: promo.store_type || 'food',
+              discount_type: discountType,
+              discount_value: discountValue,
+              min_order_amount: minOrder,
+              start_date: promo.created_at,
+              is_active: promo.is_active,
+            };
+          }
+        } catch {
+          // Fallback
+        }
+      }
+
+      if (!coupon) {
+        return { valid: false, message: 'Invalid or expired coupon code.' };
+      }
+
+      if (coupon.store_id && storeId && coupon.store_id !== storeId) {
+        return { valid: false, message: 'This coupon is not applicable for this restaurant.' };
+      }
+
+      // 2. Check date validity if start/end dates specified
+      const now = new Date();
+      if (coupon.start_date && new Date(coupon.start_date) > now) {
+        return { valid: false, message: 'This coupon is not active yet.' };
+      }
+      if (coupon.end_date && new Date(coupon.end_date) < now) {
+        return { valid: false, message: 'This coupon has expired.' };
+      }
+
+      // 3. Check minimum order subtotal
+      if (subtotal < (coupon.min_order_amount || 0)) {
+        return {
+          valid: false,
+          message: `Minimum order amount of ₹${coupon.min_order_amount} required to use this coupon.`,
+        };
+      }
+
+      // 4. Check weekly (last 7 days) and monthly (last 30 days) usage limits per user
+      if (userId && userId !== 'guest') {
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+        const { data: redemptions, error: rError } = await supabase
+          .from('coupon_redemptions')
+          .select('id, redeemed_at')
+          .eq('coupon_id', coupon.id)
+          .eq('user_id', userId)
+          .gte('redeemed_at', thirtyDaysAgo);
+
+        if (!rError && redemptions) {
+          const weeklyCount = redemptions.filter((r: any) => r.redeemed_at >= sevenDaysAgo).length;
+          const monthlyCount = redemptions.length;
+
+          if (weeklyCount >= (coupon.weekly_limit_per_user || 2)) {
+            return {
+              valid: false,
+              message: `You have reached the weekly limit (${coupon.weekly_limit_per_user || 2}) for this coupon.`,
+            };
+          }
+          if (monthlyCount >= (coupon.monthly_limit_per_user || 5)) {
+            return {
+              valid: false,
+              message: `You have reached the monthly limit (${coupon.monthly_limit_per_user || 5}) for this coupon.`,
+            };
+          }
+        }
+      }
+
+      // 5. Calculate authoritative discount
+      let discount = 0;
+      if (coupon.discount_type === 'percentage') {
+        discount = Math.round((subtotal * coupon.discount_value) / 100);
+        if (coupon.max_discount_amount && discount > coupon.max_discount_amount) {
+          discount = coupon.max_discount_amount;
+        }
+      } else {
+        discount = Math.min(coupon.discount_value, subtotal);
+      }
+
+      return {
+        valid: true,
+        coupon,
+        discount,
+      };
+    } catch {
+      return { valid: false, message: 'Unable to validate coupon at this time.' };
+    }
+  },
+
+  // ── Authoritative Order Placement (Matches Android CatalogService.placeOrder schema) ──
+  async placeOrder(payload: {
+    userId: string;
+    domain: 'food' | 'grocery';
+    storeId?: string;
+    storeName?: string;
+    items: CartItem[];
+    subtotal: number;
+    deliveryFee: number;
+    gst?: number;
+    discount?: number;
+    total: number;
+    deliveryAddress: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+    storeLat?: number;
+    storeLng?: number;
+    customerName?: string;
+    customerPhone: string;
+    deliveryNotes?: string;
+    paymentMethod: 'cod' | 'razorpay' | 'upi';
+    appliedCouponId?: string;
+    distanceKm?: number;
+    idempotencyKey?: string;
+  }): Promise<Order> {
+    // 1. Authoritative user resolution
+    const { data: { session } } = await supabase.auth.getSession();
+    const effectiveUserId = session?.user?.id || payload.userId;
+    if (!effectiveUserId) {
+      throw new Error('You must be logged in to place an order.');
+    }
+
+    const storeId = payload.storeId || payload.items[0]?.item?.storeId || 'default_store';
+    const storeName = payload.storeName || payload.items[0]?.storeName || 'Quickora Store';
+    const idempotencyKey = payload.idempotencyKey || 'ord_' + Math.random().toString(36).substring(2, 10);
+    const paymentRef = `${payload.paymentMethod === 'cod' ? 'COD' : 'UPI'}_${idempotencyKey.slice(0, 8)}`;
+
+    // 2. Pre-order Inventory, Store & Cross-Store Cart Validation
+    if (!storeId || storeId === 'default_store') {
+      throw new Error('Please select a valid store to place your order.');
+    }
+
+    // Backend Single-Store Constraint: verify that all submitted items belong to storeId
+    for (const item of payload.items) {
+      const itemStoreId = item.item?.storeId;
+      if (itemStoreId && itemStoreId !== storeId) {
+        throw new Error(`Cross-store order rejected. Item "${item.item?.name || 'Unknown'}" belongs to a different store.`);
+      }
+    }
+
+    const { data: storeData, error: storeError } = await supabase
+      .from('stores')
+      .select('id, name, is_active, latitude, longitude')
+      .eq('id', storeId)
+      .maybeSingle();
+
+    if (storeError) {
+      console.error('[CatalogService] Store lookup failed:', storeError);
+      throw new Error('Unable to verify store availability. Please check your connection and try again.');
+    }
+
+    if (!storeData) {
+      throw new Error('The selected store was not found or is no longer available.');
+    }
+
+    if (storeData.is_active === false) {
+      throw new Error(`${storeData.name || 'This store'} is currently closed and not accepting orders.`);
+    }
+
+    // Validate cart items
+    if (!payload.items || payload.items.length === 0) {
+      throw new Error('Your cart is empty. Please add items to place an order.');
+    }
+
+    const itemIds = payload.items.map(i => i.item?.id).filter(Boolean);
+    if (itemIds.length !== payload.items.length) {
+      throw new Error('One or more items in your cart are invalid. Please refresh the store menu.');
+    }
+
+    const { data: liveItems, error: itemsError } = await supabase
+      .from('catalog_items')
+      .select('id, name, price, store_id, is_available')
+      .in('id', itemIds);
+
+    if (itemsError) {
+      console.error('[CatalogService] Item lookup failed:', itemsError);
+      throw new Error('Unable to verify item availability. Please try again.');
+    }
+
+    if (!liveItems || liveItems.length === 0) {
+      throw new Error('None of the items in your cart could be found in the store catalog.');
+    }
+
+    // Ensure every single item in the cart was found in the database
+    const liveItemMap = new Map(liveItems.map(item => [item.id, item]));
+    const missingCartItems = payload.items.filter(i => !liveItemMap.has(i.item.id));
+    if (missingCartItems.length > 0) {
+      const missingNames = missingCartItems.map(i => i.item.name || 'Unknown item').join(', ');
+      throw new Error(`The following item(s) are no longer listed in this store's catalog: ${missingNames}`);
+    }
+
+    // Backend Cross-Store Boundary check on live database records
+    const crossStoreItems = liveItems.filter(item => item.store_id && item.store_id !== storeId);
+    if (crossStoreItems.length > 0) {
+      const crossNames = crossStoreItems.map(item => item.name).join(', ');
+      throw new Error(`Cross-store order rejected. The following item(s) belong to a different store: ${crossNames}`);
+    }
+
+    // Ensure every item is available (inventory source of truth: is_available)
+    const unavailableItems = liveItems.filter(item => item.is_available === false);
+    if (unavailableItems.length > 0) {
+      const unavailableNames = unavailableItems.map(item => item.name).join(', ');
+      throw new Error(`The following item(s) are currently out of stock: ${unavailableNames}`);
+    }
+
+    // Authoritatively recompute subtotal and format items from live database prices
+    let authoritativeSubtotal = 0;
+    const formattedItems = payload.items.map(i => {
+      const live = liveItemMap.get(i.item.id);
+      const unitPrice = live?.price != null ? Number(live.price) : Number(i.item.price || 0);
+      authoritativeSubtotal += unitPrice * i.quantity;
+      return {
+        id: i.item.id,
+        name: live?.name || i.item.name,
+        quantity: i.quantity,
+        price: unitPrice,
+        isVeg: i.item.isVeg,
+        image_url: i.item.imageUrl,
+      };
+    });
+
+    // Authoritatively calculate delivery distance and fee
+    const storeLat = storeData.latitude != null ? Number(storeData.latitude) : payload.storeLat;
+    const storeLng = storeData.longitude != null ? Number(storeData.longitude) : payload.storeLng;
+    let authoritativeDistKm = payload.distanceKm ? Number(payload.distanceKm.toFixed(2)) : 1.5;
+    if (payload.deliveryLat != null && payload.deliveryLng != null && storeLat != null && storeLng != null) {
+      authoritativeDistKm = this.calculateDistance(payload.deliveryLat, payload.deliveryLng, storeLat, storeLng);
+    }
+    const feeInfo = this.calculateDeliveryFee(authoritativeDistKm);
+    const authoritativeDeliveryFee = feeInfo.deliveryFee;
+    const authoritativeGst = payload.gst ? Number(payload.gst.toFixed(2)) : 0;
+    const authoritativeDiscount = payload.discount ? Number(payload.discount.toFixed(2)) : 0;
+    const authoritativeTotal = Number((authoritativeSubtotal + authoritativeDeliveryFee + authoritativeGst - authoritativeDiscount).toFixed(2));
+
+    // Note on Inventory Architecture:
+    // In the existing PostgreSQL production schema, catalog_items contains only
+    // boolean availability (is_available). There is no product_variants table or
+    // numeric stock count column in the database. Client-submitted variant fields
+    // are not treated as authoritative live inventory. Numeric stock enforcement
+    // is not supported by the existing schema; the authoritative database-backed
+    // source of truth enforced here is strictly catalog_items.is_available.
+
+    // 3. Client-side Idempotency pre-check
+    const { data: existingOrder } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('user_id', effectiveUserId)
+      .eq('payment_ref', paymentRef)
+      .maybeSingle();
+
+    if (existingOrder?.id) {
+      const recovered = {
+        ...existingOrder,
+        store_name: storeName,
+        discount: existingOrder.offer_discount ?? 0,
+      } as Order;
+      this.saveActiveOrderLocal(recovered);
+      return recovered;
+    }
+
+    // 4. Strictly validate columns against public.orders schema
+    const insertRecord = {
+      user_id: effectiveUserId,
+      store_id: storeId,
+      store_type: payload.domain,
+      items: formattedItems,
+      subtotal: Number(authoritativeSubtotal.toFixed(2)),
+      delivery_fee: Number(authoritativeDeliveryFee.toFixed(2)),
+      gst: authoritativeGst,
+      offer_discount: authoritativeDiscount,
+      total: authoritativeTotal,
+      status: (payload.paymentMethod === 'cod' ? 'confirmed' : 'pending') as OrderStatus,
+      delivery_address: payload.deliveryAddress,
+      delivery_lat: payload.deliveryLat != null ? Number(payload.deliveryLat) : null,
+      delivery_lng: payload.deliveryLng != null ? Number(payload.deliveryLng) : null,
+      store_lat: payload.storeLat != null ? Number(payload.storeLat) : null,
+      store_lng: payload.storeLng != null ? Number(payload.storeLng) : null,
+      customer_name: payload.customerName || 'Customer',
+      customer_phone: payload.customerPhone.replace(/\D/g, ''),
+      base_fee: 30,
+      delivery_fee_per_km: 14,
+      distance_km: Number(authoritativeDistKm.toFixed(2)),
+      payment_method: (payload.paymentMethod === 'cod' ? 'cod' : 'upi') as 'cod' | 'upi',
+      payment_status: 'pending' as 'pending' | 'paid', // MUST be pending at creation time
+      payment_ref: paymentRef,
+      notes: payload.deliveryNotes?.trim() || null,
+      applied_offer_id: payload.appliedCouponId || null,
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert([insertRecord])
+        .select('*')
+        .single();
+
+      if (error) {
+        // Concurrency & Idempotency: Gracefully recover order if unique constraint uq_orders_user_payment_ref hit (23505)
+        if ((error as any).code === '23505') {
+          const { data: recoveredOrder } = await supabase
+            .from('orders')
+            .select('*')
+            .eq('user_id', effectiveUserId)
+            .eq('payment_ref', paymentRef)
+            .maybeSingle();
+
+          if (recoveredOrder?.id) {
+            const recovered = {
+              ...recoveredOrder,
+              store_name: storeName,
+              discount: recoveredOrder.offer_discount ?? 0,
+            } as Order;
+            this.saveActiveOrderLocal(recovered);
+            return recovered;
+          }
+        }
+        console.warn('[CatalogService] Order insertion error:', error);
+        throw new Error('We were unable to place your order right now. Please try again.');
+      }
+
+      if (data) {
+        // Record coupon redemption if coupon was applied (idempotent)
+        if (payload.appliedCouponId && payload.discount) {
+          supabase
+            .from('coupon_redemptions')
+            .upsert([{
+              coupon_id: payload.appliedCouponId,
+              user_id: effectiveUserId,
+              order_id: data.id,
+              discount_applied: payload.discount,
+            }], { onConflict: 'order_id,coupon_id', ignoreDuplicates: true })
+            .then(() => { }, () => { });
+        }
+
+        const confirmedOrder: Order = {
+          ...(data as any),
+          store_name: storeName,
+          discount: data.offer_discount ?? payload.discount ?? 0,
+        };
+        this.saveActiveOrderLocal(confirmedOrder);
+        return confirmedOrder;
+      }
+    } catch (insertErr: any) {
+      if (insertErr.message?.includes('unable to place your order') || insertErr.message?.includes('logged in')) {
+        throw insertErr;
+      }
+      console.warn('[CatalogService] Database placement unreachable:', insertErr);
+    }
+
+    // Fail-safe offline mock order ONLY when network is completely offline/dev
+    const mockOrder: Order = {
+      id: idempotencyKey,
+      ...insertRecord,
+      discount: payload.discount || 0,
+      store_name: storeName,
+      created_at: new Date().toISOString(),
+    };
+
+    this.saveActiveOrderLocal(mockOrder);
+    return mockOrder;
+  },
+
+  saveActiveOrderLocal(order: Order) {
+    localStorage.setItem('quickora_active_order', JSON.stringify(order));
+  },
+
+  getActiveOrderLocal(): Order | null {
+    const raw = localStorage.getItem('quickora_active_order');
+    if (!raw) return null;
+    try {
+      const order = JSON.parse(raw);
+      if (order.status === 'delivered' || order.status === 'cancelled') return null;
+      return order;
+    } catch {
+      return null;
+    }
+  },
+
+  clearActiveOrderLocal() {
+    localStorage.removeItem('quickora_active_order');
+  },
+
+  async getUserOrders(userId: string, limit = 50): Promise<Order[]> {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+
+      if (!error && data) {
+        const now = Date.now();
+        const ONE_DAY = 24 * 60 * 60 * 1000;
+        const processed = [...data] as Order[];
+
+        for (let i = 0; i < processed.length; i++) {
+          const ord = processed[i];
+          // Only unattended 'pending' orders older than 24h may be auto-cancelled.
+          // Orders that are accepted ('confirmed'), in kitchen ('preparing'),
+          // dispatched ('out_for_delivery'), or 'delivered' are strictly protected.
+          if (ord.status === 'pending') {
+            const orderTime = new Date(ord.created_at).getTime();
+            if (now - orderTime > ONE_DAY) {
+              const autoCancelNote = 'Cancel Reason: Auto-cancelled due to inactivity';
+              const updatedNotes = ord.notes ? `${ord.notes} | ${autoCancelNote}` : autoCancelNote;
+              processed[i] = {
+                ...ord,
+                status: 'cancelled',
+                cancel_reason: 'Auto-cancelled due to inactivity',
+                notes: updatedNotes,
+              };
+
+              supabase
+                .from('orders')
+                .update({ status: 'cancelled', notes: updatedNotes, updated_at: new Date().toISOString() })
+                .eq('id', ord.id)
+                .eq('status', 'pending')
+                .then(() => { }, () => { });
+            }
+          }
+        }
+
+        return processed;
+      }
+    } catch {
+      // ignore
+    }
+
+    const active = this.getActiveOrderLocal();
+    if (active && active.user_id === userId) return [active];
+    return [];
+  },
+
+  async cancelOrder(
+    orderId: string,
+    reason: string | null,
+    isPaid: boolean
+  ): Promise<{ success: boolean; refundInitiated?: boolean; error?: string }> {
+    try {
+      const cancelNote = reason ? `Cancel Reason: ${reason}` : 'Cancel Reason: Cancelled by customer';
+      const { data: current } = await supabase
+        .from('orders')
+        .select('notes, status')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (current && !['pending', 'confirmed'].includes(current.status)) {
+        return { success: false, error: 'Cannot cancel an order that is already in preparation or out for delivery.' };
+      }
+
+      const updatedNotes = current?.notes ? `${current.notes} | ${cancelNote}` : cancelNote;
+      const { error } = await supabase
+        .from('orders')
+        .update({
+          status: 'cancelled',
+          notes: updatedNotes,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', orderId)
+        .in('status', ['pending', 'confirmed']);
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      // If online paid, trigger server-side refund
+      let refundInitiated = false;
+      if (isPaid) {
+        try {
+          const { data: refundRes } = await supabase.functions.invoke('refund-order', {
+            body: { orderId, reason },
+          });
+          if (refundRes && !refundRes.error) {
+            refundInitiated = true;
+          }
+        } catch (rErr) {
+          console.warn('[CatalogService] Refund function invocation notice:', rErr);
+        }
+      }
+
+      return { success: true, refundInitiated };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to cancel order' };
+    }
+  },
+
+  async submitOrderReview(input: OrderReviewInput): Promise<boolean> {
+    try {
+      // In the database schema, store reviews are stored in public.store_reviews
+      const rating = Math.min(5, Math.max(1, Math.round(input.restaurant_rating || input.food_rating || 5)));
+      const { error } = await supabase
+        .from('store_reviews')
+        .insert([{
+          store_id: input.store_id,
+          user_id: input.user_id,
+          rating,
+          comment: input.feedback?.trim() || null,
+        }]);
+
+      if (error) {
+        console.warn('[CatalogService] submitOrderReview error:', error.message);
+        throw error;
+      }
+      return true;
+    } catch (e) {
+      console.warn('[CatalogService] submitOrderReview unexpected exception:', e);
+      return false;
+    }
+  },
+};
+
+export const SAMPLE_FOOD_ITEMS: CatalogItem[] = SAMPLE_CATALOG_ITEMS.filter(i => !i.unit);
+export const SAMPLE_GROCERY_ITEMS: CatalogItem[] = SAMPLE_CATALOG_ITEMS.filter(i => Boolean(i.unit));

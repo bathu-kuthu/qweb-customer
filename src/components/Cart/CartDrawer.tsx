@@ -1,0 +1,1145 @@
+import React, { useState, useEffect } from 'react';
+import { useCart } from '../../context/CartContext';
+import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { CatalogService } from '../../services/catalogService';
+import { AddressService, FoodAddress } from '../../services/addressService';
+import { supabase } from '../../config/supabase';
+import { Order } from '../../types';
+import {
+  Trash2,
+  Plus,
+  Minus,
+  Tag,
+  CreditCard,
+  Banknote,
+  CheckCircle2,
+  MapPin,
+  Sparkles,
+  ArrowRight,
+  ArrowLeft,
+  UtensilsCrossed,
+  ShoppingBag,
+  AlertTriangle,
+  ChevronRight,
+  ShieldCheck,
+  ChefHat
+} from 'lucide-react';
+import confetti from 'canvas-confetti';
+
+declare global {
+  interface Window {
+    Razorpay?: any;
+  }
+}
+
+interface CartDrawerProps {
+  openAuthModal: () => void;
+  onOrderPlaced?: (order: Order) => void;
+  onOpenOffers?: () => void;
+}
+
+export const CartDrawer: React.FC<CartDrawerProps> = ({
+  openAuthModal,
+  onOrderPlaced,
+  onOpenOffers,
+}) => {
+  const {
+    items,
+    store,
+    deliveryLocation,
+    setDeliveryLocation,
+    customerPhone,
+    setCustomerPhone,
+    appliedCoupon,
+    applyCoupon,
+    removeCoupon,
+    subtotal,
+    distanceKm,
+    deliveryFee,
+    gstAmount,
+    discount,
+    total,
+    isTotalValid,
+    isOpen,
+    setIsOpen,
+    setIsLocationModalOpen,
+    removeItem,
+    updateQuantity,
+    clearCart,
+  } = useCart();
+
+  const { user } = useAuth();
+  const { t, lang } = useLanguage();
+
+  // Navigation phase inside drawer: 'cart' -> 'checkout' -> 'confirmation'
+  const [viewPhase, setViewPhase] = useState<'cart' | 'checkout' | 'confirmation'>('cart');
+
+  // Input states
+  const [couponInput, setCouponInput] = useState('');
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+
+  const [phoneInput, setPhoneInput] = useState(customerPhone || (user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : ''));
+  const [phoneTouched, setPhoneTouched] = useState(false);
+
+  const [selectedAddrTag, setSelectedAddrTag] = useState<'Home' | 'Work' | 'Other'>((deliveryLocation.label as any) || 'Home');
+  const [addressInput, setAddressInput] = useState(deliveryLocation.address || 'Plot 24, Gandhi Nagar, Punjai Puliyampatti');
+
+  const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'razorpay'>('cod');
+  const [placing, setPlacing] = useState(false);
+  const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+
+  // Sync universal delivery location from CartContext
+  useEffect(() => {
+    if (deliveryLocation?.address) {
+      setAddressInput(deliveryLocation.address);
+      if (deliveryLocation.label) {
+        const norm = deliveryLocation.label.charAt(0).toUpperCase() + deliveryLocation.label.slice(1).toLowerCase();
+        if (['Home', 'Work', 'Other'].includes(norm)) {
+          setSelectedAddrTag(norm as any);
+        }
+      }
+    }
+  }, [deliveryLocation]);
+
+  const [savedAddresses, setSavedAddresses] = useState<FoodAddress[]>([]);
+
+  // Load real saved addresses from AddressService on cart open
+  useEffect(() => {
+    if (user?.id && isOpen) {
+      AddressService.list().then((list) => {
+        setSavedAddresses(list);
+        if (list.length > 0) {
+          const isFallbackAddress =
+            !deliveryLocation.address ||
+            deliveryLocation.address === 'Plot 24, Gandhi Nagar, Punjai Puliyampatti';
+          if (isFallbackAddress) {
+            const def = list.find((a) => a.is_default) || list[0];
+            const formatted = `${def.door_flat}, ${def.street}${def.landmark ? `, ${def.landmark}` : ''}, ${def.city}`;
+            setAddressInput(formatted);
+            const tagNorm = def.label
+              ? (def.label.charAt(0).toUpperCase() + def.label.slice(1).toLowerCase())
+              : 'Home';
+            if (['Home', 'Work', 'Other'].includes(tagNorm)) {
+              setSelectedAddrTag(tagNorm as any);
+            }
+            setDeliveryLocation({
+              lat: def.lat,
+              lng: def.lng,
+              address: formatted,
+              label: def.label || 'Home',
+            });
+          }
+        }
+      });
+    }
+  }, [user?.id, isOpen, deliveryLocation.address, setDeliveryLocation]);
+
+  if (!isOpen) return null;
+
+  const cleanPhone = phoneInput.replace(/\D/g, '');
+  const isPhoneValid = cleanPhone.length === 10;
+  const storeMinOrder = store?.minOrder || 0;
+  const isMinOrderSatisfied = storeMinOrder === 0 || subtotal >= storeMinOrder;
+  const canProceedToCheckout = items.length > 0 && isPhoneValid && isMinOrderSatisfied && isTotalValid;
+
+  const handleApplyCoupon = async (code: string) => {
+    setCouponError(null);
+    setIsApplyingCoupon(true);
+    try {
+      const res = await applyCoupon(code);
+      if (!res.success) {
+        setCouponError(res.message || 'Invalid coupon code');
+      } else {
+        setCouponInput('');
+      }
+    } catch {
+      setCouponError('Unable to apply coupon. Please try again.');
+    } finally {
+      setIsApplyingCoupon(false);
+    }
+  };
+
+  const handlePhoneChange = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 10);
+    setPhoneInput(digits);
+    setPhoneTouched(true);
+    setCustomerPhone(digits);
+  };
+
+
+  const handleAddressChange = (addr: string) => {
+    setAddressInput(addr);
+    setDeliveryLocation({
+      ...deliveryLocation,
+      address: addr,
+      label: selectedAddrTag,
+    });
+  };
+
+  const handleSelectAddrTag = (tag: 'Home' | 'Work' | 'Other') => {
+    setSelectedAddrTag(tag);
+    const match = savedAddresses.find(
+      (a) => a.label?.toLowerCase() === tag.toLowerCase()
+    );
+    if (match) {
+      const formatted = `${match.door_flat}, ${match.street}${match.landmark ? `, ${match.landmark}` : ''}, ${match.city}`;
+      setAddressInput(formatted);
+      setDeliveryLocation({
+        lat: match.lat,
+        lng: match.lng,
+        address: formatted,
+        label: tag,
+      });
+    } else {
+      setDeliveryLocation({
+        ...deliveryLocation,
+        label: tag,
+      });
+    }
+  };
+
+  const handleProceedToCheckout = () => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
+    if (!isPhoneValid) {
+      setPhoneTouched(true);
+      return;
+    }
+    if (!isMinOrderSatisfied) return;
+    setViewPhase('checkout');
+  };
+
+  // Dynamically load Razorpay standard web checkout SDK
+  const loadRazorpayScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window !== 'undefined' && window.Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
+  const handlePlaceOrder = async () => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
+    if (items.length === 0) return;
+
+    // ── UPI / Online Path via Authoritative Razorpay Edge Functions ────────
+    if (paymentMethod === 'razorpay') {
+      setPlacing(true);
+      try {
+        // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
+        const initialOrder = await CatalogService.placeOrder({
+          userId: user.id,
+          domain: items[0]?.domain || 'food',
+          storeId: store?.id,
+          storeName: store?.name || items[0]?.storeName,
+          items,
+          subtotal,
+          deliveryFee,
+          gst: gstAmount,
+          discount,
+          total,
+          deliveryAddress: `${selectedAddrTag}: ${addressInput}`,
+          deliveryLat: deliveryLocation.lat,
+          deliveryLng: deliveryLocation.lng,
+          storeLat: store?.latitude,
+          storeLng: store?.longitude,
+          customerName: user.name || user.email || 'Customer',
+          customerPhone: cleanPhone,
+          deliveryNotes,
+          paymentMethod: 'upi',
+          appliedCouponId: appliedCoupon?.id,
+          distanceKm,
+        });
+
+        // 2. Call Edge Function razorpay-create-order
+        const { data: createData, error: createError } = await supabase.functions.invoke('razorpay-create-order', {
+          body: {
+            orderId: initialOrder.id,
+            amount: initialOrder.total,
+            receipt: initialOrder.id,
+          },
+        });
+
+        if (createError || !createData || !createData.razorpay_order_id) {
+          console.warn('[CartDrawer] Razorpay order creation notice:', createError || createData);
+          alert(
+            lang === 'ta'
+              ? 'ஆன்லைன் கட்டண சேவையை துவக்க முடியவில்லை. டெலிவரியில் பணம் செலுத்த தேர்வு செய்யலாம்.'
+              : 'Could not initialize online payment gateway. Please choose Cash on Delivery or try again.'
+          );
+          setPlacing(false);
+          return;
+        }
+
+        // 3. Load Razorpay Checkout SDK
+        const isLoaded = await loadRazorpayScript();
+        if (!isLoaded || typeof window.Razorpay !== 'function') {
+          alert(
+            lang === 'ta'
+              ? 'கட்டண கேட்வேயை ஏற்ற முடியவில்லை. தயவுசெய்து உங்கள் இணைய இணைப்பைச் சரிபார்க்கவும்.'
+              : 'Payment gateway could not be loaded. Please check your connection or choose Cash on Delivery.'
+          );
+          setPlacing(false);
+          return;
+        }
+
+        // 4. Open Razorpay Checkout modal
+        const options = {
+          key: createData.key,
+          order_id: createData.razorpay_order_id,
+          amount: createData.amount,
+          currency: 'INR',
+          name: 'Quickora Delivery',
+          description: createData.description || `Order from ${store?.name || 'Quickora Store'}`,
+          notes: createData.notes || {},
+          prefill: {
+            name: user.name || 'Quickora Customer',
+            email: user.email || 'customer@quickora.com',
+            contact: cleanPhone,
+          },
+          theme: { color: '#9E00B5' },
+          handler: async (resp: any) => {
+            try {
+              // 5. Authoritative server-side verification via razorpay-verify Edge Function
+              const { data: verifyData, error: verifyError } = await supabase.functions.invoke('razorpay-verify', {
+                body: {
+                  razorpay_order_id: resp.razorpay_order_id,
+                  razorpay_payment_id: resp.razorpay_payment_id,
+                  razorpay_signature: resp.razorpay_signature,
+                },
+              });
+
+              if (verifyError || !verifyData || !verifyData.success) {
+                console.warn('[CartDrawer] Payment verification rejected by server:', verifyError || verifyData);
+                alert(
+                  lang === 'ta'
+                    ? 'கட்டண சரிபார்ப்பு தோல்வியடைந்தது. தொகை பிடித்தம் செய்யப்பட்டிருந்தால் தானாகவே திருப்பித் தரப்படும்.'
+                    : 'Payment verification failed. If your account was debited, it will be refunded automatically.'
+                );
+                setPlacing(false);
+                return;
+              }
+
+              // 6. Only upon server verification is the order marked paid and confirmed
+              const verifiedOrder: Order = {
+                ...initialOrder,
+                payment_status: 'paid',
+                status: 'confirmed',
+                payment_ref: resp.razorpay_payment_id,
+                razorpay_order_id: resp.razorpay_order_id,
+                razorpay_payment_id: resp.razorpay_payment_id,
+                razorpay_signature: resp.razorpay_signature,
+              };
+
+              CatalogService.saveActiveOrderLocal(verifiedOrder);
+              confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+              setPlacedOrder(verifiedOrder);
+              clearCart();
+              setViewPhase('confirmation');
+
+              if (onOrderPlaced) {
+                onOrderPlaced(verifiedOrder);
+              }
+            } catch (vErr: any) {
+              console.error('[CartDrawer] Verification error:', vErr);
+              alert(
+                lang === 'ta'
+                  ? 'கட்டண சரிபார்ப்பில் பிழை ஏற்பட்டது. வாடிக்கையாளர் ஆதரவைத் தொடர்பு கொள்ளவும்.'
+                  : 'Payment verification error. Please contact customer support.'
+              );
+            } finally {
+              setPlacing(false);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              // Modal dismissed by user without completing payment; do not treat as success
+              setPlacing(false);
+              alert(
+                lang === 'ta'
+                  ? 'பணம் செலுத்துதல் ரத்துசெய்யப்பட்டது. நீங்கள் மீண்டும் முயற்சிக்கலாம் அல்லது டெலிவரியில் பணம் செலுத்தலாம்.'
+                  : 'Payment was cancelled or dismissed. You can try again or choose Cash on Delivery.'
+              );
+            },
+          },
+        };
+
+        const rzp = new window.Razorpay(options);
+        rzp.open();
+      } catch (err: any) {
+        alert('Order placement error: ' + (err?.message || 'Please try again.'));
+      } finally {
+        setPlacing(false);
+      }
+      return;
+    }
+
+    // ── Cash on Delivery Path ───────────────────────────────────────────────
+    setPlacing(true);
+    try {
+      const order = await CatalogService.placeOrder({
+        userId: user.id,
+        domain: items[0]?.domain || 'food',
+        storeId: store?.id,
+        storeName: store?.name || items[0]?.storeName,
+        items,
+        subtotal,
+        deliveryFee,
+        gst: gstAmount,
+        discount,
+        total,
+        deliveryAddress: `${selectedAddrTag}: ${addressInput}`,
+        deliveryLat: deliveryLocation.lat,
+        deliveryLng: deliveryLocation.lng,
+        storeLat: store?.latitude,
+        storeLng: store?.longitude,
+        customerName: user.name || user.email || 'Customer',
+        customerPhone: cleanPhone,
+        deliveryNotes,
+        paymentMethod: 'cod',
+        appliedCouponId: appliedCoupon?.id,
+        distanceKm,
+      });
+
+      confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+      setPlacedOrder(order);
+      clearCart();
+      setViewPhase('confirmation');
+
+      if (onOrderPlaced) {
+        onOrderPlaced(order);
+      }
+    } catch (err: any) {
+      alert('Order placement error: ' + (err?.message || 'Please try again.'));
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  const domain = items[0]?.domain || 'food';
+  const isGrocery = domain === 'grocery';
+
+  return (
+    <div className="cart-drawer-backdrop" onClick={() => setIsOpen(false)}>
+      <div className="cart-drawer-card" onClick={e => e.stopPropagation()}>
+        {/* Top Handle bar on mobile matching Android */}
+        <div className="cart-drawer-mobile-handle" />
+
+        {/* ─── PHASE 1: CART REVIEW ─── */}
+        {viewPhase === 'cart' && (
+          <>
+            {/* Header */}
+            <div className="cart-header-row">
+              <div className="cart-header-left">
+                <button
+                  className="cart-icon-btn"
+                  onClick={() => setIsOpen(false)}
+                  title="Close Cart"
+                >
+                  <ArrowLeft size={20} color="#0F172A" />
+                </button>
+                <div className="cart-header-title-box">
+                  <h3 className="cart-header-title">{t('cart.title')}</h3>
+                  {items.length > 0 && (
+                    <span className="cart-item-count-chip">
+                      {items.length} {items.length === 1 ? 'ITEM' : 'ITEMS'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {items.length > 0 && (
+                <button
+                  className="cart-clear-btn"
+                  onClick={() => {
+                    if (window.confirm(lang === 'ta' ? 'கூடையை அழிக்க விரும்புகிறீர்களா?' : 'Clear all items from your cart?')) {
+                      clearCart();
+                    }
+                  }}
+                  title="Clear Cart"
+                >
+                  <Trash2 size={16} />
+                  <span>{lang === 'ta' ? 'அழி' : 'Clear'}</span>
+                </button>
+              )}
+            </div>
+
+            {items.length === 0 ? (
+              <div className="cart-empty-view">
+                <div className="cart-empty-icon-wrap">
+                  <ShoppingBag size={48} color="#9E00B5" />
+                </div>
+                <h4 className="cart-empty-title">{t('cart.empty')}</h4>
+                <p className="cart-empty-desc">
+                  {lang === 'ta'
+                    ? 'உங்கள் கூடையில் பொருட்கள் எதுவும் இல்லை. சிறந்த உணவகங்கள் அல்லது மளிகைக் கடைகளை ஆராயுங்கள்!'
+                    : 'Your cart is empty. Explore top restaurants and grocery stores to add delicious items!'}
+                </p>
+                <button
+                  className="cart-empty-browse-btn"
+                  onClick={() => setIsOpen(false)}
+                >
+                  {lang === 'ta' ? 'பொருட்களை உலாவுக' : 'Browse Stores & Items'}
+                </button>
+              </div>
+            ) : (
+              <div className="cart-scroll-content">
+                {/* Store Header Card matching Android restCard */}
+                <div className="cart-store-card">
+                  <div className="cart-store-icon-wrap">
+                    {isGrocery ? (
+                      <ShoppingBag size={20} color="#9E00B5" />
+                    ) : (
+                      <UtensilsCrossed size={20} color="#9E00B5" />
+                    )}
+                  </div>
+                  <div className="cart-store-info">
+                    <span className="cart-store-name">
+                      {store?.name || items[0]?.storeName || 'Quickora Merchant'}
+                    </span>
+                    <span className="cart-store-sub">
+                      {isGrocery ? 'Grocery Essentials' : 'Instant Food Delivery'} • ~20-25 mins
+                    </span>
+                  </div>
+                </div>
+
+                {/* Offer Guidance / Savings Banner matching Android savingsBanner */}
+                {discount > 0 ? (
+                  <div className="cart-savings-banner applied">
+                    <Sparkles size={16} color="#9E00B5" />
+                    <span className="cart-savings-txt">
+                      🎉 {lang === 'ta' ? `இந்த ஆர்டரில் ₹${discount} சேமிக்கிறீர்கள்!` : `You are saving ₹${discount} on this order!`}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="cart-savings-banner">
+                    <Tag size={15} color="#9E00B5" />
+                    <span className="cart-savings-txt">
+                      {lang === 'ta' ? 'கூப்பன் தள்ளுபடியைப் பெற கீழே தேர்வு செய்க' : 'Select a coupon code below to unlock savings!'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Items Section */}
+                <div className="cart-section-box">
+                  <h4 className="cart-section-title">
+                    {lang === 'ta' ? 'கூடையில் உள்ளவை' : 'Items in Cart'}
+                  </h4>
+                  <div className="cart-items-list">
+                    {items.map(cartItem => {
+                      const itemTotal = cartItem.item.price * cartItem.quantity;
+                      const hasDiscount = cartItem.item.originalPrice && cartItem.item.originalPrice > cartItem.item.price;
+
+                      return (
+                        <div key={cartItem.item.id} className="cart-item-row">
+                          {/* Item Image with Fallback */}
+                          <div className="cart-item-img-wrap">
+                            {cartItem.item.imageUrl ? (
+                              <img
+                                src={cartItem.item.imageUrl}
+                                alt={cartItem.item.name}
+                                className="cart-item-img"
+                              />
+                            ) : (
+                              <div className="cart-item-img-placeholder">
+                                <UtensilsCrossed size={18} color="#94A3B8" />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Item Details */}
+                          <div className="cart-item-details">
+                            <div className="cart-veg-badge-wrap">
+                              <span
+                                className={'cart-veg-badge ' + (cartItem.item.isVeg ? 'veg' : 'non-veg')}
+                                title={cartItem.item.isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
+                              >
+                                <span className="cart-veg-dot" />
+                              </span>
+                            </div>
+                            <span className="cart-item-name">{cartItem.item.name}</span>
+                            {cartItem.item.unit && (
+                              <span className="cart-item-unit">{cartItem.item.unit}</span>
+                            )}
+                            <div className="cart-item-price-wrap">
+                              <span className="cart-item-price">₹{itemTotal}</span>
+                              {hasDiscount && (
+                                <span className="cart-item-old-price">
+                                  ₹{(cartItem.item.originalPrice || 0) * cartItem.quantity}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Stepper matching Android qtyRow */}
+                          <div className="cart-qty-stepper">
+                            <button
+                              className="cart-qty-btn"
+                              onClick={() => {
+                                if (cartItem.quantity === 1) {
+                                  removeItem(cartItem.item.id);
+                                } else {
+                                  updateQuantity(cartItem.item.id, -1);
+                                }
+                              }}
+                              aria-label="Decrease quantity"
+                            >
+                              {cartItem.quantity === 1 ? (
+                                <Trash2 size={13} color="#EF4444" />
+                              ) : (
+                                <Minus size={13} />
+                              )}
+                            </button>
+                            <span className="cart-qty-num">{cartItem.quantity}</span>
+                            <button
+                              className="cart-qty-btn"
+                              onClick={() => updateQuantity(cartItem.item.id, 1)}
+                              aria-label="Increase quantity"
+                            >
+                              <Plus size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Coupon Section matching Android appliedCouponCard & couponInputRow */}
+                <div className="cart-section-box">
+                  <h4 className="cart-section-title">
+                    {lang === 'ta' ? 'கூப்பன்கள் மற்றும் சலுகைகள்' : 'Coupons & Offers'}
+                  </h4>
+
+                  {appliedCoupon ? (
+                    <div className="cart-applied-coupon-card">
+                      <div className="cart-applied-coupon-left">
+                        <div className="cart-coupon-icon-circle">
+                          <Tag size={16} color="#166534" />
+                        </div>
+                        <div>
+                          <span className="cart-applied-coupon-code">{appliedCoupon.code}</span>
+                          <span className="cart-applied-coupon-saved">
+                            {lang === 'ta' ? `₹${discount} சேமிக்கப்பட்டது!` : `₹${discount} saved with this coupon!`}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        className="cart-remove-coupon-btn"
+                        onClick={removeCoupon}
+                      >
+                        {lang === 'ta' ? 'நீக்கு' : 'Remove'}
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Live Promo Code Input (Authoritatively verified against Supabase) */}
+                      <form
+                        className="cart-coupon-input-row"
+                        onSubmit={e => {
+                          e.preventDefault();
+                          if (couponInput.trim()) {
+                            handleApplyCoupon(couponInput);
+                          }
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="cart-coupon-input"
+                          placeholder={lang === 'ta' ? 'கூப்பன் குறியீட்டை உள்ளிடுக' : 'Enter promo or coupon code'}
+                          value={couponInput}
+                          onChange={e => {
+                            setCouponInput(e.target.value);
+                            setCouponError(null);
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="cart-apply-btn"
+                          disabled={!couponInput.trim() || isApplyingCoupon}
+                        >
+                          {isApplyingCoupon ? '...' : lang === 'ta' ? 'பயன்படுத்து' : 'Apply'}
+                        </button>
+                      </form>
+
+                      {couponError && (
+                        <p className="cart-coupon-error-txt">{couponError}</p>
+                      )}
+
+                      {onOpenOffers && (
+                        <button
+                          type="button"
+                          className="cart-browse-coupons-btn"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onOpenOffers();
+                          }}
+                        >
+                          <Tag size={14} color="#9E00B5" />
+                          <span>
+                            {lang === 'ta'
+                              ? 'கிடைக்கும் சலுகைகளைக் காண்க'
+                              : 'View Available Offers & Coupons'}
+                          </span>
+                          <ChevronRight size={15} color="#94A3B8" style={{ marginLeft: 'auto' }} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* Customer Phone Verification matching Android phoneRow */}
+                <div className="cart-section-box">
+                  <h4 className="cart-section-title">
+                    {lang === 'ta' ? 'தொடர்பு தொலைபேசி எண்' : 'Contact Phone Number'}
+                  </h4>
+                  <div className={'cart-phone-input-row ' + (phoneTouched && !isPhoneValid ? 'error' : '')}>
+                    <div className="cart-phone-prefix">
+                      <span>+91</span>
+                    </div>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      className="cart-phone-input"
+                      placeholder="10-digit mobile number"
+                      value={phoneInput}
+                      onChange={e => handlePhoneChange(e.target.value)}
+                      onBlur={() => setPhoneTouched(true)}
+                    />
+                    {isPhoneValid && (
+                      <CheckCircle2 size={16} color="#16A34A" />
+                    )}
+                  </div>
+                  {phoneTouched && !isPhoneValid && (
+                    <p className="cart-field-error-txt">
+                      {lang === 'ta' ? 'சரியான 10-இலக்க மொபைல் எண்ணை உள்ளிடுக' : 'Please enter a valid 10-digit Indian phone number.'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Delivery Location Section matching Android locationBox */}
+                <div className="cart-section-box">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="cart-section-title mb-0">
+                      {lang === 'ta' ? 'டெலிவரி முகவரி' : 'Delivery Location'}
+                    </h4>
+                    <button
+                      type="button"
+                      className="text-xs font-bold text-[#9e00b5] hover:underline cursor-pointer"
+                      onClick={() => setIsLocationModalOpen(true)}
+                    >
+                      {lang === 'ta' ? 'மாற்று / வரைபடம்' : 'Change / Pick on Map'}
+                    </button>
+                  </div>
+                  <div className="cart-address-tags-row">
+                    {(['Home', 'Work', 'Other'] as const).map(tag => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={'cart-addr-tag ' + (selectedAddrTag === tag ? 'active' : '')}
+                        onClick={() => handleSelectAddrTag(tag)}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="cart-location-input-wrap">
+                    <MapPin size={18} color="#9E00B5" />
+                    <input
+                      type="text"
+                      className="cart-location-input"
+                      value={addressInput}
+                      onChange={e => handleAddressChange(e.target.value)}
+                      placeholder="Door / Flat No, Street, Landmark, Area"
+                    />
+                  </div>
+                </div>
+
+                {/* Modern Receipt Card matching Android receiptCard */}
+                <div className="cart-section-box">
+                  <div className="cart-receipt-card">
+                    <h4 className="cart-receipt-title">{t('cart.bill_details')}</h4>
+
+                    <div className="cart-receipt-row">
+                      <span className="cart-receipt-label">{t('cart.item_total')}</span>
+                      <span className="cart-receipt-val">₹{subtotal.toFixed(2)}</span>
+                    </div>
+
+                    {discount > 0 && (
+                      <div className="cart-receipt-row discount">
+                        <span className="cart-receipt-label green">
+                          {appliedCoupon ? `Coupon Discount (${appliedCoupon.code})` : 'Offer Savings'}
+                        </span>
+                        <span className="cart-receipt-val green">-₹{discount.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                    <div className="cart-receipt-row">
+                      <span className="cart-receipt-label">{t('cart.delivery_fee')}</span>
+                      <span className="cart-receipt-val">
+                        {deliveryFee === 0 ? t('cart.free') : `₹${deliveryFee.toFixed(2)}`}
+                      </span>
+                    </div>
+
+                    {gstAmount > 0 && (
+                      <div className="cart-receipt-row">
+                        <span className="cart-receipt-label muted">GST on Delivery (18%)</span>
+                        <span className="cart-receipt-val muted">₹{gstAmount.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                    {/* Dashed divider matching Android receiptDivider */}
+                    <div className="cart-receipt-dashed-divider" />
+
+                    <div className="cart-receipt-row total">
+                      <span className="cart-receipt-total-label">{t('cart.to_pay')}</span>
+                      <span className="cart-receipt-total-val">
+                        {isTotalValid ? `₹${total.toFixed(2)}` : '--'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Minimum Order Warning matching Android minOrderWarning */}
+                {!isMinOrderSatisfied && (
+                  <div className="cart-min-order-warning">
+                    <AlertTriangle size={16} color="#B45309" />
+                    <span className="cart-min-order-txt">
+                      Minimum order is ₹{storeMinOrder}. Add ₹{(storeMinOrder - subtotal).toFixed(2)} more to proceed.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Sticky Floating Checkout Button matching Android checkoutBtn */}
+            {items.length > 0 && (
+              <div className="cart-footer-bar">
+                <button
+                  className={'cart-proceed-btn ' + (!canProceedToCheckout ? 'disabled' : '')}
+                  disabled={!canProceedToCheckout}
+                  onClick={handleProceedToCheckout}
+                >
+                  <div className="cart-proceed-btn-left">
+                    <span className="cart-proceed-btn-total">
+                      {isTotalValid ? `₹${total.toFixed(2)}` : '--'}
+                    </span>
+                    <span className="cart-proceed-btn-sub">{t('cart.total_payable')}</span>
+                  </div>
+
+                  <div className="cart-proceed-btn-right">
+                    <span className="cart-proceed-btn-txt">{t('cart.proceed_checkout')}</span>
+                    <ArrowRight size={18} color="#FFFFFF" />
+                  </div>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ─── PHASE 2: CHECKOUT SCREEN matching Android checkout.tsx ─── */}
+        {viewPhase === 'checkout' && (
+          <>
+            <div className="cart-header-row">
+              <button
+                className="cart-icon-btn"
+                onClick={() => setViewPhase('cart')}
+                title="Back to Cart"
+              >
+                <ArrowLeft size={20} color="#0F172A" />
+              </button>
+              <h3 className="cart-header-title">{lang === 'ta' ? 'செக்அவுட்' : 'Checkout'}</h3>
+              <div style={{ width: 36 }} />
+            </div>
+
+            <div className="cart-scroll-content">
+              {/* Delivery Destination Card */}
+              <div className="cart-section-box">
+                <h4 className="cart-section-title">
+                  {lang === 'ta' ? 'டெலிவரி செல்லும் இடம்' : 'Delivery To'}
+                </h4>
+                <div className="checkout-location-card">
+                  <div className="checkout-location-icon">
+                    <MapPin size={22} color="#9E00B5" />
+                  </div>
+                  <div className="checkout-location-info">
+                    <span className="checkout-location-tag">{selectedAddrTag}</span>
+                    <p className="checkout-location-txt">{addressInput}</p>
+                    <span className="checkout-location-phone">Phone: +91 {cleanPhone}</span>
+                  </div>
+                  <button
+                    className="checkout-change-link"
+                    onClick={() => setIsLocationModalOpen(true)}
+                  >
+                    {lang === 'ta' ? 'மாற்று' : 'Change'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Instructions Box matching Android inputBox */}
+              <div className="cart-section-box">
+                <h4 className="cart-section-title">
+                  {domain === 'food'
+                    ? (lang === 'ta' ? 'சமையல் குறிப்புகள்' : 'Cooking Instructions')
+                    : (lang === 'ta' ? 'டெலிவரி குறிப்புகள்' : 'Delivery Instructions')}
+                </h4>
+                <div className="checkout-instructions-box">
+                  {domain === 'food' ? (
+                    <ChefHat size={18} color="#64748B" />
+                  ) : (
+                    <ShoppingBag size={18} color="#64748B" />
+                  )}
+                  <input
+                    type="text"
+                    className="checkout-instructions-input"
+                    placeholder="e.g. Less spicy, extra sauce, leave at door..."
+                    value={deliveryNotes}
+                    onChange={e => setDeliveryNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Payment Methods matching Android paymentContainer */}
+              <div className="cart-section-box">
+                <h4 className="cart-section-title">
+                  {lang === 'ta' ? 'கட்டண முறைகள்' : 'Payment Options'}
+                </h4>
+                <div className="checkout-payment-container">
+                  {/* UPI / Online Option */}
+                  <div
+                    className={'checkout-pay-option ' + (paymentMethod === 'razorpay' ? 'active' : '')}
+                    onClick={() => setPaymentMethod('razorpay')}
+                  >
+                    <div className="checkout-pay-icon-box">
+                      <CreditCard size={20} color={paymentMethod === 'razorpay' ? '#9E00B5' : '#64748B'} />
+                    </div>
+                    <div className="checkout-pay-info">
+                      <span className="checkout-pay-title">UPI (GPay / PhonePe / Paytm)</span>
+                      <span className="checkout-pay-sub">Pay instantly using any UPI app</span>
+                    </div>
+                    <div className={'checkout-radio-circle ' + (paymentMethod === 'razorpay' ? 'selected' : '')}>
+                      {paymentMethod === 'razorpay' && <div className="checkout-radio-dot" />}
+                    </div>
+                  </div>
+
+                  {/* Cash on Delivery Option */}
+                  <div
+                    className={'checkout-pay-option ' + (paymentMethod === 'cod' ? 'active' : '')}
+                    onClick={() => setPaymentMethod('cod')}
+                  >
+                    <div className="checkout-pay-icon-box">
+                      <Banknote size={20} color={paymentMethod === 'cod' ? '#9E00B5' : '#64748B'} />
+                    </div>
+                    <div className="checkout-pay-info">
+                      <span className="checkout-pay-title">{t('cart.cod')}</span>
+                      <span className="checkout-pay-sub">Pay cash or scan QR at your doorstep</span>
+                    </div>
+                    <div className={'checkout-radio-circle ' + (paymentMethod === 'cod' ? 'selected' : '')}>
+                      {paymentMethod === 'cod' && <div className="checkout-radio-dot" />}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Final Bill Recap */}
+              <div className="cart-section-box">
+                <div className="cart-receipt-card">
+                  <h4 className="cart-receipt-title">
+                    {lang === 'ta' ? 'இறுதிக் கட்டண விவரம்' : 'Final Bill'}
+                  </h4>
+
+                  <div className="cart-receipt-row">
+                    <span className="cart-receipt-label">Items Total ({items.length})</span>
+                    <span className="cart-receipt-val">₹{subtotal.toFixed(2)}</span>
+                  </div>
+
+                  {discount > 0 && (
+                    <div className="cart-receipt-row discount">
+                      <span className="cart-receipt-label green">Discount Savings</span>
+                      <span className="cart-receipt-val green">-₹{discount.toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  <div className="cart-receipt-row">
+                    <span className="cart-receipt-label">Delivery Fee (~{distanceKm.toFixed(1)} km)</span>
+                    <span className="cart-receipt-val">
+                      {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee.toFixed(2)}`}
+                    </span>
+                  </div>
+
+                  {gstAmount > 0 && (
+                    <div className="cart-receipt-row">
+                      <span className="cart-receipt-label muted">GST (18%)</span>
+                      <span className="cart-receipt-val muted">₹{gstAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  <div className="cart-receipt-dashed-divider" />
+
+                  <div className="cart-receipt-row total">
+                    <span className="cart-receipt-total-label">Grand Total</span>
+                    <span className="cart-receipt-total-val">₹{total.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Place Order CTA matching Android placeBtn */}
+            <div className="cart-footer-bar">
+              <button
+                className="checkout-place-btn"
+                disabled={placing}
+                onClick={handlePlaceOrder}
+              >
+                {placing ? (
+                  <span className="checkout-placing-txt">Confirming with Store...</span>
+                ) : (
+                  <>
+                    <div className="checkout-place-left">
+                      <span className="checkout-place-total">₹{total.toFixed(2)}</span>
+                      <span className="checkout-place-sub">
+                        {paymentMethod === 'razorpay' ? 'PAY VIA UPI' : 'CASH ON DELIVERY'}
+                      </span>
+                    </div>
+                    <div className="checkout-place-right">
+                      <span className="checkout-place-btn-txt">
+                        {paymentMethod === 'razorpay' ? 'Pay Now' : 'Place Order'}
+                      </span>
+                      <ChevronRight size={20} color="#AEF500" />
+                    </div>
+                  </>
+                )}
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ─── PHASE 3: ORDER CONFIRMATION matching Android order-confirmation.tsx ─── */}
+        {viewPhase === 'confirmation' && placedOrder && (
+          <div className="cart-confirmation-container">
+            <div className="confirmation-header-section">
+              <div className="confirmation-badge-circle">
+                <CheckCircle2 size={54} color="#FFFFFF" />
+              </div>
+              <h3 className="confirmation-title">
+                {lang === 'ta' ? 'ஆர்டர் உறுதி செய்யப்பட்டது!' : 'Order Confirmed!'}
+              </h3>
+              <p className="confirmation-desc">
+                Your order #{placedOrder.id.slice(-6).toUpperCase()} is placed with{' '}
+                <strong>{placedOrder.store_name || store?.name || 'the store'}</strong>. Sit tight!
+              </p>
+
+              <div className={`confirmation-payment-chip ${placedOrder.payment_status === 'paid' ? 'paid' : placedOrder.payment_method === 'cod' ? 'cod' : 'pending'}`}>
+                {placedOrder.payment_status === 'paid' ? (
+                  <>
+                    <ShieldCheck size={15} color="#FFFFFF" />
+                    <span>PAID ONLINE (UPI / RAZORPAY)</span>
+                  </>
+                ) : placedOrder.payment_method === 'cod' ? (
+                  <>
+                    <Banknote size={15} color="#FFFFFF" />
+                    <span>CASH ON DELIVERY</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle size={15} color="#FFFFFF" />
+                    <span>PAYMENT PENDING</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Delivery Partner Mini Card */}
+            <div className="confirmation-delivery-card">
+              <div className="confirmation-delivery-icon">🛵</div>
+              <div className="confirmation-delivery-info">
+                <span className="confirmation-delivery-name">
+                  {placedOrder.driver_name || 'Murugan (Verified Quickora Partner)'}
+                </span>
+                <span className="confirmation-delivery-sub">
+                  Estimated Arrival: <strong>~{placedOrder.eta_mins || 22} mins</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Order Items Receipt Summary */}
+            <div className="confirmation-items-card">
+              <h5 className="confirmation-section-title">Order Items</h5>
+              <div className="confirmation-items-list">
+                {placedOrder.items.map((it: any) => (
+                  <div key={it.id} className="confirmation-item-row">
+                    <div className="confirmation-item-name-box">
+                      <span className="confirmation-qty-tag">{it.quantity}x</span>
+                      <span className="confirmation-item-name">{it.name}</span>
+                    </div>
+                    <span className="confirmation-item-price">₹{it.price * it.quantity}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="confirmation-divider" />
+
+              <div className="confirmation-bill-row">
+                <span>Subtotal</span>
+                <span>₹{placedOrder.subtotal.toFixed(2)}</span>
+              </div>
+              {placedOrder.discount ? (
+                <div className="confirmation-bill-row green">
+                  <span>Discount</span>
+                  <span>-₹{placedOrder.discount.toFixed(2)}</span>
+                </div>
+              ) : null}
+              <div className="confirmation-bill-row">
+                <span>Delivery Charge</span>
+                <span>₹{placedOrder.delivery_fee.toFixed(2)}</span>
+              </div>
+              <div className="confirmation-bill-row total">
+                <span>Total Paid / Payable</span>
+                <span>₹{placedOrder.total.toFixed(2)}</span>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="confirmation-actions-box">
+              <button
+                className="confirmation-track-btn"
+                onClick={() => {
+                  setIsOpen(false);
+                  if (onOrderPlaced) onOrderPlaced(placedOrder);
+                }}
+              >
+                Track Live Order <ArrowRight size={16} />
+              </button>
+              <button
+                className="confirmation-home-btn"
+                onClick={() => {
+                  setPlacedOrder(null);
+                  setViewPhase('cart');
+                  setIsOpen(false);
+                }}
+              >
+                Back to Stores
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

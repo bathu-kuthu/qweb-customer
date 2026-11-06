@@ -1,0 +1,400 @@
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo } from '../types';
+import { CatalogService } from '../services/catalogService';
+
+export interface CartConflictInfo {
+  isOpen: boolean;
+  existingStoreName: string;
+  newStoreName: string;
+  pendingItem: CatalogItem;
+  pendingDomain: 'food' | 'grocery';
+  pendingStoreDetails?: Partial<CartStoreInfo>;
+}
+
+interface CartContextType {
+  items: CartItem[];
+  store: CartStoreInfo | null;
+  deliveryLocation: DeliveryLocation;
+  setDeliveryLocation: (loc: DeliveryLocation) => void;
+  customerPhone: string;
+  setCustomerPhone: (phone: string) => void;
+  appliedCoupon: AppliedCoupon | null;
+  applyCoupon: (code: string) => Promise<{ success: boolean; message?: string }>;
+  removeCoupon: () => void;
+  activeCoupon: string | null;
+  addItem: (
+    item: CatalogItem,
+    storeName: string,
+    domain: 'food' | 'grocery',
+    storeDetails?: Partial<CartStoreInfo>
+  ) => void;
+  removeItem: (itemId: string) => void;
+  updateQuantity: (itemId: string, delta: number) => void;
+  clearCart: () => void;
+  totalItems: number;
+  subtotal: number;
+  distanceKm: number;
+  deliveryFee: number;
+  gstAmount: number;
+  discount: number;
+  total: number;
+  isTotalValid: boolean;
+  isLocationModalOpen: boolean;
+  setIsLocationModalOpen: (open: boolean) => void;
+  isOpen: boolean;
+  setIsOpen: (open: boolean) => void;
+  conflictInfo: CartConflictInfo | null;
+  confirmReplaceCart: () => void;
+  cancelReplaceCart: () => void;
+}
+
+const DEFAULT_LOCATION: DeliveryLocation = {
+  lat: 11.3530,
+  lng: 77.1610,
+  address: 'Plot 24, Gandhi Nagar, Punjai Puliyampatti',
+  label: 'Home',
+};
+
+const CartContext = createContext<CartContextType>({
+  items: [],
+  store: null,
+  deliveryLocation: DEFAULT_LOCATION,
+  setDeliveryLocation: () => {},
+  customerPhone: '',
+  setCustomerPhone: () => {},
+  appliedCoupon: null,
+  applyCoupon: async () => ({ success: false }),
+  removeCoupon: () => {},
+  activeCoupon: null,
+  addItem: () => {},
+  removeItem: () => {},
+  updateQuantity: () => {},
+  clearCart: () => {},
+  totalItems: 0,
+  subtotal: 0,
+  distanceKm: 1.5,
+  deliveryFee: 30,
+  gstAmount: 5.4,
+  discount: 0,
+  total: 0,
+  isTotalValid: false,
+  isLocationModalOpen: false,
+  setIsLocationModalOpen: () => {},
+  isOpen: false,
+  setIsOpen: () => {},
+  conflictInfo: null,
+  confirmReplaceCart: () => {},
+  cancelReplaceCart: () => {},
+});
+
+export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [items, setItems] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('quickora_web_cart');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [store, setStore] = useState<CartStoreInfo | null>(() => {
+    try {
+      const raw = localStorage.getItem('quickora_web_cart_store');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [deliveryLocation, setDeliveryLocation] = useState<DeliveryLocation>(() => {
+    try {
+      const raw = localStorage.getItem('quickora_web_delivery_location');
+      return raw ? JSON.parse(raw) : DEFAULT_LOCATION;
+    } catch {
+      return DEFAULT_LOCATION;
+    }
+  });
+
+  const [customerPhone, setCustomerPhoneState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('quickora_web_customer_phone') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(() => {
+    try {
+      const raw = localStorage.getItem('quickora_web_applied_coupon');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
+  const [conflictInfo, setConflictInfo] = useState<CartConflictInfo | null>(null);
+
+  // Sync to localStorage
+  useEffect(() => {
+    localStorage.setItem('quickora_web_cart', JSON.stringify(items));
+    if (items.length === 0) {
+      setStore(null);
+      localStorage.removeItem('quickora_web_cart_store');
+      setAppliedCoupon(null);
+      localStorage.removeItem('quickora_web_applied_coupon');
+    }
+  }, [items]);
+
+  useEffect(() => {
+    if (store) {
+      localStorage.setItem('quickora_web_cart_store', JSON.stringify(store));
+    }
+  }, [store]);
+
+  useEffect(() => {
+    localStorage.setItem('quickora_web_delivery_location', JSON.stringify(deliveryLocation));
+  }, [deliveryLocation]);
+
+  const setCustomerPhone = (phone: string) => {
+    const digits = phone.replace(/\D/g, '').slice(0, 10);
+    setCustomerPhoneState(digits);
+    localStorage.setItem('quickora_web_customer_phone', digits);
+  };
+
+  const addItem = (
+    item: CatalogItem,
+    storeName: string,
+    domain: 'food' | 'grocery',
+    storeDetails?: Partial<CartStoreInfo>
+  ) => {
+    const incomingStoreId = item.storeId || storeDetails?.id;
+    const incomingStoreName = storeName || item.storeName || storeDetails?.name || 'Quickora Store';
+
+    // 1. Single-Store Constraint Check
+    if (items.length > 0) {
+      const currentStoreId = items[0].item.storeId || store?.id;
+      const currentStoreName = items[0].storeName || store?.name || 'Current Store';
+
+      const isMismatch =
+        (currentStoreId && incomingStoreId && currentStoreId !== incomingStoreId) ||
+        (currentStoreName && incomingStoreName && currentStoreName.toLowerCase().trim() !== incomingStoreName.toLowerCase().trim());
+
+      if (isMismatch) {
+        setConflictInfo({
+          isOpen: true,
+          existingStoreName: currentStoreName,
+          newStoreName: incomingStoreName,
+          pendingItem: item,
+          pendingDomain: domain,
+          pendingStoreDetails: storeDetails,
+        });
+        return;
+      }
+    }
+
+    // Set or update store info
+    if (!store || items.length === 0) {
+      setStore({
+        id: incomingStoreId || 'store_' + Math.random().toString(36).substring(2, 8),
+        name: incomingStoreName,
+        domain,
+        minOrder: storeDetails?.minOrder,
+        latitude: storeDetails?.latitude,
+        longitude: storeDetails?.longitude,
+        address: storeDetails?.address,
+      });
+    }
+
+    // 2. Add or increment item
+    setItems(prev => {
+      const idx = prev.findIndex(i => i.item.id === item.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx].quantity += 1;
+        return copy;
+      }
+      return [...prev, { item, quantity: 1, storeName: incomingStoreName, domain }];
+    });
+  };
+
+  const confirmReplaceCart = () => {
+    if (!conflictInfo) return;
+    const { pendingItem, newStoreName, pendingDomain, pendingStoreDetails } = conflictInfo;
+
+    const newStore: CartStoreInfo = {
+      id: pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8),
+      name: newStoreName,
+      domain: pendingDomain,
+      minOrder: pendingStoreDetails?.minOrder,
+      latitude: pendingStoreDetails?.latitude,
+      longitude: pendingStoreDetails?.longitude,
+      address: pendingStoreDetails?.address,
+    };
+
+    setStore(newStore);
+    setItems([
+      {
+        item: pendingItem,
+        quantity: 1,
+        storeName: newStoreName,
+        domain: pendingDomain,
+      },
+    ]);
+    setAppliedCoupon(null);
+    localStorage.removeItem('quickora_web_applied_coupon');
+    setConflictInfo(null);
+  };
+
+  const cancelReplaceCart = () => {
+    setConflictInfo(null);
+  };
+
+  const removeItem = (itemId: string) => {
+    setItems(prev => prev.filter(i => i.item.id !== itemId));
+  };
+
+  const updateQuantity = (itemId: string, delta: number) => {
+    setItems(prev => {
+      return prev
+        .map(i => {
+          if (i.item.id === itemId) {
+            const nextQty = i.quantity + delta;
+            return nextQty > 0 ? { ...i, quantity: nextQty } : null;
+          }
+          return i;
+        })
+        .filter(Boolean) as CartItem[];
+    });
+  };
+
+  const clearCart = () => {
+    setItems([]);
+    setStore(null);
+    setAppliedCoupon(null);
+    localStorage.removeItem('quickora_web_cart_store');
+    localStorage.removeItem('quickora_web_applied_coupon');
+  };
+
+  // ── Authoritative Financial Calculations ────────────────────────────────────
+  const totalItems = useMemo(() => items.reduce((acc, cur) => acc + cur.quantity, 0), [items]);
+  const subtotal = useMemo(
+    () => items.reduce((acc, cur) => acc + (cur.item.price * cur.quantity), 0),
+    [items]
+  );
+
+  // Compute Distance based on store coords and delivery location
+  const distanceKm = useMemo(() => {
+    if (store?.latitude && store?.longitude && deliveryLocation.lat && deliveryLocation.lng) {
+      return CatalogService.calculateDistance(
+        store.latitude,
+        store.longitude,
+        deliveryLocation.lat,
+        deliveryLocation.lng
+      );
+    }
+    return 1.8; // canonical default within town
+  }, [store, deliveryLocation]);
+
+  // Delivery Fee calculation (Android FeeConfigService formula)
+  const { deliveryFee, gstAmount } = useMemo(() => {
+    if (items.length === 0) {
+      return { deliveryFee: 0, gstAmount: 0 };
+    }
+    const feeRes = CatalogService.calculateDeliveryFee(distanceKm);
+    return {
+      deliveryFee: feeRes.deliveryFee,
+      gstAmount: feeRes.gstAmount,
+    };
+  }, [distanceKm, items.length]);
+
+  // Discount calculation
+  const discount = useMemo(() => {
+    if (!appliedCoupon || items.length === 0) return 0;
+    if (appliedCoupon.min_order_amount && subtotal < appliedCoupon.min_order_amount) {
+      return 0;
+    }
+    return appliedCoupon.discount || 0;
+  }, [appliedCoupon, subtotal, items.length]);
+
+  const total = useMemo(() => {
+    if (items.length === 0) return 0;
+    const discountedSubtotal = Math.max(0, subtotal - discount);
+    return Number((discountedSubtotal + deliveryFee + gstAmount).toFixed(2));
+  }, [items.length, subtotal, discount, deliveryFee, gstAmount]);
+
+  const isTotalValid = total > 0 && Number.isFinite(total);
+
+  // Coupon validation & application
+  const applyCoupon = useCallback(
+    async (code: string): Promise<{ success: boolean; message?: string }> => {
+      const res = await CatalogService.validateCoupon(
+        code,
+        store?.id,
+        subtotal
+      );
+
+      if (res.valid && res.coupon && res.discount !== undefined) {
+        const applied: AppliedCoupon = {
+          id: res.coupon.id,
+          code: res.coupon.code,
+          discount: res.discount,
+          discount_type: res.coupon.discount_type,
+          min_order_amount: res.coupon.min_order_amount,
+        };
+        setAppliedCoupon(applied);
+        localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
+        return { success: true };
+      }
+
+      return { success: false, message: res.message || 'Invalid coupon code.' };
+    },
+    [store, subtotal]
+  );
+
+  const removeCoupon = useCallback(() => {
+    setAppliedCoupon(null);
+    localStorage.removeItem('quickora_web_applied_coupon');
+  }, []);
+
+  return (
+    <CartContext.Provider
+      value={{
+        items,
+        store,
+        deliveryLocation,
+        setDeliveryLocation,
+        customerPhone,
+        setCustomerPhone,
+        appliedCoupon,
+        applyCoupon,
+        removeCoupon,
+        activeCoupon: appliedCoupon?.code || null,
+        addItem,
+        removeItem,
+        updateQuantity,
+        clearCart,
+        totalItems,
+        subtotal,
+        distanceKm,
+        deliveryFee,
+        gstAmount,
+        discount,
+        total,
+        isTotalValid,
+        isOpen,
+        setIsOpen,
+        isLocationModalOpen,
+        setIsLocationModalOpen,
+        conflictInfo,
+        confirmReplaceCart,
+        cancelReplaceCart,
+      }}
+    >
+      {children}
+    </CartContext.Provider>
+  );
+};
+
+export const useCart = () => useContext(CartContext);
