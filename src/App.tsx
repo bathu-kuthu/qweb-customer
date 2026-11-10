@@ -25,6 +25,7 @@ import { OffersModal } from './components/Offers/OffersModal';
 import { LocationPickerModal } from './components/Location/LocationPickerModal';
 import { Footer } from './components/Footer';
 import { CatalogService } from './services/catalogService';
+import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
 export function AppContent() {
   const { isLocationModalOpen, setIsLocationModalOpen } = useCart();
@@ -120,13 +121,15 @@ export function AppContent() {
             )}
 
             {domain === 'transport' && (
-              <TransportView
-                openAuthModal={() => setAuthModalOpen(true)}
-                openNotifications={() => setNotificationsModalOpen(true)}
-                openProfile={() => setProfileModalOpen(true)}
-                setDomain={setDomain}
-                initialVehicleCategory={transportCategory}
-              />
+              <ErrorBoundary fallbackTitle="Taxi & Rides View" onReset={() => setDomain('home')}>
+                <TransportView
+                  openAuthModal={() => setAuthModalOpen(true)}
+                  openNotifications={() => setNotificationsModalOpen(true)}
+                  openProfile={() => setProfileModalOpen(true)}
+                  setDomain={setDomain}
+                  initialVehicleCategory={transportCategory}
+                />
+              </ErrorBoundary>
             )}
 
             {domain === 'food' && (
@@ -256,16 +259,18 @@ export function AppContent() {
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <WishlistProvider>
-          <CartProvider>
-            <NotificationProvider>
-              <AppContent />
-            </NotificationProvider>
-          </CartProvider>
-        </WishlistProvider>
-      </AuthProvider>
-    </LanguageProvider>
+    <ErrorBoundary fallbackTitle="Quickora Application">
+      <LanguageProvider>
+        <AuthProvider>
+          <WishlistProvider>
+            <CartProvider>
+              <NotificationProvider>
+                <AppContent />
+              </NotificationProvider>
+            </CartProvider>
+          </WishlistProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
   );
 }

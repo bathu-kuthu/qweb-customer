@@ -522,7 +522,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
 
           {/* Active Promo / Offer Strip Banner */}
           <div className="menu-offer-strip">
-            <Percent size={14} color="#B45309" />
+            <Percent size={14} color="#9E00B5" />
             <span className="menu-offer-strip-txt">
               {store.offers && store.offers.length > 0
                 ? store.offers[0]
@@ -676,7 +676,16 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                           {qty === 0 ? (
                             <button
                               className="dish-add-button"
-                              onClick={() => addItem(dish, store.name, 'food')}
+                              onClick={() =>
+                                addItem(dish, store.name, 'food', {
+                                  id: store.id,
+                                  name: store.name,
+                                  minOrder: store.minOrder,
+                                  latitude: store.latitude,
+                                  longitude: store.longitude,
+                                  address: store.address,
+                                })
+                              }
                             >
                               ADD +
                             </button>
@@ -743,7 +752,14 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           onAddToCart={(it, qty) => {
             const current = getItemQuantity(it.id);
             if (current === 0) {
-              addItem(it, store.name, 'food');
+              addItem(it, store.name, 'food', {
+                id: store.id,
+                name: store.name,
+                minOrder: store.minOrder,
+                latitude: store.latitude,
+                longitude: store.longitude,
+                address: store.address,
+              });
               if (qty > 1) updateQuantity(it.id, qty - 1);
             } else {
               updateQuantity(it.id, qty - current);

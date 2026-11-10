@@ -1,10 +1,11 @@
 import { supabase } from '../config/supabase';
 import { Ride, Vehicle, LocationPoint, Poi, TransportFeeConfig, FareBreakdown, FareState } from '../types';
 
-import { FALLBACK_POIS, fetchLocalPois, useLocalPois, filterPois, getClosestPoi } from './poiService';
+import { FALLBACK_POIS, DEFAULT_PUNJAI_PULIYAMPATTI, fetchLocalPois, useLocalPois, filterPois, getClosestPoi } from './poiService';
 
 // ── Fallback POIs & Live Supabase POI Loader (74+ Locations) ──
 export const LOCAL_POIS = FALLBACK_POIS;
+export { DEFAULT_PUNJAI_PULIYAMPATTI };
 export const fetchPoisFromSupabase = fetchLocalPois;
 export { useLocalPois, filterPois, getClosestPoi };
 
@@ -253,49 +254,79 @@ export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lo
   return parseFloat((R * c * 1.4).toFixed(2));
 }
 
-// ── OSRM Routable Road Navigation API ──
+// ── OSRM Routable Road Navigation API with 5-minute TTL Cache & In-Flight Deduplication ──
 export interface RouteResult {
   distanceKm: number;
   durationMin: number;
   coords: [number, number][];
 }
 
+const ROUTE_CACHE_TTL_MS = 5 * 60 * 1000;
+const _routeCache = new Map<string, { value: RouteResult; expiresAt: number }>();
+const _inFlightRoutes = new Map<string, Promise<RouteResult | null>>();
+
 export async function getRoute(oLat: number, oLng: number, dLat: number, dLng: number): Promise<RouteResult | null> {
-  const controller = new AbortController();
-  const tid = setTimeout(() => controller.abort(), 4500);
+  const routeKey = `${oLat.toFixed(5)},${oLng.toFixed(5)}->${dLat.toFixed(5)},${dLng.toFixed(5)}`;
+  const cached = _routeCache.get(routeKey);
+  if (cached && Date.now() <= cached.expiresAt) {
+    return cached.value;
+  }
+
+  const existing = _inFlightRoutes.get(routeKey);
+  if (existing) {
+    return existing;
+  }
+
+  const routePromise = (async (): Promise<RouteResult | null> => {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(
+        `https://router.project-osrm.org/route/v1/driving/${oLng},${oLat};${dLng},${dLat}?overview=full&geometries=geojson`,
+        { signal: controller.signal }
+      );
+      clearTimeout(tid);
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (json.code !== 'Ok' || !Array.isArray(json.routes) || json.routes.length === 0) return null;
+      const route = json.routes[0];
+      if (!route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) return null;
+      const coords: [number, number][] = route.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]);
+
+      const wpPickup = json.waypoints?.[0];
+      const wpDrop = json.waypoints?.[1];
+
+      const rawPickupAccessMeters = wpPickup?.distance != null ? Number(wpPickup.distance) : 0;
+      const rawDropAccessMeters = wpDrop?.distance != null ? Number(wpDrop.distance) : 0;
+      const roadDistanceMeters = Number(route.distance);
+
+      // 10-meter access distance normalization rule from Android
+      const pickupAccessMeters = rawPickupAccessMeters > 10 ? rawPickupAccessMeters : 0;
+      const dropAccessMeters = rawDropAccessMeters > 10 ? rawDropAccessMeters : 0;
+      const distanceKm = parseFloat(((pickupAccessMeters + roadDistanceMeters + dropAccessMeters) / 1000).toFixed(2));
+      const durationMin = Math.max(1, Math.round(route.duration / 60));
+      const result: RouteResult = {
+        distanceKm,
+        durationMin,
+        coords,
+      };
+      if (_routeCache.size >= 100) {
+        const firstKey = _routeCache.keys().next().value;
+        if (firstKey !== undefined) _routeCache.delete(firstKey);
+      }
+      _routeCache.set(routeKey, { value: result, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
+      return result;
+    } catch {
+      clearTimeout(tid);
+      return null;
+    }
+  })();
+
+  _inFlightRoutes.set(routeKey, routePromise);
   try {
-    const res = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${oLng},${oLat};${dLng},${dLat}?overview=full&geometries=geojson`,
-      { signal: controller.signal }
-    );
-    clearTimeout(tid);
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json.code !== 'Ok' || !Array.isArray(json.routes) || json.routes.length === 0) return null;
-    const route = json.routes[0];
-    if (!route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) return null;
-    const coords: [number, number][] = route.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]);
-
-    const wpPickup = json.waypoints?.[0];
-    const wpDrop = json.waypoints?.[1];
-
-    const rawPickupAccessMeters = wpPickup?.distance != null ? Number(wpPickup.distance) : 0;
-    const rawDropAccessMeters = wpDrop?.distance != null ? Number(wpDrop.distance) : 0;
-    const roadDistanceMeters = Number(route.distance);
-
-    // 10-meter access distance normalization rule from Android
-    const pickupAccessMeters = rawPickupAccessMeters > 10 ? rawPickupAccessMeters : 0;
-    const dropAccessMeters = rawDropAccessMeters > 10 ? rawDropAccessMeters : 0;
-    const distanceKm = parseFloat(((pickupAccessMeters + roadDistanceMeters + dropAccessMeters) / 1000).toFixed(2));
-    const durationMin = Math.max(1, Math.round(route.duration / 60));
-    return {
-      distanceKm,
-      durationMin,
-      coords,
-    };
-  } catch {
-    clearTimeout(tid);
-    return null;
+    return await routePromise;
+  } finally {
+    _inFlightRoutes.delete(routeKey);
   }
 }
 
@@ -580,8 +611,9 @@ export const RideService = {
   },
 
   subscribeToRide(rideId: string, onUpdate: (r: Ride) => void, onLocationUpdate?: (coords: { lat: number; lng: number }) => void) {
+    const channelId = `ride_${rideId}_${Math.random().toString(36).substring(2, 7)}`;
     const channel = supabase
-      .channel('ride_' + rideId)
+      .channel(channelId)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'rides', filter: 'id=eq.' + rideId },

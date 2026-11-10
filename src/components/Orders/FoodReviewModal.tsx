@@ -112,7 +112,7 @@ export const FoodReviewModal: React.FC<FoodReviewModalProps> = ({
           {/* 1. Food Rating */}
           <div className="review-section">
             <div className="review-section-header">
-              <Utensils size={18} color="#0A2E27" />
+              <Utensils size={18} color="#9E00B5" />
               <span>{lang === 'ta' ? 'உணவு தரம் & சுவை' : 'Food Quality & Taste'}</span>
             </div>
             {renderStars(foodRating, setFoodRating)}
@@ -121,7 +121,7 @@ export const FoodReviewModal: React.FC<FoodReviewModalProps> = ({
           {/* 2. Restaurant Rating */}
           <div className="review-section">
             <div className="review-section-header">
-              <Store size={18} color="#0A2E27" />
+              <Store size={18} color="#9E00B5" />
               <span>{storeName}</span>
             </div>
             {renderStars(restaurantRating, setRestaurantRating)}
@@ -131,7 +131,7 @@ export const FoodReviewModal: React.FC<FoodReviewModalProps> = ({
           {driverId && (
             <div className="review-section">
               <div className="review-section-header">
-                <Bike size={18} color="#0A2E27" />
+                <Bike size={18} color="#9E00B5" />
                 <span>{driverName}</span>
               </div>
               {renderStars(driverRating, setDriverRating)}

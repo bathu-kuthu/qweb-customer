@@ -105,7 +105,7 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
     });
 
     // 3. Presence subscription for typing indicator
-    const channelId = `chat_presence_${rideId}`;
+    const channelId = `chat_presence_${rideId}_${Math.random().toString(36).substring(7)}`;
     const presenceChannel = supabase.channel(channelId, {
       config: { presence: { key: user.id } },
     });
@@ -257,7 +257,7 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
               title={lang === 'ta' ? 'அழைப்பு செய்' : 'Call Partner'}
               aria-label="Call"
             >
-              <Phone size={18} color="#0066FF" />
+              <Phone size={18} color="#9E00B5" />
             </button>
           )}
         </div>
@@ -298,7 +298,7 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
                         {isMe && (
                           <span className="in-ride-read-indicator">
                             {item.is_read ? (
-                              <CheckCheck size={14} color="#0066FF" />
+                              <CheckCheck size={14} color="#9E00B5" />
                             ) : (
                               <Check size={14} color="#94A3B8" />
                             )}

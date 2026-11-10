@@ -29,12 +29,12 @@ const OLA_API_KEY = (
 ).trim();
 
 const STATUS_MAP: Record<string, { label: string; labelTa: string; color: string }> = {
-  pending: { label: 'SEARCHING FOR DRIVER', labelTa: 'டிரைவரைத் தேடுகிறது', color: '#F59E0B' },
+  pending: { label: 'SEARCHING FOR DRIVER', labelTa: 'டிரைவரைத் தேடுகிறது', color: '#9E00B5' },
   accepted: { label: 'DRIVER ASSIGNED', labelTa: 'டிரைவர் உறுதிசெய்யப்பட்டார்', color: '#9E00B5' },
   picked_up: { label: 'VERIFY OTP', labelTa: 'OTP சரிபார்க்கவும்', color: '#7C008E' },
-  on_ride: { label: 'ON THE WAY', labelTa: 'பயணத்தில் உள்ளது', color: '#10B981' },
-  payment_pending: { label: 'COLLECTING FARE', labelTa: 'கட்டணம் பெறப்படுகிறது', color: '#F59E0B' },
-  completed: { label: 'TRIP COMPLETED', labelTa: 'பயணம் முடிந்தது', color: '#10B981' },
+  on_ride: { label: 'ON THE WAY', labelTa: 'பயணத்தில் உள்ளது', color: '#9E00B5' },
+  payment_pending: { label: 'COLLECTING FARE', labelTa: 'கட்டணம் பெறப்படுகிறது', color: '#C028D7' },
+  completed: { label: 'TRIP COMPLETED', labelTa: 'பயணம் முடிந்தது', color: '#7C008E' },
   cancelled: { label: 'TRIP CANCELLED', labelTa: 'பயணம் ரத்துசெய்யப்பட்டது', color: '#EF4444' },
 };
 
@@ -137,7 +137,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           olaMapInstanceRef.current = null;
         }
 
-        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY });
+        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
@@ -304,9 +304,9 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     setCurrentRide(prev => ({ ...prev, is_reviewed: true }));
   };
 
-  const statusInfo = STATUS_MAP[currentRide.status] || STATUS_MAP.pending;
-  const localOtp = typeof window !== 'undefined' ? localStorage.getItem(`@ride_otp_${currentRide.id}`) : null;
-  const otpCode = currentRide.otp_code || localOtp || '1234';
+  const statusInfo = (currentRide?.status && STATUS_MAP[currentRide.status]) || STATUS_MAP.pending;
+  const localOtp = (typeof window !== 'undefined' && currentRide?.id) ? localStorage.getItem(`@ride_otp_${currentRide.id}`) : null;
+  const otpCode = String(currentRide?.otp_code || localOtp || '1234');
   const otpDigits = otpCode.split('');
 
   return (
@@ -320,7 +320,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
               {isTamil ? statusInfo.labelTa : statusInfo.label}
             </span>
           </div>
-          <span className="ride-id-tag">Trip #{currentRide.id.substring(0, 8)}</span>
+          <span className="ride-id-tag">Trip #{String(currentRide?.id || '').substring(0, 8)}</span>
         </div>
 
         {/* Embedded Live Ola Map Banner */}
@@ -503,7 +503,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
             </div>
 
             <div className="modal-actions-row">
-              <button className="dismiss-btn" onClick={() => setShowCancelModal(false)}>
+              <button className="keep-ride-btn" onClick={() => setShowCancelModal(false)}>
                 {isTamil ? 'தொடர்க' : 'Keep Ride'}
               </button>
               <button className="confirm-cancel-btn" disabled={cancelling} onClick={handleCancelConfirm}>
@@ -514,56 +514,89 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
         </div>
       )}
 
-      {/* Trip Rating Modal */}
+      {/* Trip Rating Modal — Quickora Brand Modernized */}
       {showRatingModal && (
         <div className="modal-backdrop" onClick={() => setShowRatingModal(false)}>
-          <div className="modal-card rating-modal-card" onClick={e => e.stopPropagation()}>
-            <div className="modal-top-bar">
-              <div className="title-text">
-                <h3>{isTamil ? 'பயணம் எவ்வாறு இருந்தது?' : 'Rate Your Trip'}</h3>
-                <p>
-                  {isTamil
-                    ? `${currentRide.driver_name || 'டிரைவர்'} பற்றிய உங்கள் கருத்தைப் பகிரவும்`
-                    : `How was your experience with ${currentRide.driver_name || 'your driver'}?`}
-                </p>
-              </div>
-              <button className="modal-close-icon" onClick={() => setShowRatingModal(false)}>
-                <X size={18} />
-              </button>
+          <div className="rating-modal-card" onClick={e => e.stopPropagation()}>
+            <button
+              type="button"
+              className="rating-modal-close-btn"
+              onClick={() => setShowRatingModal(false)}
+              aria-label="Close"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="rating-modal-badge">
+              <Star size={26} fill="#FFB800" color="#FFB800" />
             </div>
 
-            <div className="rating-stars-row">
-              {[1, 2, 3, 4, 5].map(star => (
-                <button
-                  key={star}
-                  type="button"
-                  className="star-btn"
-                  onClick={() => setSelectedRating(star)}
-                >
-                  <Star
-                    size={32}
-                    fill={star <= selectedRating ? '#FFB800' : 'none'}
-                    color={star <= selectedRating ? '#FFB800' : '#CBD5E1'}
-                  />
-                </button>
-              ))}
+            <h3 className="rating-modal-title">
+              {isTamil ? 'பயணம் எவ்வாறு இருந்தது?' : 'Rate Your Trip'}
+            </h3>
+            <p className="rating-modal-subtitle">
+              {isTamil
+                ? `${currentRide.driver_name || 'டிரைவர்'} பற்றிய உங்கள் அனுபவத்தை மதிப்பிடுங்கள்`
+                : `How was your experience with ${currentRide.driver_name || 'your driver'}?`}
+            </p>
+
+            <div className="rating-stars-container">
+              <div className="stars-interactive-row">
+                {[1, 2, 3, 4, 5].map(star => (
+                  <button
+                    key={star}
+                    type="button"
+                    className={`star-btn ${star <= selectedRating ? 'active' : ''}`}
+                    onClick={() => setSelectedRating(star)}
+                    aria-label={`${star} Stars`}
+                  >
+                    <Star
+                      size={36}
+                      fill={star <= selectedRating ? '#FFB800' : 'none'}
+                      color={star <= selectedRating ? '#FFB800' : '#CBD5E1'}
+                    />
+                  </button>
+                ))}
+              </div>
+              <div className="rating-sentiment-tag">
+                {selectedRating === 5 && (isTamil ? 'மிகச் சிறந்தது! 🌟' : 'Excellent! 🌟')}
+                {selectedRating === 4 && (isTamil ? 'நன்று! 👍' : 'Good! 👍')}
+                {selectedRating === 3 && (isTamil ? 'சராசரி 🙂' : 'Average 🙂')}
+                {selectedRating === 2 && (isTamil ? 'மோசம் 😕' : 'Below Average 😕')}
+                {selectedRating === 1 && (isTamil ? 'மிக மோசம் 😞' : 'Poor Experience 😞')}
+              </div>
             </div>
 
             <div className="rating-textarea-wrap">
               <textarea
-                placeholder={isTamil ? 'கூடுதல் கருத்துக்கள் (விருப்பத்தேர்வு)...' : 'Write a feedback or review (optional)...'}
+                className="rating-comment-box"
+                placeholder={isTamil ? 'உங்கள் கருத்தை இங்கே எழுதவும் (விரும்பினால்)...' : 'Write a feedback or review (optional)...'}
                 value={ratingComment}
                 onChange={e => setRatingComment(e.target.value)}
                 rows={3}
+                maxLength={300}
               />
             </div>
 
-            <div className="modal-actions-row">
-              <button className="dismiss-btn" onClick={() => setShowRatingModal(false)}>
+            <div className="rating-actions-row">
+              <button
+                type="button"
+                className="skip-rating-btn"
+                onClick={() => setShowRatingModal(false)}
+              >
                 {isTamil ? 'பிறகு செய்' : 'Skip'}
               </button>
-              <button className="confirm-submit-btn" disabled={ratingSubmitting} onClick={handleRatingSubmit}>
-                {ratingSubmitting ? (isTamil ? 'பதிவாகிறது...' : 'Submitting...') : (isTamil ? 'கருத்தை சமர்ப்பிக்க' : 'Submit Review')}
+              <button
+                type="button"
+                className="submit-rating-btn"
+                disabled={ratingSubmitting}
+                onClick={handleRatingSubmit}
+              >
+                {ratingSubmitting ? (
+                  isTamil ? 'பதிவாகிறது...' : 'Submitting...'
+                ) : (
+                  isTamil ? 'கருத்தை சமர்ப்பிக்க' : 'Submit Review'
+                )}
               </button>
             </div>
           </div>

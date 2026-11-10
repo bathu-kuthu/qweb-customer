@@ -18,12 +18,19 @@
   width: 100%;
   min-height: calc(100vh - 72px);
   background-color: #F8FAFC;
-  font-family: 'Satoshi', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Satoshi', var(--font-sans);
   color: #0F172A;
   display: flex;
   flex-direction: column;
   position: relative;
   -webkit-font-smoothing: antialiased;
+}
+
+.transport-portal-page button,
+.transport-portal-page input,
+.transport-portal-page select,
+.transport-portal-page textarea {
+  font-family: 'Satoshi', var(--font-sans);
 }
 
 /* ── Unified Transport Sub-Header (Mobile & Desktop) ── */
@@ -568,6 +575,19 @@
   box-shadow: 0 4px 16px rgba(158, 0, 181, 0.15), 0 0 0 2px rgba(158, 0, 181, 0.2);
 }
 
+.transport-vehicle-card.disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  box-shadow: none;
+}
+
+.transport-vehicle-card.disabled:hover {
+  border-color: #E2E8F0;
+  box-shadow: none;
+}
+
 .vehicle-card-left-group {
   display: flex;
   align-items: center;
@@ -577,36 +597,38 @@
 
 /* Vehicle Squircles */
 .vehicle-squircle-icon-box {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
+  width: 76px;
+  height: 58px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
-  padding: 4px;
+  padding: 0;
   box-sizing: border-box;
   background: #F8FAFC;
+  position: relative;
 }
 
 .vehicle-3d-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.12));
-  transition: transform 0.25s ease;
+  transform: scale(1.36);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.16));
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .transport-vehicle-card:hover .vehicle-3d-img {
-  transform: scale(1.12);
+  transform: scale(1.46);
 }
 
 .transport-vehicle-card:hover .vehicle-squircle-icon-box {
-  transform: scale(1.05);
+  transform: scale(1.03);
 }
 
 .squircle-bike {
@@ -696,6 +718,7 @@
 }
 
 .vehicle-fare-amount {
+  font-family: 'Satoshi-Bold', 'Satoshi', var(--font-sans);
   font-size: 18px;
   font-weight: 900;
   color: #0F172A;
@@ -709,6 +732,53 @@
   color: #94A3B8;
   letter-spacing: 0.06em;
   margin-top: 1px;
+}
+
+.vehicle-fare-prompt-pill {
+  font-family: 'Satoshi-Bold', 'Satoshi', var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  color: #9E00B5;
+  background: #FBF0FD;
+  border: 1px solid rgba(158, 0, 181, 0.25);
+  padding: 3px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.location-row-value.placeholder-prompt {
+  color: #94A3B8;
+  font-weight: 500;
+  font-style: italic;
+}
+
+.location-input-row.drop-row.empty-drop {
+  background: #FAF5FF;
+  border-color: rgba(158, 0, 181, 0.25);
+}
+
+.floating-swap-loc-btn.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.transport-book-cta-btn.prompt-drop-btn {
+  background: linear-gradient(135deg, #9E00B5 0%, #7C008E 100%);
+  box-shadow: 0 4px 16px rgba(158, 0, 181, 0.28);
+}
+
+.quick-spot-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9E00B5;
+  display: inline-block;
+  margin-right: 4px;
+}
+
+.quick-spot-pill.active .quick-spot-dot {
+  background: #A3E635;
 }
 
 /* ── Payment Selector Card ── */
@@ -1139,14 +1209,14 @@
   font-weight: 800;
 }
 
-/* ── Custom HTML Markers on Ola Map ── */
+/* ── Custom HTML Markers on Ola Map (Active Route Pickup & Drop) ── */
 .ola-pill-marker-container {
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform: translate(0, -100%);
   cursor: pointer;
   user-select: none;
+  pointer-events: auto;
 }
 
 .ola-marker-pill-badge {

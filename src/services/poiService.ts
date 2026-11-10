@@ -3,7 +3,15 @@ import { supabase } from '../config/supabase';
 import { Poi } from '../types';
 
 // ── Built-in Fallback POIs — Matched to Android source of truth ──
+export const DEFAULT_PUNJAI_PULIYAMPATTI: Poi = {
+  name: 'Punjai Puliyampatti',
+  nameTa: 'புஞ்சைப் புளியம்பட்டி',
+  lat: 11.3528,
+  lng: 77.1686,
+};
+
 export const FALLBACK_POIS: Poi[] = [
+  DEFAULT_PUNJAI_PULIYAMPATTI,
   { name: 'Kavilipalayam', nameTa: 'கவிலிபாளையம்', lat: 11.383202, lng: 77.225543 },
   { name: 'Koppampalayam', nameTa: 'கொப்பம்பாளையம்', lat: 11.376162, lng: 77.209192 },
   { name: 'Kandisalai', nameTa: 'கண்டிசாலை', lat: 11.373682, lng: 77.204288 },
@@ -122,19 +130,42 @@ function processAndCache(rawList: any[]): Poi[] {
 /**
  * React hook to access live Supabase `local_pois` list (74+ locations).
  * Provides instant cached values on mount, then updates gracefully.
+ * Automatically listens to live Supabase inserts/updates via Postgres Changes!
  */
 export function useLocalPois(): Poi[] {
   const [pois, setPois] = useState<Poi[]>(getInitialCachedPois);
 
   useEffect(() => {
     let isCancelled = false;
+
+    // 1. Initial fetch from Supabase
     fetchLocalPois().then(data => {
       if (!isCancelled && data && data.length > 0) {
         setPois(data);
       }
     });
+
+    // 2. Realtime listener: whenever a row is inserted, updated, or deleted in `local_pois`
+    const channelId = `local_pois_${Math.random().toString(36).substring(2, 9)}`;
+    const channel = supabase
+      .channel(channelId)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'local_pois' },
+        async () => {
+          const fresh = await fetchLocalPois(true);
+          if (!isCancelled && fresh && fresh.length > 0) {
+            setPois([...fresh]);
+          }
+        }
+      )
+      .subscribe();
+
     return () => {
       isCancelled = true;
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
     };
   }, []);
 

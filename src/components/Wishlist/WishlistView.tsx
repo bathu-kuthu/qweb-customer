@@ -310,7 +310,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       ) : stores.length === 0 ? (
         <div className="empty-wishlist-box">
           <div className="empty-heart-circle">
-            <Heart size={44} color="#0066FF" />
+            <Heart size={44} color="#9E00B5" />
           </div>
           <h3>
             {lang === 'ta'

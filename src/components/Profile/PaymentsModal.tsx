@@ -179,7 +179,7 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({
           ) : !user ? (
             <div className="payments-empty-state">
               <div className="payments-icon-ring">
-                <CreditCard size={38} color="#0066FF" />
+                <CreditCard size={38} color="#9E00B5" />
               </div>
               <h4 className="payments-empty-title">
                 {lang === 'ta' ? 'உள்நுழையவும்' : 'Please Sign In'}
@@ -193,7 +193,7 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({
           ) : payments.length === 0 ? (
             <div className="payments-empty-state">
               <div className="payments-icon-ring">
-                <CreditCard size={38} color="#0066FF" />
+                <CreditCard size={38} color="#9E00B5" />
               </div>
               <h4 className="payments-empty-title">
                 {lang === 'ta'

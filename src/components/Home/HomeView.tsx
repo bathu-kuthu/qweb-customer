@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { DomainType, Store } from '../../types';
 import { TrendingService } from '../../services/trendingService';
+import { CatalogService } from '../../services/catalogService';
 import { OfferService, OfferItem } from '../../services/offerService';
 import {
   Car,
@@ -63,9 +64,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Dynamic Trending Stores from Database
-  const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>([]);
-  const [trendingGroceries, setTrendingGroceries] = useState<Store[]>([]);
+  // Dynamic Trending Stores from Database (pre-seeded with local catalog while live DB resolves)
+  const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>(() =>
+    CatalogService.getStores('food')
+  );
+  const [trendingGroceries, setTrendingGroceries] = useState<Store[]>(() =>
+    CatalogService.getStores('grocery')
+  );
   const [isLoadingStores, setIsLoadingStores] = useState(true);
 
   // Dynamic Database Banners / Promotions

@@ -82,12 +82,11 @@ export const FoodView: React.FC<FoodViewProps> = ({
     { id: 'desserts', name: 'Desserts & Bakes', nameTa: 'இனிப்புகள்', icon: '🍰', domain: 'food' },
   ]);
 
-  const [stores, setStores] = useState<Store[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [stores, setStores] = useState<Store[]>(() => CatalogService.getStores('food'));
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = async () => {
-    setLoading(true);
     setError(null);
     try {
       const [fetchedCats, fetchedStores] = await Promise.all([
@@ -101,7 +100,9 @@ export const FoodView: React.FC<FoodViewProps> = ({
           ...fetchedCats,
         ]);
       }
-      setStores(fetchedStores || []);
+      if (fetchedStores && fetchedStores.length > 0) {
+        setStores(fetchedStores);
+      }
     } catch (err: any) {
       console.error('[FoodView] Error loading stores:', err);
       setError('Unable to load restaurants right now. Please check your connection.');

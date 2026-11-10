@@ -106,34 +106,31 @@ export const TrendingService = {
   async getTrendingStores(domain: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
     const todayIST = getKolkataDateString();
 
-    // 1. Fetch live active stores from database
+    // 1. Fetch live active stores & recent orders volume concurrently from database
     let dbStores: any[] = [];
-    try {
-      const { data, error } = await supabase
-        .from('stores')
-        .select('*')
-        .eq('store_type', domain)
-        .eq('is_active', true);
-
-      if (!error && data && data.length > 0) {
-        dbStores = data;
-      }
-    } catch (e) {
-      console.warn('[TrendingService] Failed to fetch stores from DB:', e);
-    }
-
-    // 2. Fetch live recent orders volume from database if accessible
     const storeOrderCounts: Record<string, { total: number; delivered: number }> = {};
+
     try {
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const { data: ordersData } = await supabase
-        .from('orders')
-        .select('store_id, status, created_at')
-        .eq('store_type', domain)
-        .gte('created_at', thirtyDaysAgo);
+      const [storesRes, ordersRes] = await Promise.all([
+        supabase
+          .from('stores')
+          .select('*')
+          .eq('store_type', domain)
+          .eq('is_active', true),
+        supabase
+          .from('orders')
+          .select('store_id, status, created_at')
+          .eq('store_type', domain)
+          .gte('created_at', thirtyDaysAgo),
+      ]);
 
-      if (ordersData && ordersData.length > 0) {
-        ordersData.forEach(o => {
+      if (!storesRes.error && storesRes.data && storesRes.data.length > 0) {
+        dbStores = storesRes.data;
+      }
+
+      if (ordersRes.data && ordersRes.data.length > 0) {
+        ordersRes.data.forEach(o => {
           if (!o.store_id) return;
           if (!storeOrderCounts[o.store_id]) {
             storeOrderCounts[o.store_id] = { total: 0, delivered: 0 };
@@ -144,8 +141,8 @@ export const TrendingService = {
           }
         });
       }
-    } catch {
-      // Ignored
+    } catch (e) {
+      console.warn('[TrendingService] Failed to fetch stores from DB:', e);
     }
 
     // 3. Fallback to sample stores if database has no records for this domain

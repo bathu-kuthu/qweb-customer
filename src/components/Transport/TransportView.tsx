@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   ALL_VEHICLES,
   LOCAL_POIS,
+  DEFAULT_PUNJAI_PULIYAMPATTI,
   fetchPoisFromSupabase,
   useLocalPois,
   FeeConfigService,
@@ -11,6 +12,7 @@ import {
   getRoute,
   RideService,
   RouteResult,
+  getClosestPoi,
 } from '../../services/rideService';
 import { olaMapsService, PlacePrediction } from '../../services/olaMapsService';
 import { Poi, LocationPoint, Vehicle, Ride, FareState, DomainType } from '../../types';
@@ -103,9 +105,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
   // ── POIs State (Live Supabase 74+ local_pois) ──
   const pois = useLocalPois();
 
-  // Default to Kavilipalayam -> Koppampalayam exactly matching the reference design
-  const [pickupPoi, setPickupPoi] = useState<Poi>(LOCAL_POIS[0]);
-  const [dropPoi, setDropPoi] = useState<Poi>(LOCAL_POIS[1]);
+  // Default pickup to Punjai Puliyampatti (11.3528, 77.1686), Drop starts empty (null)
+  const [pickupPoi, setPickupPoi] = useState<Poi>(DEFAULT_PUNJAI_PULIYAMPATTI);
+  const [dropPoi, setDropPoi] = useState<Poi | null>(null);
 
   // Selected vehicle from ALL_VEHICLES (Unified single list: Bike, Auto, Cab, Tata Ace, Truck)
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle>(ALL_VEHICLES[0]);
@@ -132,8 +134,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [isMapSelecting, setIsMapSelecting] = useState(false);
   const [mapSelectTarget, setMapSelectTarget] = useState<'pickup' | 'drop'>('pickup');
   const [mapPickCoords, setMapPickCoords] = useState<{ lat: number; lng: number }>({
-    lat: LOCAL_POIS[0].lat,
-    lng: LOCAL_POIS[0].lng,
+    lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
+    lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
   });
   const [mapPickAddress, setMapPickAddress] = useState<string>('');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
@@ -146,6 +148,65 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const dropMarkerRef = useRef<any>(null);
   const vehicleMarkerRef = useRef<any>(null);
   const isMapLoadedRef = useRef(false);
+  const hasFetchedGpsRef = useRef(false);
+
+  // ── Auto-Fetch Live Browser Geolocation on Mount ──
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) return;
+    if (hasFetchedGpsRef.current) return;
+    hasFetchedGpsRef.current = true;
+
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (!lat || !lng) return;
+
+        try {
+          const addr = await olaMapsService.reverseGeocode(lat, lng);
+          const shortName = typeof addr === 'string' && addr.trim() ? addr.split(',')[0].trim() : 'Current Location';
+          const closest = getClosestPoi(pois, lat, lng);
+          const isVeryClose = closest && calculateDistanceKm(lat, lng, closest.lat, closest.lng) < 0.2;
+          const name = isVeryClose ? closest.name : shortName;
+          const nameTa = isVeryClose ? (closest.nameTa || closest.name) : shortName;
+
+          const livePoi: Poi = {
+            name,
+            nameTa,
+            lat,
+            lng,
+          };
+          setPickupPoi(livePoi);
+
+          if (olaMapInstanceRef.current) {
+            olaMapInstanceRef.current.flyTo({
+              center: [lng, lat],
+              zoom: 14.5,
+              speed: 1.2,
+            });
+          }
+        } catch {
+          setPickupPoi({
+            name: 'Current Location',
+            nameTa: 'தற்போதைய இடம்',
+            lat,
+            lng,
+          });
+          if (olaMapInstanceRef.current) {
+            olaMapInstanceRef.current.flyTo({
+              center: [lng, lat],
+              zoom: 14.5,
+              speed: 1.2,
+            });
+          }
+        }
+      },
+      err => {
+        console.warn('[TransportView] Geolocation denied or unavailable, defaulting to Punjai Puliyampatti:', err.message);
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+    );
+  }, [pois]);
 
   const pickupPoint: LocationPoint = {
     address: isTamil ? pickupPoi.nameTa : pickupPoi.name,
@@ -155,13 +216,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
     longitude: pickupPoi.lng,
   };
 
-  const dropPoint: LocationPoint = {
+  const dropPoint: LocationPoint | null = dropPoi ? {
     address: isTamil ? dropPoi.nameTa : dropPoi.name,
     name: dropPoi.name,
     nameTa: dropPoi.nameTa,
     latitude: dropPoi.lat,
     longitude: dropPoi.lng,
-  };
+  } : null;
 
   // Check active ride for authenticated user on mount
   useEffect(() => {
@@ -175,7 +236,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
   // ── Fare & Road Route Calculation Pipeline ──
   const calcIdRef = useRef(0);
 
-  const calculateAllFares = useCallback(async (p: Poi, d: Poi, calcId: number) => {
+  const calculateAllFares = useCallback(async (p: Poi, d: Poi | null, calcId: number) => {
+    if (!d) {
+      setCalculating(false);
+      setAllFares({});
+      setRouteData(null);
+      return;
+    }
+
     setCalculating(true);
     setStatusMessage(null);
 
@@ -270,6 +338,42 @@ export const TransportView: React.FC<TransportViewProps> = ({
     calculateAllFares(pickupPoi, dropPoi, calcIdRef.current);
   }, [pickupPoi, dropPoi, calculateAllFares]);
 
+  // ── Live Sync: Update Local POIs on Ola Map whenever Supabase table adds/changes rows ──
+  useEffect(() => {
+    const map = olaMapInstanceRef.current;
+    if (!map || !isMapLoadedRef.current) return;
+
+    try {
+      const source = map.getSource('quickora-local-pois-source');
+      if (source) {
+        source.setData({
+          type: 'FeatureCollection',
+          features: pois.map(p => ({
+            type: 'Feature',
+            id: p.id || p.name,
+            geometry: {
+              type: 'Point',
+              coordinates: [p.lng, p.lat],
+            },
+            properties: {
+              id: p.id,
+              name: p.name,
+              nameTa: p.nameTa || p.name,
+              lat: p.lat,
+              lng: p.lng,
+            },
+          })),
+        });
+      }
+
+      if (map.getLayer('quickora-poi-labels')) {
+        map.setLayoutProperty('quickora-poi-labels', 'text-field', ['get', isTamil ? 'nameTa' : 'name']);
+      }
+    } catch (err) {
+      console.warn('[TransportView] Error updating local POIs source:', err);
+    }
+  }, [pois, isTamil]);
+
   // ── Real Ola Maps Web SDK Integration ──
   useEffect(() => {
     if (!mapContainerRef.current) return;
@@ -285,7 +389,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
           isMapLoadedRef.current = false;
         }
 
-        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY });
+        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
@@ -338,16 +442,26 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
           // 2. Initialize Route Source & Layers
           try {
+            const initialCoords = dropPoi
+              ? [[pickupPoi.lng, pickupPoi.lat], [dropPoi.lng, dropPoi.lat]]
+              : [];
+            const initialRouteGeo = initialCoords.length >= 2
+              ? {
+                  type: 'Feature' as const,
+                  geometry: {
+                    type: 'LineString' as const,
+                    coordinates: initialCoords,
+                  },
+                  properties: {},
+                }
+              : {
+                  type: 'FeatureCollection' as const,
+                  features: [],
+                };
+
             map.addSource('quickora-route-source', {
               type: 'geojson',
-              data: {
-                type: 'Feature',
-                geometry: {
-                  type: 'LineString',
-                  coordinates: [[pickupPoi.lng, pickupPoi.lat], [dropPoi.lng, dropPoi.lat]],
-                },
-                properties: {},
-              },
+              data: initialRouteGeo,
             });
 
             // Glowing underlay
@@ -379,51 +493,172 @@ export const TransportView: React.FC<TransportViewProps> = ({
             console.warn('[TransportView] Route layers init note:', e);
           }
 
-          // 3. Create Custom HTML Markers
-          // Pickup Marker (Green Pill)
-          const pEl = document.createElement('div');
-          pEl.className = 'ola-pill-marker-container';
-          pEl.innerHTML = `
-            <div class="ola-marker-pill-badge pickup-pill-color">● ${pickupPoi.name}</div>
-            <div class="ola-marker-pin-dot pickup-dot-color"></div>
-          `;
-          pickupMarkerRef.current = olaMaps.addMarker({ element: pEl, anchor: 'bottom' })
-            .setLngLat([pickupPoi.lng, pickupPoi.lat])
-            .addTo(map);
+          // 3. Add Quickora Local POIs Source & Layers (74+ Places from Supabase public.local_pois)
+          try {
+            const poiFeatures = pois.map(p => ({
+              type: 'Feature' as const,
+              id: p.id || p.name,
+              geometry: {
+                type: 'Point' as const,
+                coordinates: [p.lng, p.lat],
+              },
+              properties: {
+                id: p.id,
+                name: p.name,
+                nameTa: p.nameTa || p.name,
+                lat: p.lat,
+                lng: p.lng,
+              },
+            }));
 
-          // Drop Marker (Magenta Pill)
-          const dEl = document.createElement('div');
-          dEl.className = 'ola-pill-marker-container';
-          dEl.innerHTML = `
-            <div class="ola-marker-pill-badge drop-pill-color">● ${dropPoi.name}</div>
-            <div class="ola-marker-pin-dot drop-dot-color"></div>
-          `;
-          dropMarkerRef.current = olaMaps.addMarker({ element: dEl, anchor: 'bottom' })
-            .setLngLat([dropPoi.lng, dropPoi.lat])
-            .addTo(map);
+            map.addSource('quickora-local-pois-source', {
+              type: 'geojson',
+              data: {
+                type: 'FeatureCollection',
+                features: poiFeatures,
+              },
+            });
 
-          // Vehicle Midpoint Marker
-          const vEl = document.createElement('div');
-          vEl.className = 'ola-vehicle-route-marker';
-          vEl.innerHTML = `
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="18.5" cy="17.5" r="3.5"/>
-              <circle cx="5.5" cy="17.5" r="3.5"/>
-              <circle cx="15" cy="5" r="1"/>
-              <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
-            </svg>
-          `;
-          const midLng = (pickupPoi.lng + dropPoi.lng) / 2;
-          const midLat = (pickupPoi.lat + dropPoi.lat) / 2;
-          vehicleMarkerRef.current = olaMaps.addMarker({ element: vEl, anchor: 'center' })
-            .setLngLat([midLng, midLat])
-            .addTo(map);
+            // Layer A: POI Glow Outer Ring
+            map.addLayer({
+              id: 'quickora-poi-glow',
+              type: 'circle',
+              source: 'quickora-local-pois-source',
+              paint: {
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 14, 8, 17, 12],
+                'circle-color': '#9E00B5',
+                'circle-opacity': 0.18,
+              },
+            });
 
-          // Fit initial bounds to show route clearly
-          map.fitBounds([
-            [Math.min(pickupPoi.lng, dropPoi.lng), Math.min(pickupPoi.lat, dropPoi.lat)],
-            [Math.max(pickupPoi.lng, dropPoi.lng), Math.max(pickupPoi.lat, dropPoi.lat)],
-          ], { padding: { top: 60, bottom: 60, left: 60, right: 60 }, maxZoom: 14.5 });
+            // Layer B: POI Pin Dot (inner solid dot)
+            map.addLayer({
+              id: 'quickora-poi-dots',
+              type: 'circle',
+              source: 'quickora-local-pois-source',
+              paint: {
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 14, 5.5, 17, 8],
+                'circle-color': '#9E00B5',
+                'circle-stroke-width': 1.8,
+                'circle-stroke-color': '#FFFFFF',
+              },
+            });
+
+            // Layer C: POI Text Label (Clean vector typography, zero overlap clutter)
+            map.addLayer({
+              id: 'quickora-poi-labels',
+              type: 'symbol',
+              source: 'quickora-local-pois-source',
+              layout: {
+                'text-field': ['get', isTamil ? 'nameTa' : 'name'],
+                'text-font': ['Noto Sans Bold', 'Gentona Semi Bold'],
+                'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11.5, 17, 13],
+                'text-offset': [0, 0.95],
+                'text-anchor': 'top',
+                'text-optional': true,
+                'text-padding': 4,
+                'symbol-placement': 'point',
+              },
+              paint: {
+                'text-color': '#0F172A',
+                'text-halo-color': '#FFFFFF',
+                'text-halo-width': 2.5,
+                'text-halo-blur': 0.5,
+              },
+            });
+
+            // Click handling for POI dots and labels
+            const onPoiClick = (e: any) => {
+              if (!e.features || !e.features.length) return;
+              const feat = e.features[0];
+              const coords = feat.geometry?.coordinates;
+              const props = feat.properties;
+              if (!coords || !props) return;
+
+              const clickedPoi: Poi = {
+                id: props.id,
+                name: props.name,
+                nameTa: props.nameTa || props.name,
+                lat: Number(props.lat) || coords[1],
+                lng: Number(props.lng) || coords[0],
+              };
+
+              if (isMapSelecting && mapSelectTarget === 'pickup') {
+                setPickupPoi(clickedPoi);
+                setIsMapSelecting(false);
+              } else {
+                setDropPoi(clickedPoi);
+                if (isMapSelecting) setIsMapSelecting(false);
+              }
+            };
+
+            map.on('click', 'quickora-poi-dots', onPoiClick);
+            map.on('click', 'quickora-poi-labels', onPoiClick);
+
+            map.on('mouseenter', 'quickora-poi-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
+            map.on('mouseleave', 'quickora-poi-dots', () => { map.getCanvas().style.cursor = ''; });
+            map.on('mouseenter', 'quickora-poi-labels', () => { map.getCanvas().style.cursor = 'pointer'; });
+            map.on('mouseleave', 'quickora-poi-labels', () => { map.getCanvas().style.cursor = ''; });
+
+          } catch (e) {
+            console.warn('[TransportView] Local POIs layer note:', e);
+          }
+
+          // 4. Create Custom HTML Markers for Active Route (Pickup & Drop)
+          try {
+            // Pickup Marker (Green Pill)
+            const pEl = document.createElement('div');
+            pEl.className = 'ola-pill-marker-container';
+            pEl.innerHTML = `
+              <div class="ola-marker-pill-badge pickup-pill-color">● ${pickupPoi.name}</div>
+              <div class="ola-marker-pin-dot pickup-dot-color"></div>
+            `;
+            pickupMarkerRef.current = olaMaps.addMarker({ element: pEl, anchor: 'bottom' })
+              .setLngLat([pickupPoi.lng, pickupPoi.lat])
+              .addTo(map);
+
+            // Drop Marker & Vehicle Marker if dropPoi is already set
+            if (dropPoi) {
+              const dEl = document.createElement('div');
+              dEl.className = 'ola-pill-marker-container';
+              dEl.innerHTML = `
+                <div class="ola-marker-pill-badge drop-pill-color">● ${dropPoi.name}</div>
+                <div class="ola-marker-pin-dot drop-dot-color"></div>
+              `;
+              dropMarkerRef.current = olaMaps.addMarker({ element: dEl, anchor: 'bottom' })
+                .setLngLat([dropPoi.lng, dropPoi.lat])
+                .addTo(map);
+
+              const vEl = document.createElement('div');
+              vEl.className = 'ola-vehicle-route-marker';
+              vEl.innerHTML = `
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="18.5" cy="17.5" r="3.5"/>
+                  <circle cx="5.5" cy="17.5" r="3.5"/>
+                  <circle cx="15" cy="5" r="1"/>
+                  <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
+                </svg>
+              `;
+              const midLng = (pickupPoi.lng + dropPoi.lng) / 2;
+              const midLat = (pickupPoi.lat + dropPoi.lat) / 2;
+              vehicleMarkerRef.current = olaMaps.addMarker({ element: vEl, anchor: 'center' })
+                .setLngLat([midLng, midLat])
+                .addTo(map);
+
+              map.fitBounds([
+                [Math.min(pickupPoi.lng, dropPoi.lng), Math.min(pickupPoi.lat, dropPoi.lat)],
+                [Math.max(pickupPoi.lng, dropPoi.lng), Math.max(pickupPoi.lat, dropPoi.lat)],
+              ], { padding: { top: 60, bottom: 60, left: 60, right: 60 }, maxZoom: 14.5 });
+            } else {
+              map.flyTo({
+                center: [pickupPoi.lng, pickupPoi.lat],
+                zoom: 13.5,
+                speed: 1.0,
+              });
+            }
+          } catch (e) {
+            console.warn('[TransportView] Route markers note:', e);
+          }
         });
       } catch (err) {
         console.warn('[TransportView] Ola Maps setup error:', err);
@@ -455,84 +690,168 @@ export const TransportView: React.FC<TransportViewProps> = ({
       if (pBadge) pBadge.textContent = `● ${pickupPoi.name}`;
     }
 
-    // 2. Update Drop Marker
-    if (dropMarkerRef.current) {
-      dropMarkerRef.current.setLngLat([dropPoi.lng, dropPoi.lat]);
-      const dBadge = dropMarkerRef.current.getElement()?.querySelector('.ola-marker-pill-badge');
-      if (dBadge) dBadge.textContent = `● ${dropPoi.name}`;
-    }
-
-    // 3. Update Route Coordinates
-    const coords: [number, number][] =
-      routeData && routeData.coords.length >= 2
-        ? routeData.coords
-        : [[pickupPoi.lat, pickupPoi.lng], [dropPoi.lat, dropPoi.lng]];
-
-    const geoCoords = coords.map(([lat, lng]) => [lng, lat]);
-
-    try {
-      const source = map.getSource('quickora-route-source');
-      if (source) {
-        source.setData({
-          type: 'Feature',
-          geometry: {
-            type: 'LineString',
-            coordinates: geoCoords,
-          },
-          properties: {},
-        });
+    if (dropPoi) {
+      // 2. Update or Create Drop Marker
+      if (!dropMarkerRef.current && olaMapsSdkRef.current) {
+        const dEl = document.createElement('div');
+        dEl.className = 'ola-pill-marker-container';
+        dEl.innerHTML = `
+          <div class="ola-marker-pill-badge drop-pill-color">● ${dropPoi.name}</div>
+          <div class="ola-marker-pin-dot drop-dot-color"></div>
+        `;
+        dropMarkerRef.current = olaMapsSdkRef.current.addMarker({ element: dEl, anchor: 'bottom' })
+          .setLngLat([dropPoi.lng, dropPoi.lat])
+          .addTo(map);
+      } else if (dropMarkerRef.current) {
+        dropMarkerRef.current.setLngLat([dropPoi.lng, dropPoi.lat]);
+        const dBadge = dropMarkerRef.current.getElement()?.querySelector('.ola-marker-pill-badge');
+        if (dBadge) dBadge.textContent = `● ${dropPoi.name}`;
       }
-    } catch { }
 
-    // 4. Update Midpoint Vehicle Marker
-    if (vehicleMarkerRef.current) {
-      const midIdx = Math.floor(geoCoords.length / 2);
-      const midPoint = geoCoords[midIdx] || [(pickupPoi.lng + dropPoi.lng) / 2, (pickupPoi.lat + dropPoi.lat) / 2];
-      vehicleMarkerRef.current.setLngLat(midPoint);
+      // 3. Update Route Coordinates
+      const coords: [number, number][] =
+        routeData && routeData.coords.length >= 2
+          ? routeData.coords
+          : [[pickupPoi.lat, pickupPoi.lng], [dropPoi.lat, dropPoi.lng]];
+
+      const geoCoords = coords.map(([lat, lng]) => [lng, lat]);
+
+      try {
+        const source = map.getSource('quickora-route-source');
+        if (source) {
+          source.setData({
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: geoCoords,
+            },
+            properties: {},
+          });
+        }
+      } catch { }
+
+      // 4. Update Midpoint Vehicle Marker
+      if (!vehicleMarkerRef.current && olaMapsSdkRef.current) {
+        const vEl = document.createElement('div');
+        vEl.className = 'ola-vehicle-route-marker';
+        vEl.innerHTML = `
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18.5" cy="17.5" r="3.5"/>
+            <circle cx="5.5" cy="17.5" r="3.5"/>
+            <circle cx="15" cy="5" r="1"/>
+            <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
+          </svg>
+        `;
+        const midLng = (pickupPoi.lng + dropPoi.lng) / 2;
+        const midLat = (pickupPoi.lat + dropPoi.lat) / 2;
+        vehicleMarkerRef.current = olaMapsSdkRef.current.addMarker({ element: vEl, anchor: 'center' })
+          .setLngLat([midLng, midLat])
+          .addTo(map);
+      } else if (vehicleMarkerRef.current) {
+        const midIdx = Math.floor(geoCoords.length / 2);
+        const midPoint = geoCoords[midIdx] || [(pickupPoi.lng + dropPoi.lng) / 2, (pickupPoi.lat + dropPoi.lat) / 2];
+        vehicleMarkerRef.current.setLngLat(midPoint);
+      }
+
+      // 5. Smoothly fit map view to route bounds
+      try {
+        let minLng = Math.min(pickupPoi.lng, dropPoi.lng);
+        let maxLng = Math.max(pickupPoi.lng, dropPoi.lng);
+        let minLat = Math.min(pickupPoi.lat, dropPoi.lat);
+        let maxLat = Math.max(pickupPoi.lat, dropPoi.lat);
+
+        geoCoords.forEach(([lng, lat]) => {
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+        });
+
+        map.fitBounds([
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ], {
+          padding: { top: 60, bottom: 60, left: 60, right: 60 },
+          maxZoom: 15,
+          duration: 700,
+        });
+      } catch { }
+    } else {
+      // Clear route line and remove markers when drop is null
+      if (dropMarkerRef.current) {
+        try { dropMarkerRef.current.remove(); } catch {}
+        dropMarkerRef.current = null;
+      }
+      if (vehicleMarkerRef.current) {
+        try { vehicleMarkerRef.current.remove(); } catch {}
+        vehicleMarkerRef.current = null;
+      }
+      try {
+        const source = map.getSource('quickora-route-source');
+        if (source) {
+          source.setData({
+            type: 'FeatureCollection',
+            features: [],
+          });
+        }
+      } catch {}
+
+      try {
+        map.flyTo({
+          center: [pickupPoi.lng, pickupPoi.lat],
+          zoom: 13.5,
+          speed: 1.0,
+        });
+      } catch {}
     }
-
-    // 5. Smoothly fit map view to route bounds
-    try {
-      let minLng = Math.min(pickupPoi.lng, dropPoi.lng);
-      let maxLng = Math.max(pickupPoi.lng, dropPoi.lng);
-      let minLat = Math.min(pickupPoi.lat, dropPoi.lat);
-      let maxLat = Math.max(pickupPoi.lat, dropPoi.lat);
-
-      geoCoords.forEach(([lng, lat]) => {
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-      });
-
-      map.fitBounds([
-        [minLng, minLat],
-        [maxLng, maxLat],
-      ], {
-        padding: { top: 60, bottom: 60, left: 60, right: 60 },
-        maxZoom: 15,
-        duration: 700,
-      });
-    } catch { }
   }, [pickupPoi, dropPoi, routeData, isMapSelecting]);
 
-  // ── Track Map Center during "Select on Map" mode ──
+  // ── Track Map Center during "Select on Map" mode with settle debounce & coordinate threshold ──
   useEffect(() => {
     const map = olaMapInstanceRef.current;
     if (!map || !isMapSelecting) return;
 
-    let timer: any = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let activeAbortController: AbortController | null = null;
+    let lastResolvedLat = NaN;
+    let lastResolvedLng = NaN;
+
     const updateCenter = async () => {
       const center = map.getCenter();
       setMapPickCoords({ lat: center.lat, lng: center.lng });
+
+      // Skip reverse geocode if movement delta is < 0.00005 deg (~5.5m)
+      if (
+        !isNaN(lastResolvedLat) &&
+        !isNaN(lastResolvedLng) &&
+        Math.abs(center.lat - lastResolvedLat) < 0.00005 &&
+        Math.abs(center.lng - lastResolvedLng) < 0.00005
+      ) {
+        return;
+      }
+
+      if (activeAbortController) {
+        activeAbortController.abort();
+      }
+      const controller = new AbortController();
+      activeAbortController = controller;
+
       setIsReverseGeocoding(true);
       try {
-        const addr = await olaMapsService.reverseGeocode(center.lat, center.lng);
-        setMapPickAddress(addr || `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`);
-      } catch {
-        setMapPickAddress(`${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`);
+        const addr = await olaMapsService.reverseGeocode(center.lat, center.lng, controller.signal);
+        if (!controller.signal.aborted) {
+          lastResolvedLat = center.lat;
+          lastResolvedLng = center.lng;
+          setMapPickAddress(addr || `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setMapPickAddress(`${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`);
+        }
       } finally {
-        setIsReverseGeocoding(false);
+        if (!controller.signal.aborted) {
+          setIsReverseGeocoding(false);
+        }
       }
     };
 
@@ -540,23 +859,42 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
     const onMove = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(updateCenter, 250);
+      timer = setTimeout(updateCenter, 350);
     };
 
     map.on('moveend', onMove);
     return () => {
       if (timer) clearTimeout(timer);
+      if (activeAbortController) activeAbortController.abort();
       map.off('moveend', onMove);
     };
   }, [isMapSelecting]);
 
   // ── Service Zone Validation ──
   const isPickupInZone = isInsideServiceZone(pickupPoi.lat, pickupPoi.lng);
-  const isDropAllowed = isLongDistanceDropAllowed(selectedVehicle.id) || isInsideServiceZone(dropPoi.lat, dropPoi.lng);
+  const isDropAllowed = dropPoi
+    ? (isLongDistanceDropAllowed(selectedVehicle.id) || isInsideServiceZone(dropPoi.lat, dropPoi.lng))
+    : true;
   const isRouteSelected = Boolean(pickupPoi?.name && dropPoi?.name);
+
+  // ── Long-Distance Drop Auto-Switch (Auto / Cab for 30km - 100km drops) ──
+  useEffect(() => {
+    if (dropPoi && !isInsideServiceZone(dropPoi.lat, dropPoi.lng)) {
+      if (selectedVehicle.id === 'taxi_bike') {
+        const autoVehicle = ALL_VEHICLES.find(v => v.id === 'taxi_auto') || ALL_VEHICLES[1];
+        setSelectedVehicle(autoVehicle);
+        setStatusMessage(
+          isTamil
+            ? 'இலக்கு 10 கி.மீ-க்கு மேல் உள்ளதால், தானாகவே ஆட்டோ தேர்ந்தெடுக்கப்பட்டுள்ளது (பைக் 10 கி.மீ வரை மட்டுமே).'
+            : 'Drop is beyond 10km. Auto selected for long-distance ride (Bike is limited to 10km).'
+        );
+      }
+    }
+  }, [dropPoi, selectedVehicle.id, isTamil]);
 
   // ── Swap Locations ──
   const handleSwapLocations = () => {
+    if (!dropPoi) return;
     const temp = pickupPoi;
     setPickupPoi(dropPoi);
     setDropPoi(temp);
@@ -588,25 +926,35 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setSearchModalOpen(true);
   };
 
-  // Debounced search autocomplete
+  // Debounced search autocomplete with AbortController cancellation
   useEffect(() => {
     if (!searchModalOpen || !searchQuery.trim() || searchQuery.trim().length < 2) {
       setPredictions([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearchingPlaces(true);
       try {
-        const res = await olaMapsService.autocomplete(searchQuery);
-        setPredictions(res);
-      } catch (e) {
-        console.warn('[TransportView] Autocomplete query error:', e);
+        const res = await olaMapsService.autocomplete(searchQuery, controller.signal);
+        if (!controller.signal.aborted) {
+          setPredictions(res);
+        }
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') {
+          console.warn('[TransportView] Autocomplete query error:', e);
+        }
       } finally {
-        setIsSearchingPlaces(false);
+        if (!controller.signal.aborted) {
+          setIsSearchingPlaces(false);
+        }
       }
-    }, 280);
+    }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery, searchModalOpen]);
 
   const handleSelectSearchResult = async (item: PlacePrediction) => {
@@ -703,7 +1051,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setIsMapSelecting(true);
 
     // Center map on currently selected point
-    const targetPoi = searchTarget === 'pickup' ? pickupPoi : dropPoi;
+    const targetPoi = searchTarget === 'pickup' ? pickupPoi : (dropPoi || pickupPoi);
     if (olaMapInstanceRef.current && targetPoi) {
       olaMapInstanceRef.current.flyTo({
         center: [targetPoi.lng, targetPoi.lat],
@@ -752,6 +1100,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const handleBookRide = async () => {
     if (!user) {
       openAuthModal();
+      return;
+    }
+
+    if (!dropPoi || !dropPoint) {
+      openSearchModal('drop');
       return;
     }
 
@@ -963,7 +1316,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </div>
                 <div className="location-row-text-stack">
                   <span className="location-row-label">RIDE PICKUP</span>
-                  <span className="location-row-value">{pickupPoi.name}</span>
+                  <span className="location-row-value">{isTamil && pickupPoi.nameTa ? pickupPoi.nameTa : pickupPoi.name}</span>
                 </div>
                 <ChevronDown size={18} className="location-row-chevron" />
               </div>
@@ -972,13 +1325,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
               <div className="locations-divider-connector">
                 <button
                   type="button"
-                  className="floating-swap-loc-btn"
+                  className={`floating-swap-loc-btn ${!dropPoi ? 'disabled' : ''}`}
                   onClick={e => {
                     e.stopPropagation();
                     handleSwapLocations();
                   }}
                   title="Swap Pickup & Drop Locations"
                   aria-label="Swap Locations"
+                  disabled={!dropPoi}
                 >
                   <ArrowUpDown size={15} />
                 </button>
@@ -986,7 +1340,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
               {/* Drop Location Row */}
               <div
-                className="location-input-row"
+                className={`location-input-row drop-row ${!dropPoi ? 'empty-drop' : ''}`}
                 onClick={() => openSearchModal('drop')}
                 title="Change drop destination"
               >
@@ -995,164 +1349,213 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </div>
                 <div className="location-row-text-stack">
                   <span className="location-row-label">RIDE DROP</span>
-                  <span className="location-row-value">{dropPoi.name}</span>
+                  <span className={`location-row-value ${!dropPoi ? 'placeholder-prompt' : ''}`}>
+                    {dropPoi
+                      ? (isTamil && dropPoi.nameTa ? dropPoi.nameTa : dropPoi.name)
+                      : (isTamil ? 'சேருமிடத்தைத் தேர்ந்தெடுக்கவும் (எங்கு செல்ல வேண்டும்?)' : 'Where to? (Select drop location)')}
+                  </span>
                 </div>
                 <ChevronDown size={18} className="location-row-chevron" />
               </div>
             </div>
 
-            {/* ── Quick Spots Cluster ── */}
+            {/* ── Quick Spots Cluster (74+ Local Verified Supabase POIs) ── */}
             <div className="quick-spots-cluster">
               <div className="quick-spots-top-row">
-                <span className="quick-spots-header-label">QUICK SPOTS</span>
+                <span className="quick-spots-header-label">
+                  {isTamil ? `உள்ளூர் இடங்கள் (${pois.length})` : `LOCAL VERIFIED SPOTS (${pois.length})`}
+                </span>
                 <button
                   type="button"
                   className="quick-spots-recent-link"
                   onClick={() => openSearchModal('drop')}
                 >
-                  Recent Trips
+                  {isTamil ? 'அனைத்தும் பார்க்க' : 'View All'}
                 </button>
               </div>
 
               <div className="quick-spots-pills-row">
-                {QUICK_SPOTS.map((spot, idx) => {
-                  const isActive = dropPoi.name.toLowerCase() === spot.name.toLowerCase();
+                {pois.slice(0, 16).map((poi, idx) => {
+                  const isActive = Boolean(dropPoi?.name && poi?.name && dropPoi.name.toLowerCase() === poi.name.toLowerCase());
                   return (
                     <button
-                      key={idx}
+                      key={poi.id || idx}
                       type="button"
                       className={`quick-spot-pill ${isActive ? 'active' : ''}`}
-                      onClick={() => handleSelectQuickSpot(spot.name)}
+                      onClick={() => setDropPoi(poi)}
                     >
-                      <span>{spot.icon}</span>
-                      <span>{spot.name}</span>
+                      <span className="quick-spot-dot" />
+                      <span>{isTamil && poi?.nameTa ? poi.nameTa : (poi?.name || '')}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* ── Choose a Vehicle Section (Single unified list for all vehicles) ── */}
-            {isRouteSelected ? (
-              <div className="choose-vehicle-section">
-                <div className="choose-vehicle-header-row">
-                  <h2 className="choose-vehicle-heading">{isTamil ? 'வாகனத்தைத் தேர்ந்தெடுக்கவும்' : 'Choose a Vehicle'}</h2>
-                  <span className="fastest-pickup-tag">
-                    <Sparkles size={14} />
-                    <span>Fastest Pickup</span>
-                  </span>
-                </div>
+            {/* ── Choose a Vehicle Section (Always visible with proper Picture Card scaling) ── */}
+            <div className="choose-vehicle-section">
+              <div className="choose-vehicle-header-row">
+                <h2 className="choose-vehicle-heading">{isTamil ? 'வாகனத்தைத் தேர்ந்தெடுக்கவும்' : 'Choose a Vehicle'}</h2>
+                <span className="fastest-pickup-tag">
+                  <Sparkles size={14} />
+                  <span>Fastest Pickup</span>
+                </span>
+              </div>
 
-                <div className="vehicle-cards-column">
-                  {ALL_VEHICLES.map(v => {
-                    const f = allFares[v.id];
-                    const fareDisplay = f ? f.total : v.baseFee;
-                    const isSelected = selectedVehicle.id === v.id;
-                    const isLongDropBlocked = v.id === 'taxi_bike' && !isInsideServiceZone(dropPoi.lat, dropPoi.lng);
+              <div className="vehicle-cards-column">
+                {ALL_VEHICLES.map(v => {
+                  const f = allFares[v.id];
+                  const fareDisplay = f ? f.total : null;
+                  const isSelected = selectedVehicle.id === v.id;
+                  const isLongDropBlocked = Boolean(dropPoi && v.id === 'taxi_bike' && !isInsideServiceZone(dropPoi.lat, dropPoi.lng));
 
-                    // Squircles
-                    let squircleClass = 'squircle-bike';
-                    if (v.id === 'taxi_auto') squircleClass = 'squircle-auto';
-                    if (v.id === 'taxi_car') squircleClass = 'squircle-cab';
-                    if (v.category === 'logistics') squircleClass = 'squircle-truck';
+                  // Squircles
+                  let squircleClass = 'squircle-bike';
+                  if (v.id === 'taxi_auto') squircleClass = 'squircle-auto';
+                  if (v.id === 'taxi_car') squircleClass = 'squircle-cab';
+                  if (v.category === 'logistics') squircleClass = 'squircle-truck';
 
-                    // Badges
-                    let statusBadge = v.badge || (v.id === 'taxi_bike' ? 'FASTEST' : v.id === 'taxi_auto' ? 'POPULAR' : v.id === 'taxi_car' ? 'AC' : 'CARGO');
-                    let statusBadgeClass = 'status-fastest';
-                    if (statusBadge === 'POPULAR') statusBadgeClass = 'status-popular';
-                    if (statusBadge === 'AC') statusBadgeClass = 'status-ac';
-                    if (v.category === 'logistics') statusBadgeClass = 'status-cargo';
+                  // Badges
+                  let statusBadge = v.badge || (v.id === 'taxi_bike' ? 'FASTEST' : v.id === 'taxi_auto' ? 'POPULAR' : v.id === 'taxi_car' ? 'AC' : 'CARGO');
+                  let statusBadgeClass = 'status-fastest';
+                  if (statusBadge === 'POPULAR') statusBadgeClass = 'status-popular';
+                  if (statusBadge === 'AC') statusBadgeClass = 'status-ac';
+                  if (v.category === 'logistics') statusBadgeClass = 'status-cargo';
 
-                    return (
-                      <div
-                        key={v.id}
-                        className={`transport-vehicle-card ${isSelected ? 'selected' : ''} ${isLongDropBlocked ? 'disabled' : ''}`}
-                        onClick={() => {
-                          if (!isLongDropBlocked) setSelectedVehicle(v);
-                        }}
-                      >
-                        <div className="vehicle-card-left-group">
-                          <div className={`vehicle-squircle-icon-box ${squircleClass}`}>
-                            {v.image ? (
-                              <img
-                                src={v.image}
-                                alt={v.name}
-                                className="vehicle-3d-img"
-                                loading="eager"
-                                onError={(e) => {
-                                  // Fallback gracefully to icon if image fails
-                                  (e.currentTarget as HTMLElement).style.display = 'none';
-                                }}
-                              />
-                            ) : null}
-                            {!v.image && (
-                              <>
-                                {v.id === 'taxi_bike' && <Bike size={24} />}
-                                {v.id === 'taxi_auto' && (
-                                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M4 17h16" />
-                                    <circle cx="6.5" cy="17.5" r="2.5" />
-                                    <circle cx="17.5" cy="17.5" r="2.5" />
-                                    <path d="M5 15l2-8h7l4 8" />
-                                    <path d="M9 7v8" />
-                                    <path d="M14 11h4" />
-                                  </svg>
-                                )}
-                                {v.id === 'taxi_car' && <Car size={24} />}
-                                {v.category === 'logistics' && <Package size={22} />}
-                              </>
+                  return (
+                    <div
+                      key={v.id}
+                      className={`transport-vehicle-card ${isSelected ? 'selected' : ''} ${isLongDropBlocked ? 'disabled' : ''}`}
+                      onClick={() => {
+                        if (isLongDropBlocked) {
+                          setStatusMessage(
+                            isTamil
+                              ? 'பைக் பயணம் 10 கி.மீ மண்டலத்திற்குள் மட்டுமே. 30 முதல் 100 கி.மீ பயணங்களுக்கு ஆட்டோ, கேப் அல்லது டாடா ஏஸ் தேர்ந்தெடுக்கவும்.'
+                              : 'Bike rides are limited to the 10km local circle. For 30km to 100km drops, please choose Auto, Cab, or Tata Ace.'
+                          );
+                          return;
+                        }
+                        setSelectedVehicle(v);
+                        if (!dropPoi) {
+                          openSearchModal('drop');
+                        }
+                      }}
+                    >
+                      <div className="vehicle-card-left-group">
+                        <div className={`vehicle-squircle-icon-box ${squircleClass}`}>
+                          {v.image ? (
+                            <img
+                              src={v.image}
+                              alt={v.name}
+                              className="vehicle-3d-img"
+                              loading="eager"
+                              onError={(e) => {
+                                // Fallback gracefully to icon if image fails
+                                (e.currentTarget as HTMLElement).style.display = 'none';
+                              }}
+                            />
+                          ) : null}
+                          {!v.image && (
+                            <>
+                              {v.id === 'taxi_bike' && <Bike size={24} />}
+                              {v.id === 'taxi_auto' && (
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M4 17h16" />
+                                  <circle cx="6.5" cy="17.5" r="2.5" />
+                                  <circle cx="17.5" cy="17.5" r="2.5" />
+                                  <path d="M5 15l2-8h7l4 8" />
+                                  <path d="M9 7v8" />
+                                  <path d="M14 11h4" />
+                                </svg>
+                              )}
+                              {v.id === 'taxi_car' && <Car size={24} />}
+                              {v.category === 'logistics' && <Package size={22} />}
+                            </>
+                          )}
+                        </div>
+
+                        <div className="vehicle-meta-stack">
+                          <div className="vehicle-name-badge-row">
+                            <h3 className="vehicle-title-name">{v.name}</h3>
+                            {statusBadge && <span className={`vehicle-status-pill ${statusBadgeClass}`}>{statusBadge}</span>}
+                            {isLongDropBlocked && (
+                              <span className="vehicle-status-pill status-ac">
+                                {isTamil ? '10 கி.மீ வரை மட்டும்' : 'Within 10km only'}
+                              </span>
+                            )}
+                            {!isLongDropBlocked && dropPoi && !isInsideServiceZone(dropPoi.lat, dropPoi.lng) && (
+                              <span className="vehicle-status-pill status-popular">
+                                {isTamil ? 'நீண்ட தூரம் (30-100 கி.மீ)' : 'Long Distance (30-100 km)'}
+                              </span>
                             )}
                           </div>
-
-                          <div className="vehicle-meta-stack">
-                            <div className="vehicle-name-badge-row">
-                              <h3 className="vehicle-title-name">{v.name}</h3>
-                              {statusBadge && <span className={`vehicle-status-pill ${statusBadgeClass}`}>{statusBadge}</span>}
-                              {isLongDropBlocked && <span className="vehicle-status-pill status-ac">Within 10km only</span>}
-                            </div>
-                            <span className="vehicle-capacity-eta">
-                              {v.capacity} • <strong className="vehicle-eta-highlight">{f ? `${f.dur} mins away` : `${v.etaMins} mins away`}</strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="vehicle-card-fare-col">
-                          <span className="vehicle-fare-amount">₹{fareDisplay}</span>
-                          <span className="vehicle-fare-label">{f ? 'FIXED FARE' : 'EST. FARE'}</span>
+                          <span className="vehicle-capacity-eta">
+                            {v.capacity} • <strong className="vehicle-eta-highlight">{f ? `${f.dur} mins away` : `${v.etaMins} mins away`}</strong>
+                          </span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
 
-                {/* Logistics Recipient Phone (Only when logistics vehicle is selected) */}
-                {selectedVehicle.category === 'logistics' && (
-                  <div className="logistics-details-card">
-                    <h4>{isTamil ? 'சரக்கு விவரங்கள்' : 'Logistics Delivery Details'}</h4>
-                    <div className="form-group">
-                      <label>{isTamil ? 'பெறுநரின் கைபேசி எண் (10 இலக்கம்)' : 'Recipient Mobile Number (10 Digits)'}</label>
-                      <input
-                        type="tel"
-                        placeholder="Enter 10-digit mobile number"
-                        value={receiverPhone}
-                        onChange={e => setReceiverPhone(e.target.value.replace(/\D/g, ''))}
-                        maxLength={10}
-                      />
+                      <div className="vehicle-card-fare-col">
+                        {dropPoi && fareDisplay !== null ? (
+                          <>
+                            <span className="vehicle-fare-amount">₹{fareDisplay}</span>
+                            <span className="vehicle-fare-label">FIXED FARE</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="vehicle-fare-prompt-pill">{isTamil ? 'இலக்கு தேர்வு' : 'Select Drop'}</span>
+                            <span className="vehicle-fare-label">{isTamil ? 'கட்டணம் பார்க்க' : 'To see fare'}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="form-group">
-                      <label>{isTamil ? 'பொருட்கள் பற்றிய குறிப்பு (விருப்பத்தேர்வு)' : 'Cargo Details (Optional)'}</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Agricultural produce, parcels, hardware"
-                        value={logisticsDetails}
-                        onChange={e => setLogisticsDetails(e.target.value)}
-                      />
-                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Logistics Recipient Phone (Only when logistics vehicle is selected) */}
+              {selectedVehicle.category === 'logistics' && (
+                <div className="logistics-details-card">
+                  <h4>{isTamil ? 'சரக்கு விவரங்கள்' : 'Logistics Delivery Details'}</h4>
+                  <div className="form-group">
+                    <label>{isTamil ? 'பெறுநரின் கைபேசி எண் (10 இலக்கம்)' : 'Recipient Mobile Number (10 Digits)'}</label>
+                    <input
+                      type="tel"
+                      placeholder="Enter 10-digit mobile number"
+                      value={receiverPhone}
+                      onChange={e => setReceiverPhone(e.target.value.replace(/\D/g, ''))}
+                      maxLength={10}
+                    />
                   </div>
-                )}
+                  <div className="form-group">
+                    <label>{isTamil ? 'பொருட்கள் பற்றிய குறிப்பு (விருப்பத்தேர்வு)' : 'Cargo Details (Optional)'}</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Agricultural produce, parcels, hardware"
+                      value={logisticsDetails}
+                      onChange={e => setLogisticsDetails(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
 
-                {/* ── Booking Action CTA Button (Payment is at ride completion) ── */}
-                <div className="transport-cta-wrap">
+              {/* ── Booking Action CTA Button (Payment is at ride completion) ── */}
+              <div className="transport-cta-wrap">
+                {!dropPoi ? (
+                  <button
+                    type="button"
+                    className="transport-book-cta-btn prompt-drop-btn"
+                    onClick={() => openSearchModal('drop')}
+                  >
+                    <div className="cta-left-text">
+                      <MapPin size={18} />
+                      <span>{isTamil ? 'சேருமிடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select Drop Location'}</span>
+                    </div>
+                    <div className="cta-right-fare-arrow">
+                      <span>→</span>
+                    </div>
+                  </button>
+                ) : (
                   <button
                     type="button"
                     className="transport-book-cta-btn"
@@ -1168,19 +1571,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
                       <span>→</span>
                     </div>
                   </button>
+                )}
 
-                  <div className="transport-trust-badge-line">
-                    <ShieldCheck size={14} className="trust-shield-icon" />
-                    <span>Pay after ride completion • Verified driver telemetry &amp; SOS enabled</span>
-                  </div>
+                <div className="transport-trust-badge-line">
+                  <ShieldCheck size={14} className="trust-shield-icon" />
+                  <span>Pay after ride completion • Verified driver telemetry &amp; SOS enabled</span>
                 </div>
               </div>
-            ) : (
-              <div className="select-locations-prompt-box">
-                <Compass size={24} color="#9E00B5" />
-                <p>Select pickup &amp; drop destinations to view available vehicles and fixed fares</p>
-              </div>
-            )}
+            </div>
           </div>
         )}
       </div>
@@ -1289,9 +1687,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   ? `MATCHING LOCAL SPOTS (${
                       pois.filter(poi => {
                         const q = searchQuery.toLowerCase();
-                        return (
-                          poi.name.toLowerCase().includes(q) ||
-                          (poi.nameTa && poi.nameTa.toLowerCase().includes(q))
+                        return Boolean(
+                          (poi?.name && poi.name.toLowerCase().includes(q)) ||
+                          (poi?.nameTa && poi.nameTa.toLowerCase().includes(q))
                         );
                       }).length
                     })`
@@ -1301,9 +1699,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 .filter(poi => {
                   if (!searchQuery.trim()) return true;
                   const q = searchQuery.toLowerCase();
-                  return (
-                    poi.name.toLowerCase().includes(q) ||
-                    (poi.nameTa && poi.nameTa.toLowerCase().includes(q))
+                  return Boolean(
+                    (poi?.name && poi.name.toLowerCase().includes(q)) ||
+                    (poi?.nameTa && poi.nameTa.toLowerCase().includes(q))
                   );
                 })
                 .map((poi, idx) => (

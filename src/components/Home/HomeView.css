@@ -385,8 +385,8 @@
 }
 
 .transport-action-card.parcel-card:hover {
-  border-color: #16A34A;
-  box-shadow: 0 6px 20px rgba(22, 163, 74, 0.12);
+  border-color: #9E00B5;
+  box-shadow: 0 6px 20px rgba(158, 0, 181, 0.12);
   transform: translateY(-2px);
 }
 
@@ -416,9 +416,9 @@
 }
 
 .parcel-squircle {
-  background: #F0FDF4;
-  border: 1px solid #DCFCE7;
-  color: #16A34A;
+  background: #FBF0FD;
+  border: 1px solid #F3E8FF;
+  color: #9E00B5;
 }
 
 .transport-action-card:hover .transport-icon-squircle {
@@ -444,7 +444,7 @@
 }
 
 .parcel-card:hover .transport-card-title {
-  color: #16A34A;
+  color: #9E00B5;
 }
 
 .transport-card-desc {
@@ -475,9 +475,9 @@
 }
 
 .parcel-card:hover .transport-circle-arrow {
-  border-color: #16A34A;
-  color: #16A34A;
-  background: #F0FDF4;
+  border-color: #9E00B5;
+  color: #9E00B5;
+  background: #FBF0FD;
   transform: translateX(2px);
 }
 
@@ -564,9 +564,9 @@
 }
 
 .badge-green {
-  background: #16A34A;
-  color: #FFFFFF;
-  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+  background: #AEF500;
+  color: #131F00;
+  box-shadow: 0 2px 6px rgba(174, 245, 0, 0.25);
 }
 
 .badge-express-grocery {
@@ -878,7 +878,7 @@
   position: absolute;
   top: -2px;
   right: -4px;
-  background: #10B981;
+  background: #AEF500;
   width: 8px;
   height: 8px;
   border-radius: 9999px;

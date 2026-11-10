@@ -416,7 +416,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     onClick={item.action}
                   >
                     <div className="menu-icon-box">
-                      <IconComponent size={20} color="#0066FF" />
+                      <IconComponent size={20} color="#9E00B5" />
                     </div>
                     <div className="menu-text-wrap">
                       <span className="menu-item-title">{item.title}</span>
@@ -438,7 +438,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 }}
               >
                 <div className="menu-icon-box">
-                  <FileText size={20} color="#0066FF" />
+                  <FileText size={20} color="#9E00B5" />
                 </div>
                 <div className="menu-text-wrap">
                   <span className="menu-item-title">Terms & Conditions</span>
@@ -469,7 +469,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 rel="noreferrer"
                 className="footer-privacy-link"
               >
-                <Shield size={13} color="#0066FF" />
+                <Shield size={13} color="#9E00B5" />
                 <span>Privacy Policy</span>
               </a>
               <span className="footer-copyright">
@@ -546,15 +546,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <h3 className="inner-modal-title">{t('profile.personal_info')}</h3>
             <div className="personal-info-rows">
               <div className="personal-info-item">
-                <UserIcon size={18} color="#0066FF" />
+                <UserIcon size={18} color="#9E00B5" />
                 <span>{user?.name || '—'}</span>
               </div>
               <div className="personal-info-item">
-                <Mail size={18} color="#0066FF" />
+                <Mail size={18} color="#9E00B5" />
                 <span>{user?.email || '—'}</span>
               </div>
               <div className="personal-info-item">
-                <Phone size={18} color="#0066FF" />
+                <Phone size={18} color="#9E00B5" />
                 <span>{user?.phone ? `+91 ${user.phone}` : '—'}</span>
               </div>
               <div className="personal-info-item">
@@ -562,7 +562,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <span>{Number(stats.rating).toFixed(1)} ★</span>
               </div>
               <div className="personal-info-item">
-                <ShoppingBag size={18} color="#0066FF" />
+                <ShoppingBag size={18} color="#9E00B5" />
                 <span>
                   {stats.total_rides} {t('profile.rides')}
                 </span>
@@ -611,7 +611,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               }}
             >
               <div className="support-icon-circle blue">
-                <MessageSquare size={20} color="#0066FF" />
+                <MessageSquare size={20} color="#9E00B5" />
               </div>
               <div className="support-tile-text">
                 <span className="tile-title">{t('support.send_msg')}</span>

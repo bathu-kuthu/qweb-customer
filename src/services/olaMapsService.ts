@@ -33,127 +33,286 @@ export interface PlaceDetails {
   name?: string;
 }
 
+export interface OlaMapsTelemetryStats {
+  totalCalls: number;
+  networkRequestsSent: number;
+  cacheHits: number;
+  deduplicatedInFlightHits: number;
+  skippedShortQueries: number;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 100;
+
 class OlaMapsService {
   private apiKey: string;
+  private autocompleteCache = new Map<string, CacheEntry<PlacePrediction[]>>();
+  private placeDetailsCache = new Map<string, CacheEntry<PlaceDetails>>();
+  private reverseGeocodeCache = new Map<string, CacheEntry<string>>();
+
+  private inFlightAutocomplete = new Map<string, Promise<PlacePrediction[]>>();
+  private inFlightPlaceDetails = new Map<string, Promise<PlaceDetails | null>>();
+  private inFlightReverseGeocode = new Map<string, Promise<string>>();
+
+  private stats: OlaMapsTelemetryStats = {
+    totalCalls: 0,
+    networkRequestsSent: 0,
+    cacheHits: 0,
+    deduplicatedInFlightHits: 0,
+    skippedShortQueries: 0,
+  };
 
   constructor() {
     this.apiKey = OLA_API_KEY;
   }
 
+  private getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | undefined {
+    const entry = map.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      map.delete(key);
+      return undefined;
+    }
+    return entry.value;
+  }
+
+  private setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
+    if (map.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) map.delete(oldestKey);
+    }
+    map.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
+
+  getStats(): OlaMapsTelemetryStats {
+    return { ...this.stats };
+  }
+
+  resetStats(): void {
+    this.stats = {
+      totalCalls: 0,
+      networkRequestsSent: 0,
+      cacheHits: 0,
+      deduplicatedInFlightHits: 0,
+      skippedShortQueries: 0,
+    };
+  }
+
+  clearCache(): void {
+    this.autocompleteCache.clear();
+    this.placeDetailsCache.clear();
+    this.reverseGeocodeCache.clear();
+    this.inFlightAutocomplete.clear();
+    this.inFlightPlaceDetails.clear();
+    this.inFlightReverseGeocode.clear();
+  }
+
   /**
-   * Search places using Ola Maps Autocomplete API with regional biasing and timeout abort
+   * Search places using Ola Maps Autocomplete API with regional biasing, TTL cache, and in-flight coalescing
    */
   async autocomplete(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
+    this.stats.totalCalls++;
     const trimmed = query.trim();
     if (!trimmed || trimmed.length < 2) {
+      this.stats.skippedShortQueries++;
       return [];
     }
 
-    if (this.apiKey) {
-      try {
-        const url = `${OLA_BASE_URL}/places/v1/autocomplete?input=${encodeURIComponent(
-          trimmed
-        )}&location=${ZONE_CENTER.lat},${ZONE_CENTER.lng}&radius=15000&api_key=${this.apiKey}`;
-
-        const res = await fetch(url, {
-          headers: { 'X-Request-Id': `web-auto-${Date.now()}` },
-          signal,
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const predictions = data.predictions || [];
-          if (predictions.length > 0) {
-            return predictions.map((p: any) => ({
-              placeId: p.place_id || String(Math.random()),
-              description: p.description || p.formatted_address || trimmed,
-              mainText: p.structured_formatting?.main_text || p.name || trimmed,
-              secondaryText: p.structured_formatting?.secondary_text || p.description || '',
-              lat: p.geometry?.location?.lat,
-              lng: p.geometry?.location?.lng,
-            }));
-          }
-        }
-      } catch (err: any) {
-        if (err.name === 'AbortError') throw err;
-        console.warn('[OlaMapsService] Autocomplete primary endpoint notice:', err.message);
-      }
+    const cacheKey = trimmed.toLowerCase();
+    const cached = this.getCached(this.autocompleteCache, cacheKey);
+    if (cached !== undefined) {
+      this.stats.cacheHits++;
+      return cached;
     }
 
-    // High availability fallback: OpenStreetMap Nominatim with India country bounds
-    return this.fallbackSearch(trimmed, signal);
+    const existingInFlight = this.inFlightAutocomplete.get(cacheKey);
+    if (existingInFlight && !signal) {
+      this.stats.deduplicatedInFlightHits++;
+      return existingInFlight;
+    }
+
+    const requestPromise = (async (): Promise<PlacePrediction[]> => {
+      if (this.apiKey) {
+        try {
+          this.stats.networkRequestsSent++;
+          const url = `${OLA_BASE_URL}/places/v1/autocomplete?input=${encodeURIComponent(
+            trimmed
+          )}&location=${ZONE_CENTER.lat},${ZONE_CENTER.lng}&radius=150000&api_key=${this.apiKey}`;
+
+          const res = await fetch(url, {
+            headers: { 'X-Request-Id': `web-auto-${Date.now()}` },
+            signal,
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            const predictions = data.predictions || [];
+            if (predictions.length > 0) {
+              const mapped: PlacePrediction[] = predictions.map((p: any) => ({
+                placeId: p.place_id || String(Math.random()),
+                description: p.description || p.formatted_address || trimmed,
+                mainText: p.structured_formatting?.main_text || p.name || trimmed,
+                secondaryText: p.structured_formatting?.secondary_text || p.description || '',
+                lat: p.geometry?.location?.lat,
+                lng: p.geometry?.location?.lng,
+              }));
+              this.setCached(this.autocompleteCache, cacheKey, mapped);
+              return mapped;
+            }
+          }
+        } catch (err: any) {
+          if (err.name === 'AbortError') throw err;
+          console.warn('[OlaMapsService] Autocomplete primary endpoint notice:', err.message);
+        }
+      }
+
+      // High availability fallback: OpenStreetMap Nominatim with India country bounds
+      this.stats.networkRequestsSent++;
+      const fallbackResults = await this.fallbackSearch(trimmed, signal);
+      if (fallbackResults.length > 0) {
+        this.setCached(this.autocompleteCache, cacheKey, fallbackResults);
+      }
+      return fallbackResults;
+    })();
+
+    this.inFlightAutocomplete.set(cacheKey, requestPromise);
+    try {
+      return await requestPromise;
+    } finally {
+      this.inFlightAutocomplete.delete(cacheKey);
+    }
   }
 
   /**
    * Fetch exact coordinates & formatted address for a selected place ID
    */
   async getPlaceDetails(placeId: string, signal?: AbortSignal): Promise<PlaceDetails | null> {
+    this.stats.totalCalls++;
     if (!placeId) return null;
 
-    if (this.apiKey && !placeId.startsWith('nom_')) {
-      try {
-        const url = `${OLA_BASE_URL}/places/v1/details?place_id=${encodeURIComponent(
-          placeId
-        )}&api_key=${this.apiKey}`;
-
-        const res = await fetch(url, {
-          headers: { 'X-Request-Id': `web-det-${Date.now()}` },
-          signal,
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const result = data.result;
-          if (result && result.geometry?.location) {
-            return {
-              placeId,
-              address: result.formatted_address || result.name || '',
-              lat: Number(result.geometry.location.lat),
-              lng: Number(result.geometry.location.lng),
-              name: result.name || '',
-            };
-          }
-        }
-      } catch (err: any) {
-        if (err.name === 'AbortError') throw err;
-        console.warn('[OlaMapsService] Place details primary error:', err.message);
-      }
+    const cached = this.getCached(this.placeDetailsCache, placeId);
+    if (cached !== undefined) {
+      this.stats.cacheHits++;
+      return cached;
     }
 
-    return null;
+    const existingInFlight = this.inFlightPlaceDetails.get(placeId);
+    if (existingInFlight && !signal) {
+      this.stats.deduplicatedInFlightHits++;
+      return existingInFlight;
+    }
+
+    const requestPromise = (async (): Promise<PlaceDetails | null> => {
+      if (this.apiKey && !placeId.startsWith('nom_')) {
+        try {
+          this.stats.networkRequestsSent++;
+          const url = `${OLA_BASE_URL}/places/v1/details?place_id=${encodeURIComponent(
+            placeId
+          )}&api_key=${this.apiKey}`;
+
+          const res = await fetch(url, {
+            headers: { 'X-Request-Id': `web-det-${Date.now()}` },
+            signal,
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            const result = data.result;
+            if (result && result.geometry?.location) {
+              const details: PlaceDetails = {
+                placeId,
+                address: result.formatted_address || result.name || '',
+                lat: Number(result.geometry.location.lat),
+                lng: Number(result.geometry.location.lng),
+                name: result.name || '',
+              };
+              this.setCached(this.placeDetailsCache, placeId, details);
+              return details;
+            }
+          }
+        } catch (err: any) {
+          if (err.name === 'AbortError') throw err;
+          console.warn('[OlaMapsService] Place details primary error:', err.message);
+        }
+      }
+
+      return null;
+    })();
+
+    this.inFlightPlaceDetails.set(placeId, requestPromise);
+    try {
+      return await requestPromise;
+    } finally {
+      this.inFlightPlaceDetails.delete(placeId);
+    }
   }
 
   /**
-   * Reverse Geocode coordinates to human-readable address
+   * Reverse Geocode coordinates to human-readable address with 5-decimal (~1.1m) TTL cache and coalescing
    */
   async reverseGeocode(lat: number, lng: number, signal?: AbortSignal): Promise<string> {
+    this.stats.totalCalls++;
     if (isNaN(lat) || isNaN(lng)) return '';
 
-    if (this.apiKey) {
-      try {
-        const url = `${OLA_BASE_URL}/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${this.apiKey}`;
-        const res = await fetch(url, {
-          headers: { 'X-Request-Id': `web-rev-${Date.now()}` },
-          signal,
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          if (data.results && data.results.length > 0) {
-            const formatted = data.results[0].formatted_address;
-            if (formatted && formatted.length > 5) {
-              return formatted;
-            }
-          }
-        }
-      } catch (err: any) {
-        if (err.name === 'AbortError') throw err;
-        console.warn('[OlaMapsService] Reverse geocode primary notice:', err.message);
-      }
+    const coordKey = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+    const cached = this.getCached(this.reverseGeocodeCache, coordKey);
+    if (cached !== undefined) {
+      this.stats.cacheHits++;
+      return cached;
     }
 
-    // Fallback: OpenStreetMap Nominatim reverse geocode
-    return this.fallbackReverseGeocode(lat, lng, signal);
+    const existingInFlight = this.inFlightReverseGeocode.get(coordKey);
+    if (existingInFlight && !signal) {
+      this.stats.deduplicatedInFlightHits++;
+      return existingInFlight;
+    }
+
+    const requestPromise = (async (): Promise<string> => {
+      if (this.apiKey) {
+        try {
+          this.stats.networkRequestsSent++;
+          const url = `${OLA_BASE_URL}/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${this.apiKey}`;
+          const res = await fetch(url, {
+            headers: { 'X-Request-Id': `web-rev-${Date.now()}` },
+            signal,
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            if (data.results && data.results.length > 0) {
+              const formatted = data.results[0].formatted_address;
+              if (formatted && formatted.length > 5) {
+                this.setCached(this.reverseGeocodeCache, coordKey, formatted);
+                return formatted;
+              }
+            }
+          }
+        } catch (err: any) {
+          if (err.name === 'AbortError') throw err;
+          console.warn('[OlaMapsService] Reverse geocode primary notice:', err.message);
+        }
+      }
+
+      // Fallback: OpenStreetMap Nominatim reverse geocode
+      this.stats.networkRequestsSent++;
+      const fallbackAddr = await this.fallbackReverseGeocode(lat, lng, signal);
+      if (fallbackAddr) {
+        this.setCached(this.reverseGeocodeCache, coordKey, fallbackAddr);
+      }
+      return fallbackAddr;
+    })();
+
+    this.inFlightReverseGeocode.set(coordKey, requestPromise);
+    try {
+      return await requestPromise;
+    } finally {
+      this.inFlightReverseGeocode.delete(coordKey);
+    }
   }
 
   private async fallbackSearch(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {

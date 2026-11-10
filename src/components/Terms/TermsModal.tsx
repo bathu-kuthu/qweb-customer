@@ -14,7 +14,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({ isOpen, onClose }) => {
       <div className="terms-modal-sheet" onClick={e => e.stopPropagation()}>
         <div className="terms-modal-header">
           <div className="title-row">
-            <FileText size={20} color="#0066FF" />
+            <FileText size={20} color="#9E00B5" />
             <h2>Quickora Terms &amp; Policies</h2>
           </div>
           <button className="modal-close-icon" onClick={onClose}>
@@ -24,7 +24,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({ isOpen, onClose }) => {
 
         <div className="terms-modal-body">
           <div className="terms-highlight-box">
-            <ShieldCheck size={20} color="#10B981" />
+            <ShieldCheck size={20} color="#9E00B5" />
             <p>Welcome to Quickora. By accessing our platform, you agree to reliable, secure, and respectful service for all users, merchants, and delivery partners.</p>
           </div>
 

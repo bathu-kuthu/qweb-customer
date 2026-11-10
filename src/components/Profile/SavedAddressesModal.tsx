@@ -167,7 +167,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
         mapInstanceRef.current = null;
       }
 
-      const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY });
+      const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
       olaMaps.init({
         style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json',
         container: mapContainerRef.current,
@@ -199,13 +199,13 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
               id: 'zone-fill',
               type: 'fill',
               source: 'zone',
-              paint: { 'fill-color': '#0066FF', 'fill-opacity': 0.05 },
+              paint: { 'fill-color': '#9E00B5', 'fill-opacity': 0.05 },
             });
             map.addLayer({
               id: 'zone-border',
               type: 'line',
               source: 'zone',
-              paint: { 'line-color': '#0066FF', 'line-width': 1.5, 'line-dasharray': [4, 4], 'line-opacity': 0.7 },
+              paint: { 'line-color': '#9E00B5', 'line-width': 1.5, 'line-dasharray': [4, 4], 'line-opacity': 0.7 },
             });
           } catch { }
         });
@@ -511,7 +511,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                 </div>
                 {previewLoading ? (
                   <div className="floating-locating-row">
-                    <Loader2 size={14} className="spin-icon" color="#0066FF" />
+                    <Loader2 size={14} className="spin-icon" color="#9E00B5" />
                     <span>{lang === 'ta' ? 'கண்டறியப்படுகிறது...' : 'Locating...'}</span>
                   </div>
                 ) : (
@@ -596,7 +596,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
               ) : addresses.length === 0 ? (
                 <div className="address-empty-state">
                   <div className="empty-icon-circle">
-                    <MapPin size={36} color="#0066FF" />
+                    <MapPin size={36} color="#9E00B5" />
                   </div>
                   <h4>
                     {lang === 'ta'
@@ -634,7 +634,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                         <div className="addr-card-top">
                           <div className="addr-label-chip">
                             {normLabel === 'home' ? (
-                              <Home size={15} color="#0066FF" />
+                              <Home size={15} color="#9E00B5" />
                             ) : normLabel === 'work' ? (
                               <Briefcase size={15} color="#059669" />
                             ) : (
@@ -719,7 +719,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                     className="add-address-row-btn"
                     onClick={handleOpenAddForm}
                   >
-                    <Plus size={18} color="#0066FF" />
+                    <Plus size={18} color="#9E00B5" />
                     <span>
                       {lang === 'ta' ? 'புதிய முகவரி சேர்' : t('address.add_new') || 'Add New Address'}
                     </span>
@@ -737,7 +737,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
               {/* Pinned Location Mini Banner */}
               <div className="pinned-location-banner">
                 <div className="pinned-coords-info">
-                  <Compass size={16} color="#0066FF" />
+                  <Compass size={16} color="#9E00B5" />
                   <span className="coords-text">
                     {mapLat.toFixed(4)}, {mapLng.toFixed(4)}
                   </span>

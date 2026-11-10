@@ -184,6 +184,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         // Instantiate genuine OlaMaps SDK
         const olaMaps = new OlaMaps({
           apiKey: OLA_API_KEY,
+          mode: '2d',
         });
 
         // Initialize map with official Ola Maps Vector Tiles style
