@@ -35,6 +35,40 @@ import {
   Radio,
 } from 'lucide-react';
 
+const FoodCategoryPillIcon: React.FC<{ category: CategoryItem }> = ({ category }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [category.icon]);
+
+  if (category.id !== 'all' && category.icon && category.icon.startsWith('http') && !imgFailed) {
+    return (
+      <img
+        src={category.icon}
+        alt={category.name}
+        className="food-pill-img"
+        onError={() => setImgFailed(true)}
+      />
+    );
+  }
+
+  if (category.id === 'all') {
+    return <Flame size={15} className="food-pill-icon" />;
+  }
+  const lower = category.name.toLowerCase();
+  if (lower.includes('biryani')) {
+    return <Drumstick size={15} className="food-pill-icon" />;
+  }
+  if (lower.includes('naan')) {
+    return <Wheat size={15} className="food-pill-icon" />;
+  }
+  if (lower.includes('pure')) {
+    return <Soup size={15} className="food-pill-icon" />;
+  }
+  return <Utensils size={15} className="food-pill-icon" />;
+};
+
 interface FoodViewProps {
   onBack?: () => void;
   onSelectStore?: (store: Store) => void;
@@ -290,17 +324,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                   className={`food-cuisine-pill ${isActive ? 'active' : ''}`}
                   onClick={() => setSelectedCategory(cat.id === 'all' ? 'all' : cat.name)}
                 >
-                  {cat.id === 'all' ? (
-                    <Flame size={15} className="food-pill-icon" />
-                  ) : cat.name.toLowerCase().includes('biryani') ? (
-                    <Drumstick size={15} className="food-pill-icon" />
-                  ) : cat.name.toLowerCase().includes('naan') ? (
-                    <Wheat size={15} className="food-pill-icon" />
-                  ) : cat.name.toLowerCase().includes('pure') ? (
-                    <Soup size={15} className="food-pill-icon" />
-                  ) : (
-                    <Utensils size={15} className="food-pill-icon" />
-                  )}
+                  <FoodCategoryPillIcon category={cat} />
                   <span>{lang === 'ta' && cat.nameTa ? cat.nameTa : cat.name}</span>
                 </button>
               );
