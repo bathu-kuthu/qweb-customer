@@ -139,6 +139,7 @@
   color: #847183;
   letter-spacing: 0.05em;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .unified-location-address {
@@ -489,17 +490,19 @@
 
   .unified-location-capsule {
     padding: 4px 8px;
-    max-width: 160px;
-    gap: 5px;
+    max-width: 145px;
+    min-width: 72px;
+    flex: 1 1 auto;
+    gap: 4px;
   }
 
   .unified-location-address {
-    max-width: 95px;
+    max-width: 96px;
     font-size: 11px;
   }
 
   .unified-location-label {
-    font-size: 8.5px;
+    display: none;
   }
 
   /* Compact right actions for mobile */

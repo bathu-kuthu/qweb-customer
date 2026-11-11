@@ -8,13 +8,57 @@
 
 import { ZONE_CENTER } from '../utils/serviceZone';
 
-const OLA_API_KEY = (
+export const OLA_API_KEY = (
   import.meta.env.EXPO_PUBLIC_OLA_API_KEY ||
   import.meta.env.VITE_OLA_API_KEY ||
   ''
 ).trim();
 
 const OLA_BASE_URL = 'https://api.olamaps.io';
+const OLA_DEFAULT_LIGHT_STYLE =
+  'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json';
+
+const OSM_FALLBACK_STYLE_URL = `data:application/json;charset=utf-8,${encodeURIComponent(
+  JSON.stringify({
+    version: 8,
+    sources: {
+      'osm-raster': {
+        type: 'raster',
+        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: '© OpenStreetMap contributors',
+      },
+    },
+    layers: [
+      {
+        id: 'osm-raster-layer',
+        type: 'raster',
+        source: 'osm-raster',
+        minzoom: 0,
+        maxzoom: 22,
+      },
+    ],
+  })
+)}`;
+
+/**
+ * Returns Ola Maps init style & transformRequest options.
+ * When OLA_API_KEY is unset, falls back cleanly to an inline OpenStreetMap raster style
+ * so interactive maps, markers, and service-zone overlays render without 401 errors.
+ */
+export function getOlaMapStyleConfig(): {
+  style: string;
+  transformRequest?: (url: string) => { url: string };
+} {
+  if (OLA_API_KEY) {
+    return { style: OLA_DEFAULT_LIGHT_STYLE };
+  }
+  return {
+    style: OSM_FALLBACK_STYLE_URL,
+    transformRequest: (url: string) => ({ url }),
+  };
+}
 
 export interface PlacePrediction {
   placeId: string;

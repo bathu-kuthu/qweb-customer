@@ -43,15 +43,17 @@ export function AppContent() {
     setOffersModalOpen(true);
   };
 
-  // Deep linking to a specific store menu
+  // Deep linking to a specific store menu & search state
   const [activeStoreForMenu, setActiveStoreForMenu] = useState<Store | null>(null);
   const [transportCategory, setTransportCategory] = useState<'taxi' | 'logistics'>('taxi');
+  const [homeSearchQuery, setHomeSearchQuery] = useState('');
 
   const handleSelectTransportMode = (mode: 'taxi' | 'parcel') => {
     setTransportCategory(mode === 'parcel' ? 'logistics' : 'taxi');
     setDomain('transport');
     setActiveStoreForMenu(null);
     setIsViewingActiveOrder(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Active tracking order
@@ -72,7 +74,17 @@ export function AppContent() {
 
   const handleSelectStore = (store: Store) => {
     setActiveStoreForMenu(store);
+    setIsViewingActiveOrder(false);
     setDomain(store.category === 'grocery' ? 'grocery' : 'food');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleHomeSearchSubmit = (query: string, targetDomain: 'food' | 'grocery' = 'food') => {
+    setHomeSearchQuery(query);
+    setActiveStoreForMenu(null);
+    setIsViewingActiveOrder(false);
+    setDomain(targetDomain);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOrderPlaced = (order: Order) => {
@@ -88,6 +100,9 @@ export function AppContent() {
           setDomain(d);
           setActiveStoreForMenu(null);
           setIsViewingActiveOrder(false);
+          if (d !== 'food' && d !== 'grocery') {
+            setHomeSearchQuery('');
+          }
         }}
         openAuthModal={() => setAuthModalOpen(true)}
         openNotifications={() => setNotificationsModalOpen(true)}
@@ -117,6 +132,7 @@ export function AppContent() {
                 onTrackOrder={() => setIsViewingActiveOrder(true)}
                 onOpenOffers={handleOpenOffers}
                 onSelectTransportMode={handleSelectTransportMode}
+                onSearchSubmit={handleHomeSearchSubmit}
               />
             )}
 
@@ -135,17 +151,22 @@ export function AppContent() {
             {domain === 'food' && (
               activeStoreForMenu ? (
                 <StoreMenuView
+                  key={activeStoreForMenu.id}
                   store={activeStoreForMenu}
                   onBack={() => setActiveStoreForMenu(null)}
                 />
               ) : (
                 <FoodView
-                  onBack={() => setDomain('home')}
+                  onBack={() => {
+                    setHomeSearchQuery('');
+                    setDomain('home');
+                  }}
                   onSelectStore={handleSelectStore}
                   setDomain={setDomain}
                   openAuthModal={() => setAuthModalOpen(true)}
                   openNotifications={() => setNotificationsModalOpen(true)}
                   openProfile={() => setProfileModalOpen(true)}
+                  initialSearchQuery={homeSearchQuery}
                 />
               )
             )}
@@ -153,17 +174,22 @@ export function AppContent() {
             {domain === 'grocery' && (
               activeStoreForMenu ? (
                 <StoreMenuView
+                  key={activeStoreForMenu.id}
                   store={activeStoreForMenu}
                   onBack={() => setActiveStoreForMenu(null)}
                 />
               ) : (
                 <GroceryView
-                  onBack={() => setDomain('home')}
+                  onBack={() => {
+                    setHomeSearchQuery('');
+                    setDomain('home');
+                  }}
                   onSelectStore={handleSelectStore}
                   setDomain={setDomain}
                   openAuthModal={() => setAuthModalOpen(true)}
                   openNotifications={() => setNotificationsModalOpen(true)}
                   openProfile={() => setProfileModalOpen(true)}
+                  initialSearchQuery={homeSearchQuery}
                 />
               )
             )}
@@ -223,7 +249,17 @@ export function AppContent() {
         isOpen={notificationsModalOpen}
         onClose={() => setNotificationsModalOpen(false)}
         onNavigatePromo={(dom) => {
-          setDomain(dom as DomainType);
+          setActiveStoreForMenu(null);
+          setIsViewingActiveOrder(false);
+          const mapped: DomainType =
+            dom === 'taxi'
+              ? 'transport'
+              : dom === 'retail' || dom === 'shops'
+              ? 'grocery'
+              : (['home', 'transport', 'food', 'grocery', 'orders', 'wishlist'].includes(dom)
+                  ? (dom as DomainType)
+                  : 'home');
+          setDomain(mapped);
         }}
       />
 
@@ -237,13 +273,16 @@ export function AppContent() {
         onClose={() => setTermsModalOpen(false)}
       />
 
-      <OffersModal
-        isOpen={offersModalOpen}
-        onClose={() => setOffersModalOpen(false)}
-        initialDomain={offersModalDomain}
-        onSelectStore={handleSelectStore}
-        onNavigateDomain={(d) => setDomain(d)}
-      />
+      {offersModalOpen && (
+        <OffersModal
+          key={offersModalDomain}
+          isOpen={offersModalOpen}
+          onClose={() => setOffersModalOpen(false)}
+          initialDomain={offersModalDomain}
+          onSelectStore={handleSelectStore}
+          onNavigateDomain={(d) => setDomain(d)}
+        />
+      )}
 
       {/* Universal Ola Maps Delivery Location & Address Selection Modal */}
       <LocationPickerModal

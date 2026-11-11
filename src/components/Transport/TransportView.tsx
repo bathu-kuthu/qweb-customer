@@ -14,7 +14,7 @@ import {
   RouteResult,
   getClosestPoi,
 } from '../../services/rideService';
-import { olaMapsService, PlacePrediction } from '../../services/olaMapsService';
+import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 import { Poi, LocationPoint, Vehicle, Ride, FareState, DomainType } from '../../types';
 import { isInsideServiceZone, isLongDistanceDropAllowed, ZONE_CENTER, ZONE_RADIUS_KM } from '../../utils/serviceZone';
 import { ActiveRideTracker } from './ActiveRideTracker';
@@ -55,12 +55,6 @@ export interface TransportViewProps {
   initialVehicleCategory?: 'taxi' | 'logistics';
 }
 
-const OLA_API_KEY = (
-  import.meta.env.EXPO_PUBLIC_OLA_API_KEY ||
-  import.meta.env.VITE_OLA_API_KEY ||
-  ''
-).trim();
-
 // ── Built-in Quick Spots from Android Puliyampatti Territory ──
 const QUICK_SPOTS = [
   { name: '1st St', icon: '📍', lat: 11.3535, lng: 77.1695 },
@@ -97,6 +91,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
   openNotifications,
   openProfile,
   setDomain,
+  initialVehicleCategory = 'taxi',
 }) => {
   const { lang, t } = useLanguage();
   const { user } = useAuth();
@@ -109,8 +104,23 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [pickupPoi, setPickupPoi] = useState<Poi>(DEFAULT_PUNJAI_PULIYAMPATTI);
   const [dropPoi, setDropPoi] = useState<Poi | null>(null);
 
-  // Selected vehicle from ALL_VEHICLES (Unified single list: Bike, Auto, Cab, Tata Ace, Truck)
-  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle>(ALL_VEHICLES[0]);
+  // Selected vehicle from ALL_VEHICLES (respects initialVehicleCategory from Home Page)
+  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle>(() => {
+    if (initialVehicleCategory === 'logistics') {
+      return ALL_VEHICLES.find(v => v.category === 'logistics') || ALL_VEHICLES[0];
+    }
+    return ALL_VEHICLES[0];
+  });
+
+  useEffect(() => {
+    if (initialVehicleCategory === 'logistics') {
+      const logVeh = ALL_VEHICLES.find(v => v.category === 'logistics');
+      if (logVeh) setSelectedVehicle(logVeh);
+    } else if (initialVehicleCategory === 'taxi') {
+      const taxiVeh = ALL_VEHICLES.find(v => v.category === 'taxi');
+      if (taxiVeh) setSelectedVehicle(taxiVeh);
+    }
+  }, [initialVehicleCategory]);
 
   const [allFares, setAllFares] = useState<Record<string, FareState>>({});
   const [calculating, setCalculating] = useState(false);
@@ -393,7 +403,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
-          style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json',
+          ...getOlaMapStyleConfig(),
           container: mapContainerRef.current,
           center: [ZONE_CENTER.lng, ZONE_CENTER.lat],
           zoom: 12.5,

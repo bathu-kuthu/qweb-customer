@@ -52,8 +52,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     customerPhone,
     setCustomerPhone,
     appliedCoupon,
+    stagedCoupon,
     applyCoupon,
     removeCoupon,
+    clearStagedCoupon,
     subtotal,
     distanceKm,
     deliveryFee,
@@ -79,6 +81,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [couponInput, setCouponInput] = useState('');
   const [couponError, setCouponError] = useState<string | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+  const [stagedHintState, setStagedHintState] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+
+  const stagedValidationKey =
+    isOpen && stagedCoupon && !appliedCoupon && items.length > 0
+      ? `${stagedCoupon}:${store?.id || ''}:${subtotal}`
+      : null;
+
+  // Check staged coupon status asynchronously when cart opens or subtotal changes
+  useEffect(() => {
+    if (!stagedValidationKey || !stagedCoupon) return;
+    let cancelled = false;
+    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal).then(res => {
+      if (cancelled) return;
+      if (!res.valid && res.message) {
+        setStagedHintState({ key: stagedValidationKey, message: res.message });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stagedValidationKey, stagedCoupon, store?.id, subtotal]);
+
+  const stagedHint =
+    stagedValidationKey && stagedHintState?.key === stagedValidationKey
+      ? stagedHintState.message
+      : null;
 
   const [phoneInput, setPhoneInput] = useState(customerPhone || (user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : ''));
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -262,7 +293,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           customerPhone: cleanPhone,
           deliveryNotes,
           paymentMethod: 'upi',
-          appliedCouponId: appliedCoupon?.id,
+          appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
           distanceKm,
         });
 
@@ -412,7 +443,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         customerPhone: cleanPhone,
         deliveryNotes,
         paymentMethod: 'cod',
-        appliedCouponId: appliedCoupon?.id,
+        appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
         distanceKm,
       });
 
@@ -635,7 +666,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <div>
                           <span className="cart-applied-coupon-code">{appliedCoupon.code}</span>
                           <span className="cart-applied-coupon-saved">
-                            {lang === 'ta' ? `₹${discount} சேமிக்கப்பட்டது!` : `₹${discount} saved with this coupon!`}
+                            {discount > 0
+                              ? lang === 'ta'
+                                ? `₹${discount} சேமிக்கப்பட்டது!`
+                                : `₹${discount} saved with this coupon!`
+                              : appliedCoupon.min_order_amount && subtotal < appliedCoupon.min_order_amount
+                              ? lang === 'ta'
+                                ? `தள்ளுபடி பெற இன்னும் ₹${Math.ceil(appliedCoupon.min_order_amount - subtotal)} சேர்க்கவும்`
+                                : `Add ₹${Math.ceil(appliedCoupon.min_order_amount - subtotal)} more to unlock this discount`
+                              : lang === 'ta'
+                              ? 'கூப்பன் இணைக்கப்பட்டது'
+                              : 'Coupon attached to order'}
                           </span>
                         </div>
                       </div>
@@ -679,6 +720,47 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                       {couponError && (
                         <p className="cart-coupon-error-txt">{couponError}</p>
+                      )}
+
+                      {stagedCoupon && (
+                        <div
+                          style={{
+                            marginTop: '10px',
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            background: '#FBF0FD',
+                            border: '1px dashed #9E00B5',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            fontSize: '12px',
+                            color: '#7C008E',
+                          }}
+                        >
+                          <div>
+                            <strong>{stagedCoupon}</strong>{' '}
+                            {stagedHint
+                              ? `— ${stagedHint}`
+                              : lang === 'ta'
+                              ? '— ஆர்டர் தயார் ஆனதும் தானாகப் பயன்படுத்தப்படும்'
+                              : '— Ready to auto-apply when eligible'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={clearStagedCoupon}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#9E00B5',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              fontSize: '11px',
+                            }}
+                          >
+                            {lang === 'ta' ? 'நீக்கு' : 'Clear'}
+                          </button>
+                        </div>
                       )}
 
                       {onOpenOffers && (
@@ -734,14 +816,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                 {/* Delivery Location Section matching Android locationBox */}
                 <div className="cart-section-box">
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="cart-section-title mb-0">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      marginBottom: '10px',
+                    }}
+                  >
+                    <h4 className="cart-section-title" style={{ marginBottom: 0 }}>
                       {lang === 'ta' ? 'டெலிவரி முகவரி' : 'Delivery Location'}
                     </h4>
                     <button
                       type="button"
-                      className="text-xs font-bold text-[#9e00b5] hover:underline cursor-pointer"
                       onClick={() => setIsLocationModalOpen(true)}
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: '#9E00B5',
+                        background: '#FBF0FD',
+                        border: '1px solid rgba(158, 0, 181, 0.25)',
+                        borderRadius: '9999px',
+                        padding: '4px 10px',
+                        cursor: 'pointer',
+                      }}
                     >
                       {lang === 'ta' ? 'மாற்று / வரைபடம்' : 'Change / Pick on Map'}
                     </button>

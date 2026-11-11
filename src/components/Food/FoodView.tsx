@@ -42,6 +42,7 @@ interface FoodViewProps {
   openAuthModal?: () => void;
   openNotifications?: () => void;
   openProfile?: () => void;
+  initialSearchQuery?: string;
 }
 
 export const FoodView: React.FC<FoodViewProps> = ({
@@ -51,6 +52,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
   openAuthModal,
   openNotifications,
   openProfile,
+  initialSearchQuery = '',
 }) => {
   const { lang, t } = useLanguage();
   const { user } = useAuth();
@@ -62,11 +64,12 @@ export const FoodView: React.FC<FoodViewProps> = ({
     setIsOpen: openCartDrawer,
     subtotal: cartSubtotal,
     items: cartItems,
+    stageCoupon,
   } = useCart();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [activeMetaFilter, setActiveMetaFilter] = useState<'all' | 'under25' | 'freeDelivery' | 'rating4'>('all');
   const [sortBy, setSortBy] = useState<'fastest' | 'rating' | 'cost' | 'distance'>('fastest');
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
@@ -126,6 +129,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
 
   const handleCopyPromoCode = (code: string) => {
     navigator.clipboard?.writeText(code);
+    stageCoupon(code);
     setCopiedPromo(true);
     setTimeout(() => setCopiedPromo(false), 2500);
   };

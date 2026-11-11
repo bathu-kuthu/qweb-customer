@@ -1,68 +1,75 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Search,
+  X,
+  SlidersHorizontal,
+  Leaf,
+  Zap,
+  Tag,
+  Sparkles,
+  CheckCircle2,
+  ArrowRight,
+  Copy,
+  Check,
+  Car,
+  Truck,
+  SearchX,
+  Flame,
+  Clock,
+  Star,
+  ChevronRight,
+  Bike,
+  Home as HomeIcon,
+  ShoppingBag,
+  ReceiptText,
+} from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart } from '../../context/CartContext';
-import { useAuth } from '../../context/AuthContext';
-import { useWishlist } from '../../context/WishlistContext';
 import { DomainType, Store } from '../../types';
 import { TrendingService } from '../../services/trendingService';
 import { CatalogService } from '../../services/catalogService';
-import { OfferService, OfferItem } from '../../services/offerService';
-import {
-  Car,
-  Package,
-  Search,
-  SlidersHorizontal,
-  ArrowRight,
-  Clock,
-  Star,
-  MapPin,
-  ChevronDown,
-  Bell,
-  Home as HomeIcon,
-  ShoppingBag,
-  Tag,
-  ShoppingCart,
-  X,
-  Zap,
-} from 'lucide-react';
+import { OfferService, OfferItem, DEFAULT_PROMOTIONS } from '../../services/offerService';
 import './HomeView.css';
 
 interface HomeViewProps {
   setDomain: (d: DomainType) => void;
-  openAuthModal: () => void;
-  openNotifications: () => void;
-  openProfile: () => void;
+  openAuthModal?: () => void;
+  openNotifications?: () => void;
+  openProfile?: () => void;
   onSelectStore: (store: Store) => void;
   activeOrder?: any;
   onTrackOrder?: () => void;
   onOpenOffers?: (domain?: 'all' | 'food' | 'grocery') => void;
   onSelectTransportMode?: (mode: 'taxi' | 'parcel') => void;
+  onSearchSubmit?: (query: string, targetDomain: 'food' | 'grocery') => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   setDomain,
-  openAuthModal,
-  openNotifications,
-  openProfile,
   onSelectStore,
   activeOrder,
   onTrackOrder,
   onOpenOffers,
   onSelectTransportMode,
+  onSearchSubmit,
 }) => {
   const { lang } = useLanguage();
-  const { user } = useAuth();
   const {
     deliveryLocation,
     setIsOpen: setCartOpen,
     totalItems,
-    setIsLocationModalOpen,
+    stageCoupon,
+    appliedCoupon,
+    stagedCoupon,
   } = useCart();
-  const { isStoreInWishlist, toggleStoreWishlist } = useWishlist();
 
-  // Search State
+  // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [pureVegFilter, setPureVegFilter] = useState(false);
+  const [fastDeliveryFilter, setFastDeliveryFilter] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Dynamic Trending Stores from Database (pre-seeded with local catalog while live DB resolves)
   const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>(() =>
@@ -71,19 +78,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [trendingGroceries, setTrendingGroceries] = useState<Store[]>(() =>
     CatalogService.getStores('grocery')
   );
-  const [isLoadingStores, setIsLoadingStores] = useState(true);
 
-  // Dynamic Database Banners / Promotions
-  const [livePromos, setLivePromos] = useState<OfferItem[]>([]);
+  // Dynamic Database Banners / Promotions (pre-seeded with canonical promotions)
+  const [livePromos, setLivePromos] = useState<OfferItem[]>(DEFAULT_PROMOTIONS);
   const [currentPromoIdx, setCurrentPromoIdx] = useState(0);
-
-  // Profile Avatar failure fallback state
-  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [isPromoPaused, setIsPromoPaused] = useState(false);
+  const [copiedPromoCode, setCopiedPromoCode] = useState<string | null>(null);
+  const [promoToast, setPromoToast] = useState<string | null>(null);
 
   // 1. Fetch real stores using Dynamic Trending algorithm & live offers
   useEffect(() => {
     let isMounted = true;
-    setIsLoadingStores(true);
 
     const lat = deliveryLocation?.lat || 11.3530;
     const lng = deliveryLocation?.lng || 77.1610;
@@ -95,17 +100,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     ])
       .then(([foodList, groceryList, offersList]) => {
         if (!isMounted) return;
-        setTrendingRestaurants(foodList);
-        setTrendingGroceries(groceryList);
+        if (foodList && foodList.length > 0) setTrendingRestaurants(foodList);
+        if (groceryList && groceryList.length > 0) setTrendingGroceries(groceryList);
         if (offersList && offersList.length > 0) {
           setLivePromos(offersList);
         }
       })
       .catch(err => {
         console.warn('[HomeView] Data fetch notice:', err);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingStores(false);
       });
 
     return () => {
@@ -113,86 +115,170 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
   }, [deliveryLocation?.lat, deliveryLocation?.lng]);
 
-  // 2. Auto-rotate banners every 5 seconds if multiple active banners exist
+  // 2. Auto-rotate banners every 6 seconds (resets cleanly on manual dot navigation or hover/activation)
   useEffect(() => {
-    if (livePromos.length <= 1) return;
-    const timer = setInterval(() => {
+    if (livePromos.length <= 1 || isPromoPaused) return;
+    const timer = setTimeout(() => {
       setCurrentPromoIdx(prev => (prev + 1) % livePromos.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [livePromos.length]);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [livePromos.length, currentPromoIdx, isPromoPaused]);
 
   // Active Promo Banner
   const activePromo = useMemo(() => {
     if (livePromos.length > 0) {
       return livePromos[currentPromoIdx % livePromos.length];
     }
-    // Database fallback based on actual promotions schema
-    return {
-      id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
-      code: 'INSTANT50',
-      title: 'INSTANT50',
-      subtitle: 'Add 500 worth food order and get Rs.50 instant Discount.',
-      description: 'Minimum order amount of ₹500 applies. Fast delivery guaranteed.',
-      discountTxt: '₹50 FLAT OFF',
-      minOrderAmount: 500,
-      storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4',
-      imageUrl: '/assets/banners/food_promo_banner.png',
-      domain: 'food' as const,
-      isActive: true,
-    };
+    return DEFAULT_PROMOTIONS[0];
   }, [livePromos, currentPromoIdx]);
+
+  // Resolve promo store name for clear user context
+  const promoStoreName = useMemo(() => {
+    if (!activePromo.storeId) return null;
+    const allStores = [...trendingRestaurants, ...trendingGroceries, ...CatalogService.getStores()];
+    const match = allStores.find(s => s.id === activePromo.storeId);
+    return match ? (lang === 'ta' && match.nameTa ? match.nameTa : match.name) : null;
+  }, [activePromo.storeId, trendingRestaurants, trendingGroceries, lang]);
+
+  const showToast = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setPromoToast(msg);
+    toastTimerRef.current = setTimeout(() => setPromoToast(null), 3200);
+  };
+
+  // Helper: Check if store matches search query (including dish names in catalog)
+  const storeMatchesSearch = (store: Store, q: string) => {
+    if (!q) return true;
+    const nameMatch =
+      store.name.toLowerCase().includes(q) ||
+      Boolean(store.nameTa && store.nameTa.toLowerCase().includes(q));
+    const cuisineMatch =
+      Boolean(store.cuisine && store.cuisine.toLowerCase().includes(q)) ||
+      Boolean(store.cuisineTa && store.cuisineTa.toLowerCase().includes(q));
+    if (nameMatch || cuisineMatch) return true;
+    // Also check items belonging to this store
+    const items = CatalogService.getItemsByStore(store.id);
+    return items.some(
+      it =>
+        it.name.toLowerCase().includes(q) ||
+        Boolean(it.nameTa && it.nameTa.toLowerCase().includes(q)) ||
+        Boolean(it.category && it.category.toLowerCase().includes(q))
+    );
+  };
 
   // Filtered Top Restaurants
   const displayRestaurants = useMemo(() => {
-    if (!searchQuery.trim()) return trendingRestaurants.slice(0, 3);
-    const q = searchQuery.toLowerCase();
-    return trendingRestaurants
-      .filter(
-        s =>
-          s.name.toLowerCase().includes(q) ||
-          (s.nameTa && s.nameTa.toLowerCase().includes(q)) ||
-          (s.cuisine && s.cuisine.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [trendingRestaurants, searchQuery]);
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = trendingRestaurants.filter(s => {
+      if (pureVegFilter && !s.isPureVeg) return false;
+      if (fastDeliveryFilter && (s.deliveryTimeMins || 25) > 20) return false;
+      return storeMatchesSearch(s, q);
+    });
+    return q || pureVegFilter || fastDeliveryFilter ? filtered.slice(0, 6) : filtered.slice(0, 3);
+  }, [trendingRestaurants, searchQuery, pureVegFilter, fastDeliveryFilter]);
 
   // Filtered Top Grocery Stores
   const displayGroceryStores = useMemo(() => {
-    if (!searchQuery.trim()) return trendingGroceries.slice(0, 3);
-    const q = searchQuery.toLowerCase();
-    return trendingGroceries
-      .filter(
-        s =>
-          s.name.toLowerCase().includes(q) ||
-          (s.nameTa && s.nameTa.toLowerCase().includes(q)) ||
-          (s.cuisine && s.cuisine.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [trendingGroceries, searchQuery]);
-
-  // Current Delivery Address
-  const currentAddress =
-    deliveryLocation?.address || 'Punjai Puliyampatti, Tamil Nadu';
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = trendingGroceries.filter(s => {
+      if (fastDeliveryFilter && (s.deliveryTimeMins || 20) > 20) return false;
+      return storeMatchesSearch(s, q);
+    });
+    return q || fastDeliveryFilter ? filtered.slice(0, 6) : filtered.slice(0, 3);
+  }, [trendingGroceries, searchQuery, fastDeliveryFilter]);
 
   // Handle clicking a restaurant/grocery card
   const handleStoreClick = (store: Store) => {
-    // Record genuine store visit with session deduplication
     TrendingService.recordStoreVisit(store.id);
     onSelectStore(store);
   };
 
+  // Handle clicking the Hero Promotion CTA ("Order Now") — Stages promo & redirects to target store
+  const handlePromoOrderNow = async () => {
+    const code = activePromo.code;
+    if (code) {
+      await stageCoupon(code, activePromo.storeId);
+    }
+
+    if (activePromo.storeId) {
+      const localMatch =
+        trendingRestaurants.find(r => r.id === activePromo.storeId) ||
+        trendingGroceries.find(g => g.id === activePromo.storeId) ||
+        CatalogService.getStoreById(activePromo.storeId);
+
+      if (localMatch) {
+        handleStoreClick(localMatch);
+        return;
+      }
+
+      const fetched = await CatalogService.fetchStoreDetails(activePromo.storeId);
+      if (fetched) {
+        handleStoreClick(fetched);
+        return;
+      }
+    }
+
+    // Global / domain promotion fallback
+    showToast(
+      lang === 'ta'
+        ? `கூப்பன் '${code}' செயல்படுத்தப்பட்டது!`
+        : `Coupon '${code}' activated! Choose a store to apply.`
+    );
+    setDomain(activePromo.domain === 'grocery' ? 'grocery' : 'food');
+  };
+
+  // Handle clicking the Right Coupon Voucher Card — Copies code & stages it for checkout
+  const handleVoucherClick = async () => {
+    const code = activePromo.code || 'INSTANT50';
+    try {
+      await navigator.clipboard?.writeText(code);
+    } catch {
+      // Clipboard might be restricted in headless/non-HTTPS environments
+    }
+    setCopiedPromoCode(code);
+    setTimeout(() => setCopiedPromoCode(null), 2500);
+
+    const res = await stageCoupon(code, activePromo.storeId);
+    if (res.success && !res.staged) {
+      showToast(
+        lang === 'ta'
+          ? `கூப்பன் '${code}' நகலெடுக்கப்பட்டு கூடையில் பயன்படுத்தப்பட்டது!`
+          : `Coupon '${code}' copied & applied to your cart!`
+      );
+    } else {
+      showToast(
+        lang === 'ta'
+          ? `கூப்பன் '${code}' நகலெடுக்கப்பட்டு செயல்படுத்தப்பட்டது!`
+          : `Coupon '${code}' copied & activated! Redirecting or shop now to use it.`
+      );
+    }
+  };
+
+  const hasActiveSearchOrFilters = Boolean(
+    searchQuery.trim() || pureVegFilter || fastDeliveryFilter
+  );
+  const noSearchMatches =
+    hasActiveSearchOrFilters &&
+    displayRestaurants.length === 0 &&
+    displayGroceryStores.length === 0;
+
   return (
     <div className="quickora-home-portal">
+      {/* Floating Promo Toast */}
+      {promoToast && (
+        <div className="home-promo-toast" role="status" aria-live="polite">
+          <CheckCircle2 size={18} />
+          <span>{promoToast}</span>
+        </div>
+      )}
+
       {/* ── Scrollable Main Content Viewport ── */}
       <main className="home-main-scrollable">
         <div className="home-content-stack">
           {/* Search & Filter Bar */}
           <div className="home-search-bar-wrap">
             <div className="home-search-box">
-              <span className="material-symbols-outlined text-slate-400 text-[22px] mr-3 select-none">
-                search
-              </span>
+              <Search size={20} className="search-leading-icon" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -205,8 +291,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    setDomain('food');
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    const targetDomain =
+                      displayGroceryStores.length > 0 && displayRestaurants.length === 0
+                        ? 'grocery'
+                        : 'food';
+                    if (onSearchSubmit) {
+                      onSearchSubmit(searchQuery.trim(), targetDomain);
+                    } else {
+                      setDomain(targetDomain);
+                    }
                   }
                 }}
               />
@@ -218,71 +312,167 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onClick={() => setSearchQuery('')}
                     aria-label="Clear search"
                   >
-                    <span className="material-symbols-outlined text-[18px]">close</span>
+                    <X size={18} />
                   </button>
                 )}
                 <button
                   type="button"
-                  className="search-filter-icon-btn"
-                  onClick={() => (onOpenOffers ? onOpenOffers('all') : setDomain('food'))}
-                  aria-label="Filters"
-                  title="Filter"
+                  className={`search-filter-icon-btn ${showFilters || pureVegFilter || fastDeliveryFilter ? 'active-filter' : ''}`}
+                  onClick={() => setShowFilters(prev => !prev)}
+                  aria-label="Toggle quick filters"
+                  title={lang === 'ta' ? 'வடிகட்டிகள்' : 'Quick Filters'}
                 >
-                  <span className="material-symbols-outlined text-[20px]">tune</span>
+                  <SlidersHorizontal size={18} />
                 </button>
               </div>
             </div>
+
+            {/* Expandable Quick Filter Pills */}
+            {showFilters && (
+              <div className="home-quick-filters-bar">
+                <button
+                  type="button"
+                  className={`home-filter-chip ${pureVegFilter ? 'active' : ''}`}
+                  onClick={() => setPureVegFilter(prev => !prev)}
+                >
+                  <Leaf size={14} />
+                  <span>{lang === 'ta' ? 'சைவம் மட்டும்' : 'Pure Veg'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`home-filter-chip ${fastDeliveryFilter ? 'active' : ''}`}
+                  onClick={() => setFastDeliveryFilter(prev => !prev)}
+                >
+                  <Zap size={14} />
+                  <span>{lang === 'ta' ? '20 நிமிட டெலிவரி' : 'Under 20 mins'}</span>
+                </button>
+                {onOpenOffers && (
+                  <button
+                    type="button"
+                    className="home-filter-chip offers-chip"
+                    onClick={() => onOpenOffers('all')}
+                  >
+                    <Tag size={14} />
+                    <span>{lang === 'ta' ? 'அனைத்து சலுகைகள்' : 'All Offers & Coupons'}</span>
+                  </button>
+                )}
+                {(pureVegFilter || fastDeliveryFilter || searchQuery) && (
+                  <button
+                    type="button"
+                    className="home-filter-reset-btn"
+                    onClick={() => {
+                      setPureVegFilter(false);
+                      setFastDeliveryFilter(false);
+                      setSearchQuery('');
+                    }}
+                  >
+                    {lang === 'ta' ? 'மீட்டமை' : 'Reset'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ── 3. HERO PROMOTIONAL BANNER ── */}
-          <div className="home-hero-banner-card">
+          <div
+            className="home-hero-banner-card"
+            onMouseEnter={() => setIsPromoPaused(true)}
+            onMouseLeave={() => setIsPromoPaused(false)}
+          >
             {/* Left Content */}
             <div className="hero-banner-left">
-              <span className="hero-special-badge">
-                <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                <span>SPECIAL OFFER</span>
-              </span>
+              <div className="hero-badge-row">
+                <span className="hero-special-badge">
+                  <Sparkles size={13} />
+                  <span>{promoStoreName ? `OFFER • ${promoStoreName}` : 'SPECIAL OFFER'}</span>
+                </span>
+                {(appliedCoupon?.code === activePromo.code || stagedCoupon === activePromo.code) && (
+                  <span className="hero-active-pill">
+                    <CheckCircle2 size={12} />
+                    <span>{appliedCoupon?.code === activePromo.code ? 'APPLIED' : 'ACTIVATED'}</span>
+                  </span>
+                )}
+              </div>
 
-              <h2 className="hero-banner-title">{activePromo.code || 'INSTANT50'}</h2>
+              <h2 className="hero-banner-title">{activePromo.code || activePromo.title}</h2>
 
               <p className="hero-banner-subtitle">
-                {activePromo.description ||
-                  activePromo.subtitle ||
-                  'Minimum order amount of ₹500 applies. Fast delivery guaranteed.'}
+                {activePromo.subtitle || activePromo.description}
               </p>
 
-              <button
-                type="button"
-                className="hero-banner-cta-btn"
-                onClick={() => {
-                  if (activePromo.storeId) {
-                    const matched = trendingRestaurants.find(r => r.id === activePromo.storeId);
-                    if (matched) {
-                      onSelectStore(matched);
-                      return;
-                    }
-                  }
-                  setDomain(activePromo.domain === 'grocery' ? 'grocery' : 'food');
-                }}
-              >
-                <span>{lang === 'ta' ? 'இப்போதே ஆர்டர் செய்' : 'Order Now'}</span>
-                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-              </button>
+              <div className="hero-cta-row">
+                <button
+                  type="button"
+                  className="hero-banner-cta-btn"
+                  onClick={handlePromoOrderNow}
+                >
+                  <span>
+                    {promoStoreName
+                      ? lang === 'ta'
+                        ? `${promoStoreName}-ல் ஆர்டர் செய்`
+                        : `Order at ${promoStoreName}`
+                      : lang === 'ta'
+                      ? 'இப்போதே ஆர்டர் செய்'
+                      : 'Order Now'}
+                  </span>
+                  <ArrowRight size={16} />
+                </button>
+
+                {onOpenOffers && (
+                  <button
+                    type="button"
+                    className="hero-all-offers-btn"
+                    onClick={() => onOpenOffers('all')}
+                  >
+                    {lang === 'ta' ? 'அனைத்து சலுகைகள்' : 'View All Offers'}
+                  </button>
+                )}
+              </div>
+
+              {/* Carousel Pagination Dots */}
+              {livePromos.length > 1 && (
+                <div className="hero-promo-dots" role="tablist" aria-label="Promotional Offers">
+                  {livePromos.map((promo, idx) => (
+                    <button
+                      key={promo.id}
+                      type="button"
+                      className={`hero-promo-dot ${idx === currentPromoIdx % livePromos.length ? 'active' : ''}`}
+                      onClick={() => setCurrentPromoIdx(idx)}
+                      aria-label={`Show promotion ${promo.code}`}
+                      aria-selected={idx === currentPromoIdx % livePromos.length}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Right Translucent Coupon Voucher */}
+            {/* Right Interactive Translucent Coupon Voucher */}
             <div className="hero-banner-right">
-              <div className="hero-voucher-card">
+              <button
+                type="button"
+                className="hero-voucher-card"
+                onClick={handleVoucherClick}
+                title={lang === 'ta' ? 'கூப்பனை நகலெடுக்க தட்டவும்' : 'Click to copy & activate coupon'}
+              >
                 <div className="hero-voucher-icon-box">
-                  <span className="material-symbols-outlined text-[20px]">bolt</span>
+                  {copiedPromoCode === activePromo.code ? <Check size={20} /> : <Zap size={20} />}
                 </div>
                 <div className="hero-voucher-text-stack">
-                  <span className="hero-voucher-discount-val">50% OFF</span>
+                  <span className="hero-voucher-discount-val">
+                    {activePromo.discountTxt || 'SPECIAL OFFER'}
+                  </span>
                   <span className="hero-voucher-code-sub">
-                    USE: {activePromo.code || 'INSTANT50'}
+                    {copiedPromoCode === activePromo.code
+                      ? lang === 'ta'
+                        ? 'நகலெடுக்கப்பட்டது ✓'
+                        : 'COPIED & ACTIVATED ✓'
+                      : `USE: ${activePromo.code || 'INSTANT50'}`}
                   </span>
                 </div>
-              </div>
+                <span className="hero-voucher-copy-icon">
+                  {copiedPromoCode === activePromo.code ? <Check size={16} /> : <Copy size={16} />}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -316,7 +506,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               >
                 <div className="transport-card-left-group">
                   <div className="transport-icon-squircle taxi-squircle">
-                    <span className="material-symbols-outlined text-[24px]">directions_car</span>
+                    <Car size={22} />
                   </div>
                   <div className="transport-title-stack">
                     <h4 className="transport-card-title">
@@ -331,7 +521,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 <div className="transport-circle-arrow">
-                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                  <ArrowRight size={16} />
                 </div>
               </div>
 
@@ -356,7 +546,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               >
                 <div className="transport-card-left-group">
                   <div className="transport-icon-squircle parcel-squircle">
-                    <span className="material-symbols-outlined text-[24px]">local_shipping</span>
+                    <Truck size={22} />
                   </div>
                   <div className="transport-title-stack">
                     <h4 className="transport-card-title">
@@ -373,270 +563,285 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 <div className="transport-circle-arrow">
-                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                  <ArrowRight size={16} />
                 </div>
               </div>
             </div>
           </section>
 
-          {/* ── 5. Dynamic Top Restaurants (Daily Trending IST) ── */}
-          <section className="home-section-container">
-            <div className="section-headline-row">
-              <div>
-                <h3 className="section-main-heading">
-                  {lang === 'ta' ? 'சிறந்த உணவகங்கள்' : 'Top Restaurants'}
-                </h3>
-                <p className="section-subtext">
-                  Handpicked culinary favorites near your location
-                </p>
-              </div>
+          {/* Search Empty State */}
+          {noSearchMatches && (
+            <div className="home-search-empty-card">
+              <SearchX size={36} color="#94A3B8" />
+              <h4>
+                {lang === 'ta'
+                  ? 'பொருந்தும் கடைகள் எதுவும் இல்லை'
+                  : `No matches found${searchQuery ? ` for "${searchQuery}"` : ''}`}
+              </h4>
+              <p>
+                {lang === 'ta'
+                  ? 'வேறு பெயரைத் தேடவும் அல்லது வடிகட்டிகளை அழிக்கவும்.'
+                  : 'Try another dish, store name, or clear active filters.'}
+              </p>
               <button
                 type="button"
-                className="section-see-all-link"
-                onClick={() => setDomain('food')}
+                className="home-empty-reset-btn"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPureVegFilter(false);
+                  setFastDeliveryFilter(false);
+                }}
               >
-                <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
-                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                {lang === 'ta' ? 'தேடலை அழி' : 'Clear Search & Filters'}
               </button>
             </div>
+          )}
 
-            <div className="stores-cards-grid">
-              {displayRestaurants.map((store, idx) => {
-                const discountTag =
-                  store.offers && store.offers.length > 0
-                    ? store.offers[0]
-                    : idx === 0
-                      ? '30% OFF UP TO ₹75'
-                      : idx === 1
-                        ? 'FLAT ₹100 OFF'
-                        : 'HEALTHY CHOICE';
+          {/* ── 5. Dynamic Top Restaurants (Daily Trending IST) ── */}
+          {(!noSearchMatches && displayRestaurants.length > 0) && (
+            <section className="home-section-container">
+              <div className="section-headline-row">
+                <div>
+                  <h3 className="section-main-heading">
+                    {lang === 'ta' ? 'சிறந்த உணவகங்கள்' : 'Top Restaurants'}
+                  </h3>
+                  <p className="section-subtext">
+                    {lang === 'ta'
+                      ? 'உங்கள் அருகிலுள்ள சிறந்த உணவகங்கள்'
+                      : 'Handpicked culinary favorites near your location'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="section-see-all-link"
+                  onClick={() => setDomain('food')}
+                >
+                  <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
+                  <ArrowRight size={15} />
+                </button>
+              </div>
 
-                const badgeColorClass =
-                  idx === 0
-                    ? 'badge-purple'
-                    : idx === 1
-                      ? 'badge-purple'
-                      : 'badge-green';
+              <div className="stores-cards-grid">
+                {displayRestaurants.map(store => {
+                  const discountTag =
+                    store.offers && store.offers.length > 0
+                      ? store.offers[0]
+                      : store.isPureVeg
+                      ? 'PURE VEG SPECIAL'
+                      : 'FLAT ₹50 OFF';
 
-                const perkText =
-                  idx === 0
-                    ? 'Free delivery above ₹299'
-                    : idx === 1
-                      ? 'Trending today'
-                      : 'Organic certified';
+                  const badgeColorClass = store.isPureVeg ? 'badge-green' : 'badge-purple';
 
-                const perkIcon =
-                  idx === 0
-                    ? 'electric_bolt'
-                    : idx === 1
-                      ? 'local_fire_department'
-                      : 'eco';
+                  const perkType = store.isPureVeg
+                    ? 'veg'
+                    : (store.distanceKm || 1.5) <= 1.2
+                    ? 'fast'
+                    : 'trending';
 
-                const priceRating = idx === 1 ? '₹₹₹' : '₹₹';
+                  const perkText = store.isPureVeg
+                    ? lang === 'ta'
+                      ? '100% சைவ உணவகம்'
+                      : '100% Pure Veg Kitchen'
+                    : (store.distanceKm || 1.5) <= 1.2
+                    ? lang === 'ta'
+                      ? 'அருகிலுள்ள விரைவு டெலிவரி'
+                      : 'Fast nearby delivery'
+                    : lang === 'ta'
+                    ? 'இன்று பிரபலமானது'
+                    : 'Trending today';
 
-                const deliveryTimeStr =
-                  store.deliveryTime ||
-                  (idx === 0 ? '20–25 min' : idx === 1 ? '25–30 min' : '15–20 min');
+                  const deliveryTimeStr =
+                    store.deliveryTime || `${store.deliveryTimeMins || 20} mins`;
 
-                const fallbackImg =
-                  idx === 0
-                    ? 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600&auto=format&fit=crop&q=80'
-                    : idx === 1
-                      ? 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=600&auto=format&fit=crop&q=80'
-                      : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80';
+                  const minOrderLabel = store.minOrder ? `Min ₹${store.minOrder}` : 'Min ₹80';
 
-                return (
-                  <div
-                    key={store.id}
-                    className="store-modern-card"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => handleStoreClick(store)}
-                    onKeyDown={e => e.key === 'Enter' && handleStoreClick(store)}
-                  >
-                    <div className="store-image-container">
-                      <img
-                        src={store.imageUrl || fallbackImg}
-                        alt={store.name}
-                        className="store-featured-img"
-                        loading="lazy"
-                        onError={e => {
-                          (e.target as HTMLImageElement).src = fallbackImg;
-                        }}
-                      />
-                      <span className={`store-tag-badge ${badgeColorClass}`}>
-                        {discountTag}
-                      </span>
-                      <div className="store-time-pill">
-                        <span className="material-symbols-outlined text-[14px]">schedule</span>
-                        <span>{deliveryTimeStr}</span>
-                      </div>
-                    </div>
+                  const fallbackImg =
+                    'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80';
 
-                    <div className="store-card-body-content">
-                      <div>
-                        <div className="store-header-line">
-                          <h4 className="store-title-text">
-                            {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
-                          </h4>
-                          <div className="store-rating-badge">
-                            <span
-                              className="material-symbols-outlined rating-star-icon"
-                              style={{ fontVariationSettings: "'FILL' 1" }}
-                            >
-                              star
-                            </span>
-                            <span className="rating-num-val">{store.rating || 4.8}</span>
-                            <span className="rating-count-val">
-                              ({store.ratingCount ? `${store.ratingCount}` : '120+'})
-                            </span>
-                          </div>
-                        </div>
-                        <p className="store-cuisine-str">
-                          {lang === 'ta' && store.cuisineTa
-                            ? store.cuisineTa
-                            : store.cuisine || store.description || 'Artisanal burgers, sides & beverages'}
-                        </p>
-                      </div>
-
-                      <div className="store-card-footer-line">
-                        <span className="footer-perk-item">
-                          <span className="material-symbols-outlined text-[16px]">{perkIcon}</span>
-                          <span>{perkText}</span>
+                  return (
+                    <div
+                      key={store.id}
+                      className="store-modern-card"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleStoreClick(store)}
+                      onKeyDown={e => e.key === 'Enter' && handleStoreClick(store)}
+                    >
+                      <div className="store-image-container">
+                        <img
+                          src={store.imageUrl || fallbackImg}
+                          alt={store.name}
+                          className="store-featured-img"
+                          loading="lazy"
+                          onError={e => {
+                            (e.target as HTMLImageElement).src = fallbackImg;
+                          }}
+                        />
+                        <span className={`store-tag-badge ${badgeColorClass}`}>
+                          {discountTag}
                         </span>
-                        <span className="footer-price-level">{priceRating}</span>
+                        <div className="store-time-pill">
+                          <Clock size={12} />
+                          <span>{deliveryTimeStr}</span>
+                        </div>
+                      </div>
+
+                      <div className="store-card-body-content">
+                        <div>
+                          <div className="store-header-line">
+                            <h4 className="store-title-text">
+                              {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
+                            </h4>
+                            <div className="store-rating-badge">
+                              <Star size={12} fill="#F59E0B" color="#F59E0B" />
+                              <span className="rating-num-val">
+                                {Number(store.rating || 4.8).toFixed(1)}
+                              </span>
+                              <span className="rating-count-val">
+                                ({store.ratingCount ? `${store.ratingCount}` : '120+'})
+                              </span>
+                            </div>
+                          </div>
+                          <p className="store-cuisine-str">
+                            {lang === 'ta' && store.cuisineTa
+                              ? store.cuisineTa
+                              : store.cuisine || store.description || 'South Indian & Special Meals'}
+                          </p>
+                        </div>
+
+                        <div className="store-card-footer-line">
+                          <span className="footer-perk-item">
+                            {perkType === 'veg' ? (
+                              <Leaf size={14} color="#16A34A" />
+                            ) : perkType === 'fast' ? (
+                              <Zap size={14} color="#9E00B5" />
+                            ) : (
+                              <Flame size={14} color="#EA580C" />
+                            )}
+                            <span>{perkText}</span>
+                          </span>
+                          <span className="footer-price-level">{minOrderLabel}</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* ── 6. Dynamic Top Grocery Stores (Daily Trending IST) ── */}
-          <section className="home-section-container">
-            <div className="section-headline-row">
-              <div>
-                <h3 className="section-main-heading">
-                  {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
-                </h3>
-                <p className="section-subtext">
-                  Fresh essentials delivered in under 20 minutes
-                </p>
+          {(!noSearchMatches && displayGroceryStores.length > 0) && (
+            <section className="home-section-container">
+              <div className="section-headline-row">
+                <div>
+                  <h3 className="section-main-heading">
+                    {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
+                  </h3>
+                  <p className="section-subtext">
+                    {lang === 'ta'
+                      ? '20 நிமிடங்களுக்குள் புதிய மளிகைப் பொருட்கள்'
+                      : 'Fresh essentials delivered in under 20 minutes'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="section-see-all-link"
+                  onClick={() => setDomain('grocery')}
+                >
+                  <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
+                  <ArrowRight size={15} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="section-see-all-link"
-                onClick={() => setDomain('grocery')}
-              >
-                <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
-                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-              </button>
-            </div>
 
-            <div className="stores-cards-grid">
-              {displayGroceryStores.map((store, idx) => {
-                const expressTag =
-                  store.offers && store.offers.length > 0
-                    ? store.offers[0]
-                    : idx === 0
-                      ? '12 MIN EXPRESS'
-                      : idx === 1
-                        ? '18 MIN EXPRESS'
-                        : '10 MIN EXPRESS';
+              <div className="stores-cards-grid">
+                {displayGroceryStores.map(store => {
+                  const expressTag =
+                    store.offers && store.offers.length > 0
+                      ? store.offers[0]
+                      : `${store.deliveryTime || `${store.deliveryTimeMins || 15} mins`} EXPRESS`;
 
-                const fallbackName =
-                  idx === 0
-                    ? 'Fresh Mart Supermarket'
-                    : idx === 1
-                      ? "Nature's Basket Organics"
-                      : 'Quickora Daily Express';
+                  // Derive authentic category chips from store's actual cuisine/description
+                  const rawChips = (store.cuisine || 'Fresh Produce, Dairy, Daily Staples')
+                    .split(',')
+                    .map(s => s.trim())
+                    .filter(Boolean)
+                    .slice(0, 3);
 
-                const fallbackDesc =
-                  idx === 0
-                    ? 'Wide selection of local produce & pantry'
-                    : idx === 1
-                      ? 'Imported artisanal goods & farm fresh eggs'
-                      : 'Household cleaning, drinks & quick staples';
+                  const fallbackImg =
+                    'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80';
 
-                const chips =
-                  idx === 0
-                    ? ['Fruits & Veggies', 'Dairy', 'Bakery']
-                    : idx === 1
-                      ? ['Organic Only', 'Gourmet Cheese', 'Snacks']
-                      : ['Household', 'Beverages', 'Personal Care'];
+                  return (
+                    <div
+                      key={store.id}
+                      className="store-modern-card"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleStoreClick(store)}
+                      onKeyDown={e => e.key === 'Enter' && handleStoreClick(store)}
+                    >
+                      <div className="store-image-container grocery-height">
+                        <img
+                          src={store.imageUrl || fallbackImg}
+                          alt={store.name}
+                          className="store-featured-img"
+                          loading="lazy"
+                          onError={e => {
+                            (e.target as HTMLImageElement).src = fallbackImg;
+                          }}
+                        />
+                        <span className="store-tag-badge badge-express-grocery">
+                          <Zap size={12} color="#9E00B5" />
+                          <span>{expressTag}</span>
+                        </span>
+                      </div>
 
-                const fallbackImg =
-                  idx === 0
-                    ? 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80'
-                    : idx === 1
-                      ? 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=600&auto=format&fit=crop&q=80'
-                      : 'https://images.unsplash.com/photo-1583258292688-d0213dc5a3a8?w=600&auto=format&fit=crop&q=80';
-
-                return (
-                  <div
-                    key={store.id}
-                    className="store-modern-card"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => handleStoreClick(store)}
-                    onKeyDown={e => e.key === 'Enter' && handleStoreClick(store)}
-                  >
-                    <div className="store-image-container grocery-height">
-                      <img
-                        src={store.imageUrl || fallbackImg}
-                        alt={store.name || fallbackName}
-                        className="store-featured-img"
-                        loading="lazy"
-                        onError={e => {
-                          (e.target as HTMLImageElement).src = fallbackImg;
-                        }}
-                      />
-                      <span className="store-tag-badge badge-express-grocery">
-                        <span className="material-symbols-outlined text-[13px] text-[#9E00B5]">bolt</span>
-                        <span>{expressTag}</span>
-                      </span>
-                    </div>
-
-                    <div className="store-card-body-content">
-                      <div>
-                        <div className="store-header-line">
-                          <h4 className="store-title-text">
-                            {(lang === 'ta' && store.nameTa) ? store.nameTa : (store.name || fallbackName)}
-                          </h4>
-                          <span className="material-symbols-outlined text-slate-400 text-[20px]">
-                            chevron_right
-                          </span>
-                        </div>
-                        <p className="store-cuisine-str">
-                          {(lang === 'ta' && store.cuisineTa)
-                            ? store.cuisineTa
-                            : (store.cuisine || store.description || fallbackDesc)}
-                        </p>
-                        <div className="grocery-tags-cluster">
-                          {chips.map(chip => (
-                            <span key={chip} className="grocery-item-chip">
-                              {chip}
-                            </span>
-                          ))}
+                      <div className="store-card-body-content">
+                        <div>
+                          <div className="store-header-line">
+                            <h4 className="store-title-text">
+                              {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
+                            </h4>
+                            <ChevronRight size={18} color="#94A3B8" />
+                          </div>
+                          <p className="store-cuisine-str">
+                            {lang === 'ta' && store.cuisineTa
+                              ? store.cuisineTa
+                              : store.cuisine || store.description || 'Fresh Groceries & Essentials'}
+                          </p>
+                          <div className="grocery-tags-cluster">
+                            {rawChips.map(chip => (
+                              <span key={chip} className="grocery-item-chip">
+                                {chip}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* ── 7. Live Delivery Activity Micro-Bar ── */}
           <div className="live-delivery-micro-bar">
             <div className="micro-bar-left-side">
               <div className="micro-bar-icon-box">
-                <span className="material-symbols-outlined text-[22px]">two_wheeler</span>
+                <Bike size={20} />
               </div>
               <div className="micro-bar-text-stack">
-                <span className="micro-bar-title">Need a package picked up right now?</span>
-                <span className="micro-bar-sub">Nearby courier available in ~4 minutes</span>
+                <span className="micro-bar-title">
+                  {lang === 'ta'
+                    ? 'இப்போதே பார்சல் அனுப்ப வேண்டுமா?'
+                    : 'Need a package picked up right now?'}
+                </span>
+                <span className="micro-bar-sub">
+                  {lang === 'ta'
+                    ? '~4 நிமிடங்களில் அருகிலுள்ள ஓட்டுநர் கிடைப்பார்'
+                    : 'Nearby courier available in ~4 minutes'}
+                </span>
               </div>
             </div>
             <button
@@ -650,13 +855,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }
               }}
             >
-              Create Delivery
+              {lang === 'ta' ? 'டெலிவரி உருவாக்கு' : 'Create Delivery'}
             </button>
           </div>
         </div>
       </main>
 
-      {/* ── 8. Fixed Bottom Navigation Bar ── */}
+      {/* ── 8. Mobile-Only Fixed Bottom Navigation Bar ── */}
       <nav className="home-fixed-bottom-nav" aria-label="Bottom Navigation">
         <div className="bottom-nav-inner-container">
           {/* 1. Home */}
@@ -668,7 +873,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }}
             aria-label="Home"
           >
-            <span className="material-symbols-outlined text-[22px]">home</span>
+            <HomeIcon size={20} />
             <span className="bottom-nav-label-txt">{lang === 'ta' ? 'முகப்பு' : 'Home'}</span>
           </button>
 
@@ -680,7 +885,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             aria-label="Cart"
           >
             <div className="bottom-nav-icon-relative">
-              <span className="material-symbols-outlined text-[22px]">shopping_bag</span>
+              <ShoppingBag size={20} />
               {totalItems > 0 && (
                 <span className="bottom-cart-count-pill">{totalItems}</span>
               )}
@@ -695,7 +900,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => (onOpenOffers ? onOpenOffers('all') : setDomain('food'))}
             aria-label="Offers"
           >
-            <span className="material-symbols-outlined text-[22px]">local_offer</span>
+            <Tag size={20} />
             <span className="bottom-nav-label-txt">{lang === 'ta' ? 'சலுகைகள்' : 'Offers'}</span>
           </button>
 
@@ -713,7 +918,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             aria-label="Orders"
           >
             <div className="bottom-nav-icon-relative">
-              <span className="material-symbols-outlined text-[22px]">receipt_long</span>
+              <ReceiptText size={20} />
               {activeOrder && <span className="bottom-active-dot" />}
             </div>
             <span className="bottom-nav-label-txt">{lang === 'ta' ? 'ஆர்டர்கள்' : 'Orders'}</span>

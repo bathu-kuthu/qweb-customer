@@ -19,7 +19,13 @@ interface CartContextType {
   customerPhone: string;
   setCustomerPhone: (phone: string) => void;
   appliedCoupon: AppliedCoupon | null;
+  stagedCoupon: string | null;
   applyCoupon: (code: string) => Promise<{ success: boolean; message?: string }>;
+  stageCoupon: (
+    code: string,
+    targetStoreId?: string | null
+  ) => Promise<{ success: boolean; staged?: boolean; message?: string }>;
+  clearStagedCoupon: () => void;
   removeCoupon: () => void;
   activeCoupon: string | null;
   addItem: (
@@ -63,7 +69,10 @@ const CartContext = createContext<CartContextType>({
   customerPhone: '',
   setCustomerPhone: () => {},
   appliedCoupon: null,
+  stagedCoupon: null,
   applyCoupon: async () => ({ success: false }),
+  stageCoupon: async () => ({ success: false }),
+  clearStagedCoupon: () => {},
   removeCoupon: () => {},
   activeCoupon: null,
   addItem: () => {},
@@ -127,6 +136,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const raw = localStorage.getItem('quickora_web_applied_coupon');
       return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [stagedCoupon, setStagedCoupon] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('quickora_web_staged_coupon') || null;
     } catch {
       return null;
     }
@@ -273,8 +290,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setItems([]);
     setStore(null);
     setAppliedCoupon(null);
+    setStagedCoupon(null);
     localStorage.removeItem('quickora_web_cart_store');
     localStorage.removeItem('quickora_web_applied_coupon');
+    localStorage.removeItem('quickora_web_staged_coupon');
   };
 
   // ── Authoritative Financial Calculations ────────────────────────────────────
@@ -309,13 +328,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [distanceKm, items.length]);
 
-  // Discount calculation
+  // Dynamic Discount calculation (recomputes cleanly when item quantities change)
   const discount = useMemo(() => {
     if (!appliedCoupon || items.length === 0) return 0;
     if (appliedCoupon.min_order_amount && subtotal < appliedCoupon.min_order_amount) {
       return 0;
     }
-    return appliedCoupon.discount || 0;
+    if (appliedCoupon.discount_type === 'percentage' && appliedCoupon.discount_value != null) {
+      let computed = Math.round((subtotal * appliedCoupon.discount_value) / 100);
+      if (appliedCoupon.max_discount_amount && computed > appliedCoupon.max_discount_amount) {
+        computed = appliedCoupon.max_discount_amount;
+      }
+      return Math.min(computed, subtotal);
+    }
+    const fixedVal = appliedCoupon.discount_value ?? appliedCoupon.discount ?? 0;
+    return Math.min(fixedVal, subtotal);
   }, [appliedCoupon, subtotal, items.length]);
 
   const total = useMemo(() => {
@@ -329,8 +356,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Coupon validation & application
   const applyCoupon = useCallback(
     async (code: string): Promise<{ success: boolean; message?: string }> => {
+      const cleanCode = code.trim().toUpperCase();
       const res = await CatalogService.validateCoupon(
-        code,
+        cleanCode,
         store?.id,
         subtotal
       );
@@ -341,10 +369,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           code: res.coupon.code,
           discount: res.discount,
           discount_type: res.coupon.discount_type,
+          discount_value: res.coupon.discount_value,
+          max_discount_amount: res.coupon.max_discount_amount,
           min_order_amount: res.coupon.min_order_amount,
+          store_id: res.coupon.store_id,
+          source: res.coupon.source,
         };
         setAppliedCoupon(applied);
         localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
+        setStagedCoupon(null);
+        localStorage.removeItem('quickora_web_staged_coupon');
         return { success: true };
       }
 
@@ -353,10 +387,89 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [store, subtotal]
   );
 
+  // Stage a promotion code from Home/Offers/Store banner so it auto-applies once cart is ready
+  const stageCoupon = useCallback(
+    async (
+      code: string,
+      targetStoreId?: string | null
+    ): Promise<{ success: boolean; staged?: boolean; message?: string }> => {
+      const cleanCode = code.trim().toUpperCase();
+      if (!cleanCode) return { success: false, message: 'Invalid promo code.' };
+
+      if (items.length > 0 && targetStoreId && store?.id && store.id !== targetStoreId) {
+        setStagedCoupon(cleanCode);
+        localStorage.setItem('quickora_web_staged_coupon', cleanCode);
+        return {
+          success: true,
+          staged: true,
+          message: `Coupon '${cleanCode}' activated for selected store.`,
+        };
+      }
+
+      if (items.length > 0) {
+        const res = await applyCoupon(cleanCode);
+        if (res.success) {
+          return { success: true };
+        }
+        // If min order not met yet, stage it so it auto-applies as user adds items
+        if (res.message?.toLowerCase().includes('minimum order')) {
+          setStagedCoupon(cleanCode);
+          localStorage.setItem('quickora_web_staged_coupon', cleanCode);
+          return { success: false, staged: true, message: res.message };
+        }
+        return { success: false, message: res.message };
+      }
+
+      setStagedCoupon(cleanCode);
+      localStorage.setItem('quickora_web_staged_coupon', cleanCode);
+      return { success: true, staged: true };
+    },
+    [items.length, store, applyCoupon]
+  );
+
+  const clearStagedCoupon = useCallback(() => {
+    setStagedCoupon(null);
+    localStorage.removeItem('quickora_web_staged_coupon');
+  }, []);
+
   const removeCoupon = useCallback(() => {
     setAppliedCoupon(null);
+    setStagedCoupon(null);
     localStorage.removeItem('quickora_web_applied_coupon');
+    localStorage.removeItem('quickora_web_staged_coupon');
   }, []);
+
+  // Automatically validate & apply staged coupon as items are added or subtotal increases
+  useEffect(() => {
+    if (!stagedCoupon || items.length === 0) return;
+    if (appliedCoupon?.code === stagedCoupon) return;
+
+    let cancelled = false;
+    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal).then(res => {
+      if (cancelled) return;
+      if (res.valid && res.coupon && res.discount !== undefined) {
+        const applied: AppliedCoupon = {
+          id: res.coupon.id,
+          code: res.coupon.code,
+          discount: res.discount,
+          discount_type: res.coupon.discount_type,
+          discount_value: res.coupon.discount_value,
+          max_discount_amount: res.coupon.max_discount_amount,
+          min_order_amount: res.coupon.min_order_amount,
+          store_id: res.coupon.store_id,
+          source: res.coupon.source,
+        };
+        setAppliedCoupon(applied);
+        localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
+        setStagedCoupon(null);
+        localStorage.removeItem('quickora_web_staged_coupon');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stagedCoupon, items.length, subtotal, store?.id, appliedCoupon?.code]);
 
   return (
     <CartContext.Provider
@@ -368,9 +481,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         customerPhone,
         setCustomerPhone,
         appliedCoupon,
+        stagedCoupon,
         applyCoupon,
+        stageCoupon,
+        clearStagedCoupon,
         removeCoupon,
-        activeCoupon: appliedCoupon?.code || null,
+        activeCoupon: appliedCoupon?.code || stagedCoupon || null,
         addItem,
         removeItem,
         updateQuantity,

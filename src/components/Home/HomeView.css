@@ -12,8 +12,6 @@
      Borders: rgba(226, 232, 240, 0.9)
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200');
-
 .quickora-home-portal {
   min-height: 100vh;
   background-color: #F8FAFC;
@@ -25,19 +23,13 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Material Symbols Default Helper */
-.quickora-home-portal .material-symbols-outlined {
-  font-family: 'Material Symbols Outlined';
-  font-weight: normal;
-  font-style: normal;
-  display: inline-block;
-  line-height: 1;
-  text-transform: none;
-  letter-spacing: normal;
-  word-wrap: normal;
-  white-space: nowrap;
-  direction: ltr;
-  vertical-align: middle;
+.quickora-home-portal svg {
+  flex-shrink: 0;
+}
+
+.search-leading-icon {
+  color: #94A3B8;
+  margin-right: 12px;
 }
 
 /* ── 2. Main Page Layout ── */
@@ -45,7 +37,7 @@
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
-  padding: 24px 20px 100px;
+  padding: 24px 20px 44px;
   background-color: #F8FAFC;
   box-sizing: border-box;
   flex: 1;
@@ -53,10 +45,35 @@
 
 @media (max-width: 640px) {
   .home-main-scrollable {
-    padding-top: 16px;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding: 16px 12px 24px;
   }
+  .quickora-home-portal ~ footer.footer-bar {
+    padding-bottom: 84px;
+  }
+}
+
+/* Floating Promo Toast */
+.home-promo-toast {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #0F172A;
+  color: #FFFFFF;
+  padding: 10px 18px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
+  border: 1px solid rgba(174, 245, 0, 0.45);
+}
+
+.home-promo-toast svg {
+  color: #AEF500;
 }
 
 .home-content-stack {
@@ -135,9 +152,101 @@
   transition: all 0.2s;
 }
 
-.search-filter-icon-btn:hover {
-  background: #F6E5FC;
+.search-filter-icon-btn:hover,
+.search-filter-icon-btn.active-filter {
+  background: #9E00B5;
+  color: #FFFFFF;
   border-color: #9E00B5;
+}
+
+/* Quick Filter Chips Bar */
+.home-quick-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.home-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  background: #FFFFFF;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.home-filter-chip:hover {
+  border-color: #9E00B5;
+  color: #9E00B5;
+}
+
+.home-filter-chip.active {
+  background: #9E00B5;
+  color: #FFFFFF;
+  border-color: #9E00B5;
+}
+
+.home-filter-chip.offers-chip {
+  background: #FBF0FD;
+  border-color: rgba(158, 0, 181, 0.3);
+  color: #7C008E;
+}
+
+.home-filter-reset-btn {
+  background: transparent;
+  border: none;
+  color: #EF4444;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+/* Search Empty Card */
+.home-search-empty-card {
+  margin-top: 28px;
+  background: #FFFFFF;
+  border: 1px dashed rgba(148, 163, 184, 0.5);
+  border-radius: 18px;
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-search-empty-card h4 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.home-search-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748B;
+}
+
+.home-empty-reset-btn {
+  margin-top: 10px;
+  padding: 8px 18px;
+  border-radius: 9999px;
+  border: none;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* ── 4. HERO PROMOTIONAL BANNER ── */
@@ -167,6 +276,13 @@
   z-index: 2;
 }
 
+.hero-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .hero-special-badge {
   display: inline-flex;
   align-items: center;
@@ -183,6 +299,19 @@
   border-radius: 9999px;
   font-weight: 700;
   width: fit-content;
+}
+
+.hero-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #AEF500;
+  color: #131F00;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  letter-spacing: 0.04em;
 }
 
 .hero-banner-title {
@@ -203,8 +332,15 @@
   line-height: 1.4;
 }
 
-.hero-banner-cta-btn {
+.hero-cta-row {
   margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-banner-cta-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -230,6 +366,47 @@
   transform: scale(0.98);
 }
 
+.hero-all-offers-btn {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 16px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.hero-all-offers-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.hero-promo-dots {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-promo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  transition: all 0.25s;
+}
+
+.hero-promo-dot.active {
+  width: 22px;
+  background: #AEF500;
+}
+
 .hero-banner-right {
   display: flex;
   align-items: center;
@@ -242,13 +419,32 @@
   background: rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.32);
   border-radius: 16px;
-  padding: 16px 24px;
+  padding: 16px 22px;
   display: flex;
   align-items: center;
   gap: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-voucher-card:hover {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: rgba(174, 245, 0, 0.7);
+  transform: translateY(-2px);
+}
+
+.hero-voucher-card:active {
+  transform: scale(0.98);
+}
+
+.hero-voucher-copy-icon {
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.8);
+  margin-left: 6px;
 }
 
 .hero-voucher-icon-box {
@@ -800,7 +996,7 @@
   transform: scale(0.98);
 }
 
-/* ── 9. Fixed Bottom Navigation Bar ── */
+/* ── 9. Mobile-Only Fixed Bottom Navigation Bar ── */
 .home-fixed-bottom-nav {
   position: fixed;
   bottom: 0;
@@ -812,6 +1008,12 @@
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid rgba(226, 232, 240, 0.9);
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
+}
+
+@media (min-width: 641px) {
+  .home-fixed-bottom-nav {
+    display: none;
+  }
 }
 
 .bottom-nav-inner-container {

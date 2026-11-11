@@ -16,17 +16,12 @@ import { InRideChatModal } from '../Chat/InRideChatModal';
 import { RideChatService } from '../../services/rideChatService';
 import { OlaMaps } from 'olamaps-web-sdk';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 
 interface ActiveRideTrackerProps {
   ride: Ride;
   onCancelled: () => void;
 }
-
-const OLA_API_KEY = (
-  import.meta.env.EXPO_PUBLIC_OLA_API_KEY ||
-  import.meta.env.VITE_OLA_API_KEY ||
-  ''
-).trim();
 
 const STATUS_MAP: Record<string, { label: string; labelTa: string; color: string }> = {
   pending: { label: 'SEARCHING FOR DRIVER', labelTa: 'டிரைவரைத் தேடுகிறது', color: '#9E00B5' },
@@ -141,7 +136,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
-          style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json',
+          ...getOlaMapStyleConfig(),
           container: trackerMapRef.current,
           center: [(pLng + dLng) / 2, (pLat + dLat) / 2],
           zoom: 13,

@@ -38,18 +38,29 @@ export const CATEGORIES: CategoryItem[] = [
 
 export const PROMOTIONS: Promotion[] = [
   {
-    id: 'p1',
+    id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
+    title: 'FLAT ₹50 OFF',
+    subtitle: 'Order worth ₹500 & save ₹50 instantly!',
+    description: 'Valid on QFood Special Restaurant orders above ₹500. Use code INSTANT50.',
+    discount: '₹50 OFF',
+    code: 'INSTANT50',
+    domain: 'food',
+    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
+    bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
+  },
+  {
+    id: 'e1a34b22-8d76-47a1-9a10-b2190cd99101',
     title: '27% EXTRA DISCOUNT',
     subtitle: 'Welcome to Quickora Food!',
-    description: 'Get delicious restaurant meals delivered hot & fresh to your doorstep.',
+    description: 'Get delicious restaurant meals from Amman Mess delivered hot & fresh.',
     discount: '27% OFF',
     code: 'WELCOME27',
     domain: 'food',
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=800&auto=format&fit=crop&q=80',
     bgGradient: 'linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%)',
   },
   {
-    id: 'p2',
+    id: 'b78f9901-231a-450e-88ff-c910283011a0',
     title: '25% OFFER ON GROCERIES',
     subtitle: 'Flash Deal - Ends Soon!',
     description: 'Fresh vegetables, farm eggs, Aavin milk & daily essentials in 15 mins.',
@@ -60,7 +71,7 @@ export const PROMOTIONS: Promotion[] = [
     bgGradient: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
   },
   {
-    id: 'p3',
+    id: 'f9018234-5511-4abc-9922-d01928374655',
     title: 'FLAT ₹50 INSTANT OFF',
     subtitle: 'Save Big on orders above ₹199',
     description: 'Use coupon code QUICKORA50 at checkout for instant cash deduction.',
@@ -81,6 +92,7 @@ export const SAMPLE_STORES: Store[] = [
     rating: 4.8,
     ratingCount: 1420,
     deliveryTimeMins: 20,
+    deliveryTime: '20–25 mins',
     distanceKm: 1.5,
     minOrder: 100,
     cuisine: 'South Indian, Biryani, Dosa, Parotta',
@@ -88,8 +100,10 @@ export const SAMPLE_STORES: Store[] = [
     imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=600&auto=format&fit=crop&q=80',
     bannerUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
     address: 'Near Bus Stand, Punjai Puliyampatti',
+    latitude: 11.3528,
+    longitude: 77.1686,
     featured: true,
-    offers: ['FLAT ₹50 OFF', 'Free Delivery above ₹199'],
+    offers: ['27% OFF • Code: WELCOME27', 'Free Delivery above ₹199'],
     isPureVeg: false,
   },
   {
@@ -100,6 +114,7 @@ export const SAMPLE_STORES: Store[] = [
     rating: 4.9,
     ratingCount: 2890,
     deliveryTimeMins: 15,
+    deliveryTime: '15 mins',
     distanceKm: 0.8,
     minOrder: 50,
     cuisine: 'Fresh Vegetables, Fruits, Aavin Milk, Staples',
@@ -107,8 +122,10 @@ export const SAMPLE_STORES: Store[] = [
     imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
     bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
     address: 'Bazaar Street, Punjai Puliyampatti',
+    latitude: 11.3542,
+    longitude: 77.1650,
     featured: true,
-    offers: ['15 Mins Superfast Delivery'],
+    offers: ['25% OFF • Code: GROCERY25', '15 Mins Express'],
     isPureVeg: true,
   },
   {
@@ -119,15 +136,18 @@ export const SAMPLE_STORES: Store[] = [
     rating: 4.7,
     ratingCount: 1100,
     deliveryTimeMins: 18,
+    deliveryTime: '18 mins',
     distanceKm: 1.2,
     minOrder: 80,
     cuisine: 'Apples, Daily Essentials, Spices, Dairy',
     cuisineTa: 'பழங்கள் & வீட்டு உபயோக பொருட்கள்',
-    imageUrl: 'https://images.unsplash.com/photo-1528750997573-59b89d56f4f7?w=600&auto=format&fit=crop&q=80',
+    imageUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80',
     bannerUrl: 'https://images.unsplash.com/photo-1527153857715-3908f2ae5e81?w=1200&auto=format&fit=crop&q=80',
     address: 'Central Bus Stand, Puliampatti',
+    latitude: 11.3515,
+    longitude: 77.1695,
     featured: true,
-    offers: ['Flash Sale 25% OFF'],
+    offers: ['18 MIN EXPRESS', 'Code: QUICKORA50'],
     isPureVeg: true,
   },
   {
@@ -138,15 +158,18 @@ export const SAMPLE_STORES: Store[] = [
     rating: 4.8,
     ratingCount: 1650,
     deliveryTimeMins: 15,
+    deliveryTime: '15 mins',
     distanceKm: 1.1,
     minOrder: 60,
-    cuisine: 'Traditional Maligai, Ponni Rice, Dals, Spices & Cold-pressed Oils',
+    cuisine: 'Ponni Rice, Dals, Cold-Pressed Oils, Spices',
     cuisineTa: 'பாரம்பரிய மளிகைப் பொருட்கள், பொன்னி அரிசி, பருப்பு & எண்ணெய்',
     imageUrl: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=600&auto=format&fit=crop&q=80',
     bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
     address: 'Main Road, Gandhi Nagar, Punjai Puliyampatti',
+    latitude: 11.3532,
+    longitude: 77.1618,
     featured: true,
-    offers: ['Flat ₹40 OFF above ₹299', 'Free Delivery on first order'],
+    offers: ['15 MIN EXPRESS', 'Flat ₹50 OFF above ₹199'],
     isPureVeg: true,
   },
   {
@@ -157,6 +180,7 @@ export const SAMPLE_STORES: Store[] = [
     rating: 4.7,
     ratingCount: 1890,
     deliveryTimeMins: 25,
+    deliveryTime: '22–28 mins',
     distanceKm: 1.8,
     minOrder: 150,
     cuisine: 'Chicken Biryani, Chettinad Gravy, Tandoori',
@@ -164,9 +188,33 @@ export const SAMPLE_STORES: Store[] = [
     imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80',
     bannerUrl: 'https://images.unsplash.com/photo-1517433670267-08bbd4be890f?w=1200&auto=format&fit=crop&q=80',
     address: 'Bhavanisagar Road, Punjai Puliampatti',
+    latitude: 11.3578,
+    longitude: 77.1712,
     featured: true,
-    offers: ['27% OFF for First Order'],
+    offers: ['₹50 FLAT OFF • Code: INSTANT50', 'Free Delivery above ₹299'],
     isPureVeg: false,
+  },
+  {
+    id: 'f9b2c1d0-445e-4a7f-8833-112233445566',
+    name: 'Sri Annapoorna Pure Veg',
+    nameTa: 'ஸ்ரீ அன்னபூர்ணா சைவ உணவகம்',
+    category: 'food',
+    rating: 4.9,
+    ratingCount: 2140,
+    deliveryTimeMins: 18,
+    deliveryTime: '15–20 mins',
+    distanceKm: 1.0,
+    minOrder: 80,
+    cuisine: 'Ghee Roast, Mini Tiffin, Filter Coffee, Meals',
+    cuisineTa: 'நெய் ரோஸ்ட், மினி டிபன், பில்டர் காபி',
+    imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80',
+    bannerUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200&auto=format&fit=crop&q=80',
+    address: 'Sathy Main Road, Punjai Puliyampatti',
+    latitude: 11.3545,
+    longitude: 77.1632,
+    featured: true,
+    offers: ['FLAT ₹50 OFF • Code: QUICKORA50', '100% Pure Veg'],
+    isPureVeg: true,
   },
 ];
 
@@ -494,7 +542,60 @@ export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
     imageUrl: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=500&auto=format&fit=crop&q=80',
     isAvailable: true,
   },
+  {
+    id: 'ann-dosa-001',
+    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
+    storeName: 'Sri Annapoorna Pure Veg',
+    name: 'Special Ghee Roast Dosa / நெய் ரோஸ்ட்',
+    nameTa: 'நெய் ரோஸ்ட் தோசை',
+    description: 'Crispy golden roast generously brushed with pure cow ghee, served with sambar & 3 chutneys',
+    price: 95,
+    originalPrice: 110,
+    discountPercentage: 14,
+    category: 'South Indian',
+    isVeg: true,
+    rating: 4.9,
+    orderCount: 1850,
+    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'ann-tiffin-002',
+    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
+    storeName: 'Sri Annapoorna Pure Veg',
+    name: 'Coimbatore Mini Tiffin Combo / மினி டிபன்',
+    nameTa: 'மினி டிபன் காம்போ',
+    description: 'Idli (2), Medu Vada, Mini Masala Dosa, Pongal & Kesari with piping hot Filter Coffee',
+    price: 165,
+    originalPrice: 195,
+    discountPercentage: 15,
+    category: 'South Indian',
+    isVeg: true,
+    rating: 4.9,
+    orderCount: 2340,
+    imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
+  {
+    id: 'ann-meals-003',
+    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
+    storeName: 'Sri Annapoorna Pure Veg',
+    name: 'Traditional Banana Leaf Meals / முழு சைவ சாப்பாடு',
+    nameTa: 'முழு சைவ சாப்பாடு',
+    description: 'Steaming Ponni rice, Sambar, Rasam, Karakuzhambu, Kootu, Poriyal, Appalam, Curd & Payasam',
+    price: 140,
+    originalPrice: 160,
+    discountPercentage: 12,
+    category: 'Meals',
+    isVeg: true,
+    rating: 4.8,
+    orderCount: 1620,
+    imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80',
+    isAvailable: true,
+  },
 ];
+
+let couponsTableUnavailable = false;
 
 export const CatalogService = {
   // Synchronous cached / fallback getters
@@ -538,17 +639,45 @@ export const CatalogService = {
       if (!error && data && data.length > 0) {
         const filtered = data.filter((p: any) => p.store_type === domain || p.store_type === 'all');
         if (filtered.length > 0) {
-          return filtered.map((p: any) => ({
-            id: p.id,
-            title: p.title || 'SPECIAL OFFER',
-            subtitle: p.subtitle || 'Fresh & Fast',
-            description: p.description || 'Get daily grocery essentials delivered in 15 mins.',
-            discount: p.title?.includes('%') ? p.title : '25% OFF',
-            code: p.subtitle?.includes('USE:') ? p.subtitle.replace('USE:', '').trim() : 'GROCERY25',
-            domain,
-            imageUrl: p.image_url || 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
-            bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
-          }));
+          return filtered.map((p: any) => {
+            const title = (p.title || '').trim();
+            const sub = (p.subtitle || '').trim();
+            const desc = (p.description || '').trim();
+
+            const pctMatch =
+              title.match(/(\d+\s*%(\s*OFF)?)/i) ||
+              sub.match(/(\d+\s*%(\s*OFF)?)/i);
+            const flatMatch =
+              title.match(/(?:Rs\.?|₹|Flat)\s*(\d+)/i) ||
+              sub.match(/(?:get|flat|off)\s*(?:Rs\.?|₹)?\s*(\d+)/i);
+            const discount = pctMatch
+              ? pctMatch[1].toUpperCase().includes('OFF')
+                ? pctMatch[1].toUpperCase()
+                : `${pctMatch[1].replace(/\s+/g, '')} OFF`
+              : flatMatch
+              ? `₹${flatMatch[1]} OFF`
+              : domain === 'grocery'
+              ? '25% OFF'
+              : 'SPECIAL OFFER';
+
+            const explicitCode =
+              title.match(/\[CODE:\s*([A-Z0-9_-]+)\]/i)?.[1] ||
+              sub.match(/(?:USE|CODE)\s*:\s*([A-Z0-9_-]+)/i)?.[1] ||
+              desc.match(/(?:USE|CODE)\s*:\s*([A-Z0-9_-]+)/i)?.[1] ||
+              (/^[A-Z0-9_-]{4,20}$/.test(title) ? title : null);
+
+            return {
+              id: p.id,
+              title: title || 'SPECIAL OFFER',
+              subtitle: sub || 'Fresh & Fast',
+              description: desc || 'Get daily essentials & favorites delivered fast.',
+              discount,
+              code: (explicitCode || (domain === 'grocery' ? 'GROCERY25' : 'QUICKORA50')).toUpperCase(),
+              domain,
+              imageUrl: p.image_url || 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
+              bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
+            };
+          });
         }
       }
     } catch (e) {
@@ -676,7 +805,7 @@ export const CatalogService = {
             is_active: d.is_active,
             isActive: d.is_active,
             featured: true,
-            offers: ['Free delivery on orders above ₹199'],
+            offers: Array.isArray(d.offers) && d.offers.length > 0 ? d.offers : undefined,
             isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
           };
         });
@@ -693,7 +822,7 @@ export const CatalogService = {
         .from('stores')
         .select('*')
         .eq('id', storeId)
-        .single();
+        .maybeSingle();
 
       if (!error && data) {
         const dist = data.latitude && data.longitude ? this.calculateDistance(11.3530, 77.1610, Number(data.latitude), Number(data.longitude)) : 1.5;
@@ -719,7 +848,7 @@ export const CatalogService = {
           is_active: data.is_active,
           isActive: data.is_active,
           featured: true,
-          offers: ['Free delivery on orders above ₹199'],
+          offers: Array.isArray(data.offers) && data.offers.length > 0 ? data.offers : undefined,
           isPureVeg: Boolean(data.is_pure_veg || data.name?.toLowerCase().includes('veg')),
         };
       }
@@ -786,66 +915,177 @@ export const CatalogService = {
         return { valid: false, message: 'Please enter a coupon code.' };
       }
 
-      // 1. Authoritative lookup in live Supabase coupons table, then promotions table
+      // 1. Authoritative parallel lookup in live Supabase coupons & promotions tables, then canonical fallbacks
       let coupon: Coupon | undefined = undefined;
 
       try {
-        const { data: coupons } = await supabase
-          .from('coupons')
+        const couponsPromise = couponsTableUnavailable
+          ? Promise.resolve({ data: null, error: null })
+          : supabase
+              .from('coupons')
+              .select('*')
+              .ilike('code', cleanCode)
+              .eq('is_active', true);
+
+        const promosPromise = supabase
+          .from('promotions')
           .select('*')
-          .ilike('code', cleanCode)
           .eq('is_active', true);
 
-        if (coupons && coupons.length > 0) {
-          coupon = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
+        const [couponsRes, promosRes] = await Promise.all([couponsPromise, promosPromise]);
+
+        if (couponsRes.error && (couponsRes.error as any).code === 'PGRST205') {
+          couponsTableUnavailable = true;
         }
-      } catch {
-        // Table coupons might not exist or be accessible
-      }
 
-      // If not in coupons, query live promotions table (e.g. INSTANT50)
-      if (!coupon) {
-        try {
-          const { data: promos } = await supabase
-            .from('promotions')
-            .select('*')
-            .ilike('title', cleanCode)
-            .eq('is_active', true);
+        const coupons = couponsRes.data;
+        if (coupons && coupons.length > 0) {
+          const found = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
+          coupon = { ...found, source: 'coupons' };
+        }
 
-          if (promos && promos.length > 0) {
-            const promo = promos.find((p: any) => !p.store_id || p.store_id === storeId) || promos[0];
-            const sub = promo.subtitle || '';
+        const promos = promosRes.data;
+        if (!coupon && promos && promos.length > 0) {
+          const matchingPromo =
+            promos.find((p: any) => {
+              const t = (p.title || '').trim().toUpperCase();
+              const sub = (p.subtitle || '').toUpperCase();
+              const desc = (p.description || '').toUpperCase();
+              const matchesCode =
+                t === cleanCode ||
+                sub.includes(`USE: ${cleanCode}`) ||
+                sub.includes(`USE:${cleanCode}`) ||
+                desc.includes(`[CODE: ${cleanCode}]`) ||
+                desc.includes(`CODE: ${cleanCode}`);
+              return matchesCode && (!p.store_id || !storeId || p.store_id === storeId);
+            }) || promos.find((p: any) => (p.title || '').trim().toUpperCase() === cleanCode);
+
+          if (matchingPromo) {
+            const sub = matchingPromo.subtitle || '';
+            const desc = matchingPromo.description || '';
             let discountValue = 50;
             let minOrder = 0;
             let discountType: 'fixed' | 'percentage' = 'fixed';
+            let maxDiscount: number | null = null;
 
-            const minMatch = sub.match(/Add\s+(\d+)/i) || sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
+            const minMatch =
+              sub.match(/Add\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
+              sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
+              desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
             if (minMatch) minOrder = Number(minMatch[1]);
 
-            const discFixedMatch = sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+instant/i) || sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:flat|off|discount)/i);
-            const discPercentMatch = sub.match(/(\d+)%\s+off/i);
+            const discFixedMatch =
+              sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
+              desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
+            const discPercentMatch =
+              (matchingPromo.title || '').match(/(\d+)%/i) ||
+              sub.match(/(\d+)%\s+off/i) ||
+              desc.match(/(\d+)%\s+off/i);
+
             if (discPercentMatch) {
               discountType = 'percentage';
               discountValue = Number(discPercentMatch[1]);
+              const maxMatch = desc.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i) || sub.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i);
+              if (maxMatch) maxDiscount = Number(maxMatch[1]);
             } else if (discFixedMatch) {
               discountType = 'fixed';
               discountValue = Number(discFixedMatch[1]);
             }
 
             coupon = {
-              id: promo.id,
-              code: promo.title.toUpperCase(),
-              store_id: promo.store_id,
-              domain: promo.store_type || 'food',
+              id: matchingPromo.id,
+              code: cleanCode,
+              store_id: matchingPromo.store_id,
+              domain: matchingPromo.store_type || 'food',
               discount_type: discountType,
               discount_value: discountValue,
               min_order_amount: minOrder,
-              start_date: promo.created_at,
-              is_active: promo.is_active,
+              max_discount_amount: maxDiscount,
+              start_date: matchingPromo.created_at,
+              is_active: matchingPromo.is_active,
+              source: 'promotions',
             };
           }
-        } catch {
-          // Fallback
+        }
+      } catch {
+        // Fallback when network/tables unavailable
+      }
+
+      // Canonical fallback definitions when DB promotions/coupons table is empty
+      if (!coupon) {
+        const BUILTIN_PROMO_COUPONS: Record<string, Coupon> = {
+          INSTANT50: {
+            id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
+            code: 'INSTANT50',
+            store_id: '0abf6b68-f50f-4a08-9805-3819630b32b4',
+            domain: 'food',
+            discount_type: 'fixed',
+            discount_value: 50,
+            min_order_amount: 500,
+            is_active: true,
+            source: 'fallback',
+          },
+          WELCOME27: {
+            id: 'e1a34b22-8d76-47a1-9a10-b2190cd99101',
+            code: 'WELCOME27',
+            store_id: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
+            domain: 'food',
+            discount_type: 'percentage',
+            discount_value: 27,
+            max_discount_amount: 100,
+            min_order_amount: 199,
+            is_active: true,
+            source: 'fallback',
+          },
+          GROCERY25: {
+            id: 'b78f9901-231a-450e-88ff-c910283011a0',
+            code: 'GROCERY25',
+            store_id: 'a4a93103-d328-4da9-8530-010c1e003136',
+            domain: 'grocery',
+            discount_type: 'percentage',
+            discount_value: 25,
+            max_discount_amount: 100,
+            min_order_amount: 150,
+            is_active: true,
+            source: 'fallback',
+          },
+          QUICKORA50: {
+            id: 'f9018234-5511-4abc-9922-d01928374655',
+            code: 'QUICKORA50',
+            store_id: null,
+            domain: 'all',
+            discount_type: 'fixed',
+            discount_value: 50,
+            min_order_amount: 199,
+            is_active: true,
+            source: 'fallback',
+          },
+          FAST100: {
+            id: 'd1122334-4455-4677-8899-001122334455',
+            code: 'FAST100',
+            store_id: null,
+            domain: 'food',
+            discount_type: 'fixed',
+            discount_value: 100,
+            min_order_amount: 399,
+            is_active: true,
+            source: 'fallback',
+          },
+          QUICKORAFAST: {
+            id: 'd2233445-5566-4788-99aa-112233445566',
+            code: 'QUICKORAFAST',
+            store_id: null,
+            domain: 'food',
+            discount_type: 'fixed',
+            discount_value: 120,
+            min_order_amount: 499,
+            is_active: true,
+            source: 'fallback',
+          },
+        };
+
+        if (BUILTIN_PROMO_COUPONS[cleanCode]) {
+          coupon = BUILTIN_PROMO_COUPONS[cleanCode];
         }
       }
 
@@ -1126,11 +1366,24 @@ export const CatalogService = {
     };
 
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('orders')
         .insert([insertRecord])
         .select('*')
         .single();
+
+      // If applied_offer_id causes a foreign-key violation (23503) because the coupon came from `promotions` or built-in offers,
+      // gracefully retry inserting the order without applied_offer_id while preserving offer_discount.
+      if (error && (error as any).code === '23503' && insertRecord.applied_offer_id) {
+        const retryRecord = { ...insertRecord, applied_offer_id: null };
+        const retryRes = await supabase
+          .from('orders')
+          .insert([retryRecord])
+          .select('*')
+          .single();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
 
       if (error) {
         // Concurrency & Idempotency: Gracefully recover order if unique constraint uq_orders_user_payment_ref hit (23505)

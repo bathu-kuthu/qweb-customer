@@ -29,7 +29,7 @@ import {
   isInsideServiceZone,
   distanceFromZoneCenter,
 } from '../../utils/serviceZone';
-import { olaMapsService, PlacePrediction } from '../../services/olaMapsService';
+import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 import { useLocalPois, filterPois } from '../../services/poiService';
 import { Poi } from '../../types';
 import './LocationPickerModal.css';
@@ -41,12 +41,6 @@ interface LocationPickerModalProps {
 }
 
 type ModalMode = 'list' | 'map' | 'details';
-
-const OLA_API_KEY = (
-  import.meta.env.EXPO_PUBLIC_OLA_API_KEY ||
-  import.meta.env.VITE_OLA_API_KEY ||
-  ''
-).trim();
 
 // 10 KM Service Zone Polygon Circle
 function buildZoneCircle(centerLng: number, centerLat: number, radiusKm: number) {
@@ -187,9 +181,9 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           mode: '2d',
         });
 
-        // Initialize map with official Ola Maps Vector Tiles style
+        // Initialize map with Ola Maps Vector Tiles (or OSM raster fallback if API key unset)
         const map = await olaMaps.init({
-          style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json',
+          ...getOlaMapStyleConfig(),
           container: mapContainerRef.current,
           center: [mapLng, mapLat],
           zoom: 15,

@@ -36,12 +36,14 @@ interface GroceryViewProps {
   openAuthModal?: () => void;
   openNotifications?: () => void;
   openProfile?: () => void;
+  initialSearchQuery?: string;
 }
 
 export const GroceryView: React.FC<GroceryViewProps> = ({
   onBack,
   onSelectStore,
   setDomain,
+  initialSearchQuery = '',
 }) => {
   const { lang } = useLanguage();
   const {
@@ -51,6 +53,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     setIsOpen: openCartDrawer,
     deliveryLocation,
     setIsLocationModalOpen,
+    stageCoupon,
   } = useCart();
   const { isStoreInWishlist, toggleStoreWishlist } = useWishlist();
 
@@ -58,8 +61,8 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
 
   // Search & Filter state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearchQuery.trim());
   const [activeFilter, setActiveFilter] = useState<'all' | 'open' | 'fast' | 'free_delivery' | 'top_rated' | 'pure_veg'>('all');
 
   // Live Data States
@@ -135,16 +138,17 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     };
   }, [promotions.length]);
 
-  // Copy promo coupon code with instant visual feedback
+  // Copy & stage promo coupon code with instant visual feedback
   const handleCopyCode = (code: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      navigator.clipboard.writeText(code);
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2500);
+      navigator.clipboard?.writeText(code);
     } catch {
       // Fallback
     }
+    stageCoupon(code);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 2500);
   };
 
   // Filtered stores: strictly store-level filtering using authoritative Quickora service zone

@@ -196,6 +196,7 @@ export interface Coupon {
   weekly_limit_per_user?: number;
   monthly_limit_per_user?: number;
   is_active: boolean;
+  source?: 'coupons' | 'offers' | 'promotions' | 'fallback';
 }
 
 export interface AppliedCoupon {
@@ -203,7 +204,11 @@ export interface AppliedCoupon {
   code: string;
   discount: number;
   discount_type?: 'percentage' | 'fixed';
+  discount_value?: number;
+  max_discount_amount?: number | null;
   min_order_amount?: number;
+  store_id?: string | null;
+  source?: 'coupons' | 'offers' | 'promotions' | 'fallback';
 }
 
 export interface DeliveryFeeConfig {

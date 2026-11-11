@@ -25,6 +25,7 @@ import {
   ZONE_CENTER,
 } from '../../utils/serviceZone';
 import { useLocalPois } from '../../services/poiService';
+import { OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 interface SavedAddressesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -34,7 +35,6 @@ interface SavedAddressesModalProps {
 
 const DEFAULT_LAT = ZONE_CENTER.lat;
 const DEFAULT_LNG = ZONE_CENTER.lng;
-const OLA_API_KEY = (import.meta.env.EXPO_PUBLIC_OLA_API_KEY || '').trim();
 
 async function reverseGeocode(lat: number, lng: number): Promise<string> {
   if (OLA_API_KEY) {
@@ -169,7 +169,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
       const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
       olaMaps.init({
-        style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json',
+        ...getOlaMapStyleConfig(),
         container: mapContainerRef.current,
         center: [mapLng, mapLat],
         zoom: 15,

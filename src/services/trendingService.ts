@@ -67,7 +67,9 @@ export const TrendingService = {
         lastVisited: '',
       };
 
-      current.totalVisits += 1;
+      if (isNewSessionVisit) {
+        current.totalVisits += 1;
+      }
       current.lastVisited = new Date().toISOString();
       if (!current.uniqueDays.includes(today)) {
         current.uniqueDays.push(today);
@@ -106,13 +108,14 @@ export const TrendingService = {
   async getTrendingStores(domain: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
     const todayIST = getKolkataDateString();
 
-    // 1. Fetch live active stores & recent orders volume concurrently from database
+    // 1. Fetch live active stores, orders volume & promotions concurrently from database
     let dbStores: any[] = [];
     const storeOrderCounts: Record<string, { total: number; delivered: number }> = {};
+    const storePromoMap: Record<string, string[]> = {};
 
     try {
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const [storesRes, ordersRes] = await Promise.all([
+      const [storesRes, ordersRes, promosRes] = await Promise.all([
         supabase
           .from('stores')
           .select('*')
@@ -123,6 +126,10 @@ export const TrendingService = {
           .select('store_id, status, created_at')
           .eq('store_type', domain)
           .gte('created_at', thirtyDaysAgo),
+        supabase
+          .from('promotions')
+          .select('store_id, title, subtitle')
+          .eq('is_active', true),
       ]);
 
       if (!storesRes.error && storesRes.data && storesRes.data.length > 0) {
@@ -141,6 +148,17 @@ export const TrendingService = {
           }
         });
       }
+
+      if (promosRes.data && promosRes.data.length > 0) {
+        promosRes.data.forEach((p: any) => {
+          if (!p.store_id) return;
+          const label = p.title ? `${p.title.toUpperCase()} OFFER` : p.subtitle;
+          if (label) {
+            if (!storePromoMap[p.store_id]) storePromoMap[p.store_id] = [];
+            storePromoMap[p.store_id].push(label);
+          }
+        });
+      }
     } catch (e) {
       console.warn('[TrendingService] Failed to fetch stores from DB:', e);
     }
@@ -156,8 +174,17 @@ export const TrendingService = {
         rating: s.rating,
         order_count: s.ratingCount || 100,
         image_url: s.imageUrl,
+        banner_url: s.bannerUrl,
         description: s.cuisine,
+        description_ta: s.cuisineTa,
         address: s.address,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        min_order: s.minOrder,
+        delivery_time_mins: s.deliveryTimeMins,
+        delivery_time: s.deliveryTime,
+        offers: s.offers,
+        is_pure_veg: s.isPureVeg,
         is_active: true,
       }));
     }
@@ -197,6 +224,17 @@ export const TrendingService = {
       }
       const feeResult = CatalogService.calculateDeliveryFee(dist);
 
+      // Preserve authentic offers from DB promotions, fallback offers, or domain defaults
+      const liveOffers = storePromoMap[storeId];
+      const storeOffers =
+        liveOffers && liveOffers.length > 0
+          ? liveOffers
+          : Array.isArray(d.offers) && d.offers.length > 0
+          ? d.offers
+          : domain === 'grocery'
+          ? [`${d.delivery_time || feeResult.deliveryTime || '15 mins'} EXPRESS`]
+          : ['FLAT ₹50 OFF • Code: QUICKORA50'];
+
       const storeObj: Store = {
         id: d.id,
         name: d.name,
@@ -204,11 +242,11 @@ export const TrendingService = {
         category: d.store_type || domain,
         rating: rating,
         ratingCount: dbOrderCount + recentOrders || 120,
-        deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
-        deliveryTime: feeResult.deliveryTime,
+        deliveryTimeMins: d.delivery_time_mins || parseInt(feeResult.deliveryTime) || 20,
+        deliveryTime: d.delivery_time || feeResult.deliveryTime,
         deliveryFee: feeResult.deliveryFee,
         distanceKm: dist,
-        minOrder: 80,
+        minOrder: d.min_order ?? 80,
         cuisine:
           d.description ||
           (d.store_type === 'grocery'
@@ -228,7 +266,7 @@ export const TrendingService = {
         is_active: d.is_active,
         isActive: d.is_active,
         featured: true,
-        offers: ['Free delivery on orders above ₹199'],
+        offers: storeOffers,
         isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
       };
 

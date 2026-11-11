@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { OfferService, OfferItem } from '../../services/offerService';
+import { CatalogService } from '../../services/catalogService';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart } from '../../context/CartContext';
 import { Store } from '../../types';
@@ -8,7 +9,6 @@ import {
   Tag,
   Copy,
   Check,
-  ArrowRight,
   RefreshCw,
   AlertCircle,
   ShoppingBag,
@@ -32,7 +32,14 @@ export const OffersModal: React.FC<OffersModalProps> = ({
   onNavigateDomain,
 }) => {
   const { lang, t } = useLanguage();
-  const { applyCoupon, items: cartItems, setIsOpen: setCartOpen, appliedCoupon } = useCart();
+  const {
+    stageCoupon,
+    stagedCoupon,
+    items: cartItems,
+    store: cartStore,
+    setIsOpen: setCartOpen,
+    appliedCoupon,
+  } = useCart();
 
   const [domainFilter, setDomainFilter] = useState<'all' | 'food' | 'grocery'>(initialDomain);
   const [offers, setOffers] = useState<OfferItem[]>([]);
@@ -94,20 +101,44 @@ export const OffersModal: React.FC<OffersModalProps> = ({
     }
   };
 
-  const handleApplyCoupon = async (code: string) => {
-    if (cartItems.length === 0) {
+  const handleNavigateToOfferStore = async (item: OfferItem) => {
+    await stageCoupon(item.code, item.storeId);
+    if (item.storeId && onSelectStore) {
+      const store = await CatalogService.fetchStoreDetails(item.storeId);
+      if (store) {
+        onClose();
+        onSelectStore(store);
+        return;
+      }
+    }
+    onClose();
+    if (onNavigateDomain) {
+      onNavigateDomain(item.domain === 'grocery' ? 'grocery' : 'food');
+    }
+  };
+
+  const handleApplyCoupon = async (item: OfferItem) => {
+    const code = item.code;
+    const isForOtherStore = Boolean(
+      cartItems.length > 0 && item.storeId && cartStore?.id && cartStore.id !== item.storeId
+    );
+    if (cartItems.length === 0 || isForOtherStore) {
+      await stageCoupon(code, item.storeId);
       handleCopyCode(code);
       showToast(
         lang === 'ta'
-          ? `குறியீடு நகலெடுக்கப்பட்டது! பயன்படுத்த உங்கள் கூடையில் பொருட்களைச் சேர்க்கவும்.`
-          : `Code copied! Add items to your cart to apply.`,
-        'info'
+          ? `குறியீடு '${code}' தயாராக உள்ளது! கடைக்குச் செல்கிறது...`
+          : `Coupon '${code}' activated! Opening store...`,
+        'success'
       );
+      setTimeout(() => {
+        handleNavigateToOfferStore(item);
+      }, 450);
       return;
     }
 
-    const res = await applyCoupon(code);
-    if (res.success) {
+    const res = await stageCoupon(code, item.storeId);
+    if (res.success && !res.staged) {
       showToast(
         lang === 'ta'
           ? `கூப்பன் '${code}' கூடையில் பயன்படுத்தப்பட்டது!`
@@ -117,7 +148,18 @@ export const OffersModal: React.FC<OffersModalProps> = ({
       setTimeout(() => {
         onClose();
         setCartOpen(true);
-      }, 600);
+      }, 500);
+    } else if (res.staged) {
+      showToast(
+        res.message
+          ? `${res.message} (${code} active when eligible!)`
+          : `Coupon '${code}' staged for checkout!`,
+        'info'
+      );
+      setTimeout(() => {
+        onClose();
+        setCartOpen(true);
+      }, 650);
     } else {
       showToast(res.message || 'Could not apply coupon.', 'error');
     }
@@ -226,8 +268,9 @@ export const OffersModal: React.FC<OffersModalProps> = ({
           ) : (
             <div className="offers-cards-stack">
               {offers.map(item => {
-                const isFood = item.domain === 'food';
+                const isFood = item.domain !== 'grocery';
                 const isAlreadyApplied = appliedCoupon?.code === item.code;
+                const isStaged = !isAlreadyApplied && stagedCoupon === item.code;
                 const isCopied = copiedCode === item.code;
 
                 return (
@@ -279,13 +322,17 @@ export const OffersModal: React.FC<OffersModalProps> = ({
                           </div>
 
                           <button
-                            className={`offer-apply-btn ${isAlreadyApplied ? 'applied' : ''}`}
-                            onClick={() => handleApplyCoupon(item.code)}
+                            className={`offer-apply-btn ${isAlreadyApplied || isStaged ? 'applied' : ''}`}
+                            onClick={() => handleApplyCoupon(item)}
                           >
                             {isAlreadyApplied
                               ? lang === 'ta'
                                 ? 'பயன்படுத்தப்பட்டது ✓'
                                 : 'Applied ✓'
+                              : isStaged
+                              ? lang === 'ta'
+                                ? 'செயலில் ✓'
+                                : 'Activated ✓'
                               : lang === 'ta'
                               ? 'பயன்படுத்து'
                               : 'Apply'}
@@ -294,12 +341,9 @@ export const OffersModal: React.FC<OffersModalProps> = ({
                           {item.storeId && onSelectStore && (
                             <button
                               className="offer-shop-btn"
-                              onClick={() => {
-                                onClose();
-                                if (onNavigateDomain) onNavigateDomain('food');
-                              }}
+                              onClick={() => handleNavigateToOfferStore(item)}
                             >
-                              <span>{lang === 'ta' ? 'உணவகம்' : 'View Store'}</span>
+                              <span>{lang === 'ta' ? 'கடைக்குச் செல்' : 'View Store'}</span>
                               <ExternalLink size={12} style={{ marginLeft: 4 }} />
                             </button>
                           )}
