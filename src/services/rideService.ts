@@ -408,12 +408,26 @@ export const RideService = {
           const active = existingActive[0];
           const ageMs = Date.now() - new Date(active.created_at).getTime();
 
+          const pLat = active.pickup_location?.latitude;
+          const pLng = active.pickup_location?.longitude;
+          const dLat = active.drop_location?.latitude;
+          const dLng = active.drop_location?.longitude;
+          const isSameCoords =
+            pLat != null &&
+            pLng != null &&
+            dLat != null &&
+            dLng != null &&
+            calculateDistanceKm(Number(pLat), Number(pLng), payload.pickup.latitude, payload.pickup.longitude) < 0.05 &&
+            calculateDistanceKm(Number(dLat), Number(dLng), payload.drop.latitude, payload.drop.longitude) < 0.05;
+          const isSameAddress =
+            active.pickup_address === payload.pickup.address &&
+            active.drop_address === payload.drop.address;
+
           // Idempotently absorb pending ride created within last 45s for same route
           if (
             active.status === 'pending' &&
             ageMs < 45000 &&
-            active.pickup_address === payload.pickup.address &&
-            active.drop_address === payload.drop.address
+            (isSameCoords || isSameAddress)
           ) {
             return active as Ride;
           }
@@ -511,7 +525,7 @@ export const RideService = {
       try {
         const { data: driverData } = await supabase
           .from('users')
-          .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating')
+          .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating, current_lat, current_lng')
           .eq('id', ride.driver_id)
           .maybeSingle();
         if (driverData) {
@@ -521,6 +535,10 @@ export const RideService = {
           ride.driver_vehicle_type = driverData.vehicle_type || null;
           ride.driver_vehicle_number = driverData.vehicle_number || null;
           ride.driver_rating = driverData.driver_rating ?? driverData.rating ?? 4.9;
+          if ((driverData as any).current_lat != null && (driverData as any).current_lng != null) {
+            (ride as any).driver_lat = Number((driverData as any).current_lat);
+            (ride as any).driver_lng = Number((driverData as any).current_lng);
+          }
         }
       } catch {}
     }
@@ -542,7 +560,7 @@ export const RideService = {
       try {
         const { data: driverData } = await supabase
           .from('users')
-          .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating')
+          .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating, current_lat, current_lng')
           .eq('id', ride.driver_id)
           .maybeSingle();
         if (driverData) {
@@ -552,6 +570,10 @@ export const RideService = {
           ride.driver_vehicle_type = driverData.vehicle_type || null;
           ride.driver_vehicle_number = driverData.vehicle_number || null;
           ride.driver_rating = driverData.driver_rating ?? driverData.rating ?? 4.9;
+          if ((driverData as any).current_lat != null && (driverData as any).current_lng != null) {
+            (ride as any).driver_lat = Number((driverData as any).current_lat);
+            (ride as any).driver_lng = Number((driverData as any).current_lng);
+          }
         }
       } catch {}
     }
@@ -560,7 +582,7 @@ export const RideService = {
   },
 
   async cancelRide(rideId: string, reason = 'Cancelled by user', _userId?: string): Promise<{ success: boolean; error?: string }> {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('rides')
       .update({
         status: 'cancelled',
@@ -569,10 +591,17 @@ export const RideService = {
         updated_at: new Date().toISOString(),
       })
       .eq('id', rideId)
-      .in('status', ['pending', 'accepted', 'picked_up']);
+      .in('status', ['pending', 'accepted', 'picked_up'])
+      .select('id');
 
     if (error) {
       return { success: false, error: error.message };
+    }
+    if (!data || data.length === 0) {
+      return {
+        success: false,
+        error: 'Ride cannot be cancelled once the trip is in progress or completed.',
+      };
     }
     return { success: true };
   },
@@ -611,7 +640,35 @@ export const RideService = {
   },
 
   subscribeToRide(rideId: string, onUpdate: (r: Ride) => void, onLocationUpdate?: (coords: { lat: number; lng: number }) => void) {
-    const channelId = `ride_${rideId}_${Math.random().toString(36).substring(2, 7)}`;
+    // Deterministic channel ID so broadcast peers join the same room
+    const channelId = `ride_${rideId}`;
+    let driverChannel: ReturnType<typeof supabase.channel> | null = null;
+    let trackedDriverId: string | null = null;
+
+    const attachDriverLocationSub = (driverId?: string | null) => {
+      if (!driverId || !onLocationUpdate || trackedDriverId === driverId) return;
+      trackedDriverId = driverId;
+      if (driverChannel) {
+        supabase.removeChannel(driverChannel);
+      }
+      driverChannel = supabase
+        .channel(`driver_loc_${rideId}_${driverId}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'users', filter: 'id=eq.' + driverId },
+          (payload) => {
+            const row = payload.new as any;
+            if (row?.current_lat != null && row?.current_lng != null) {
+              onLocationUpdate({
+                lat: Number(row.current_lat),
+                lng: Number(row.current_lng),
+              });
+            }
+          }
+        )
+        .subscribe();
+    };
+
     const channel = supabase
       .channel(channelId)
       .on(
@@ -621,10 +678,11 @@ export const RideService = {
           if (payload.new) {
             const updated = payload.new as Ride;
             if (updated.driver_id) {
+              attachDriverLocationSub(updated.driver_id);
               try {
                 const { data: driverData } = await supabase
                   .from('users')
-                  .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating')
+                  .select('id, name, phone, avatar, vehicle_type, vehicle_number, rating, driver_rating, current_lat, current_lng')
                   .eq('id', updated.driver_id)
                   .maybeSingle();
                 if (driverData) {
@@ -634,6 +692,13 @@ export const RideService = {
                   updated.driver_vehicle_type = driverData.vehicle_type || null;
                   updated.driver_vehicle_number = driverData.vehicle_number || null;
                   updated.driver_rating = driverData.driver_rating ?? driverData.rating ?? 4.9;
+                  if ((driverData as any).current_lat != null && (driverData as any).current_lng != null) {
+                    const lat = Number((driverData as any).current_lat);
+                    const lng = Number((driverData as any).current_lng);
+                    (updated as any).driver_lat = lat;
+                    (updated as any).driver_lng = lng;
+                    onLocationUpdate?.({ lat, lng });
+                  }
                 }
               } catch {}
             }
@@ -642,14 +707,17 @@ export const RideService = {
         }
       )
       .on('broadcast', { event: 'location' }, ({ payload }) => {
-        if (payload?.lat && payload?.lng && onLocationUpdate) {
-          onLocationUpdate({ lat: payload.lat, lng: payload.lng });
+        if (payload?.lat != null && payload?.lng != null && onLocationUpdate) {
+          onLocationUpdate({ lat: Number(payload.lat), lng: Number(payload.lng) });
         }
       })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
+      if (driverChannel) {
+        supabase.removeChannel(driverChannel);
+      }
     };
   },
 

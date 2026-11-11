@@ -71,11 +71,31 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
   const olaMapInstanceRef = useRef<any>(null);
   const olaMapsSdkRef = useRef<any>(null);
   const driverMarkerRef = useRef<any>(null);
+  const pickupMarkerRef = useRef<any>(null);
+  const dropMarkerRef = useRef<any>(null);
+  const isTamilRef = useRef(isTamil);
+  isTamilRef.current = isTamil;
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [revealingOtp, setRevealingOtp] = useState(false);
+
+  // Persist OTP locally whenever available from DB
+  useEffect(() => {
+    if (currentRide?.id && currentRide?.otp_code && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`@ride_otp_${currentRide.id}`, String(currentRide.otp_code));
+      } catch {}
+    }
+  }, [currentRide?.id, currentRide?.otp_code]);
 
   // 1. Initial full fetch & Real-time Supabase Subscription
   useEffect(() => {
     RideService.getRideById(initialRide.id).then(r => {
-      if (r) setCurrentRide(r);
+      if (r) {
+        setCurrentRide(r);
+        if ((r as any).driver_lat != null && (r as any).driver_lng != null) {
+          setDriverLocation({ lat: Number((r as any).driver_lat), lng: Number((r as any).driver_lng) });
+        }
+      }
     });
 
     const unsub = RideService.subscribeToRide(
@@ -88,13 +108,16 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
       }
     );
 
-    // 15s Fallback Polling
+    // 15s Fallback Polling (also refreshes live driver coordinates from users table)
     const pollInterval = setInterval(() => {
       RideService.getRideById(initialRide.id).then(r => {
         if (r) {
+          if ((r as any).driver_lat != null && (r as any).driver_lng != null) {
+            setDriverLocation({ lat: Number((r as any).driver_lat), lng: Number((r as any).driver_lng) });
+          }
           setCurrentRide(prev => {
-            if (prev.status !== r.status || prev.driver_id !== r.driver_id) {
-              return r;
+            if (prev.status !== r.status || prev.driver_id !== r.driver_id || prev.otp_code !== r.otp_code) {
+              return { ...prev, ...r };
             }
             return prev;
           });
@@ -115,7 +138,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     }
   }, [currentRide.status, currentRide.is_reviewed]);
 
-  // 3. Genuine Ola Maps in Active Ride Tracker
+  // 3. Genuine Ola Maps in Active Ride Tracker (does NOT tear down on language toggle)
   useEffect(() => {
     if (!trackerMapRef.current) return;
 
@@ -131,6 +154,9 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           try { olaMapInstanceRef.current.remove(); } catch {}
           olaMapInstanceRef.current = null;
         }
+        driverMarkerRef.current = null;
+        pickupMarkerRef.current = null;
+        dropMarkerRef.current = null;
 
         const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
         olaMapsSdkRef.current = olaMaps;
@@ -153,10 +179,10 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           const pEl = document.createElement('div');
           pEl.className = 'ola-pill-marker-container';
           pEl.innerHTML = `
-            <div class="ola-marker-pill-badge pickup-pill-color">● ${isTamil ? 'தொடக்க இடம்' : 'Pickup'}</div>
+            <div class="ola-marker-pill-badge pickup-pill-color">● ${isTamilRef.current ? 'தொடக்க இடம்' : 'Pickup'}</div>
             <div class="ola-marker-pin-dot pickup-dot-color"></div>
           `;
-          olaMaps.addMarker({ element: pEl, anchor: 'bottom' })
+          pickupMarkerRef.current = olaMaps.addMarker({ element: pEl, anchor: 'bottom' })
             .setLngLat([pLng, pLat])
             .addTo(map);
 
@@ -164,10 +190,10 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           const dEl = document.createElement('div');
           dEl.className = 'ola-pill-marker-container';
           dEl.innerHTML = `
-            <div class="ola-marker-pill-badge drop-pill-color">● ${isTamil ? 'இலக்கு' : 'Drop'}</div>
+            <div class="ola-marker-pill-badge drop-pill-color">● ${isTamilRef.current ? 'இலக்கு' : 'Drop'}</div>
             <div class="ola-marker-pin-dot drop-dot-color"></div>
           `;
-          olaMaps.addMarker({ element: dEl, anchor: 'bottom' })
+          dropMarkerRef.current = olaMaps.addMarker({ element: dEl, anchor: 'bottom' })
             .setLngLat([dLng, dLat])
             .addTo(map);
 
@@ -251,8 +277,15 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     currentRide.pickup_location?.longitude,
     currentRide.drop_location?.latitude,
     currentRide.drop_location?.longitude,
-    isTamil,
   ]);
+
+  // Update marker labels in-place when language changes without rebuilding the map
+  useEffect(() => {
+    const pBadge = pickupMarkerRef.current?.getElement?.()?.querySelector?.('.ola-marker-pill-badge');
+    if (pBadge) pBadge.textContent = `● ${isTamil ? 'தொடக்க இடம்' : 'Pickup'}`;
+    const dBadge = dropMarkerRef.current?.getElement?.()?.querySelector?.('.ola-marker-pill-badge');
+    if (dBadge) dBadge.textContent = `● ${isTamil ? 'இலக்கு' : 'Drop'}`;
+  }, [isTamil]);
 
   // Update driver live marker on Ola Maps when driver coordinates change
   useEffect(() => {
@@ -279,30 +312,65 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     }
   }, [driverLocation]);
 
+  const canCancelRide = ['pending', 'accepted', 'picked_up'].includes(currentRide.status);
+
   const handleCancelConfirm = async () => {
+    if (cancelling) return;
     setCancelling(true);
-    await RideService.cancelRide(currentRide.id, selectedCancelReason, user?.id);
+    setCancelError(null);
+    const res = await RideService.cancelRide(currentRide.id, selectedCancelReason, user?.id);
     setCancelling(false);
+    if (!res.success) {
+      setCancelError(
+        res.error ||
+          (isTamil
+            ? 'பயணம் ஏற்கனவே தொடங்கிவிட்டதால் ரத்து செய்ய முடியாது.'
+            : 'Ride cannot be cancelled once the trip is in progress.')
+      );
+      const fresh = await RideService.getRideById(currentRide.id);
+      if (fresh) setCurrentRide(prev => ({ ...prev, ...fresh }));
+      return;
+    }
     setShowCancelModal(false);
     onCancelled();
   };
 
   const handleRatingSubmit = async () => {
+    if (ratingSubmitting) return;
     if (!currentRide.driver_id || !user?.id) {
       setShowRatingModal(false);
       return;
     }
     setRatingSubmitting(true);
-    await RideService.rateTrip(currentRide.id, user.id, currentRide.driver_id, selectedRating, ratingComment);
-    setRatingSubmitting(false);
-    setShowRatingModal(false);
-    setCurrentRide(prev => ({ ...prev, is_reviewed: true }));
+    try {
+      await RideService.rateTrip(currentRide.id, user.id, currentRide.driver_id, selectedRating, ratingComment);
+      setShowRatingModal(false);
+      setCurrentRide(prev => ({ ...prev, is_reviewed: true }));
+    } finally {
+      setRatingSubmitting(false);
+    }
+  };
+
+  const handleRevealOtp = async () => {
+    if (revealingOtp || !currentRide?.id) return;
+    setRevealingOtp(true);
+    try {
+      const fresh = await RideService.getRideById(currentRide.id);
+      if (fresh?.otp_code) {
+        setCurrentRide(prev => ({ ...prev, otp_code: fresh.otp_code }));
+        try {
+          localStorage.setItem(`@ride_otp_${currentRide.id}`, String(fresh.otp_code));
+        } catch {}
+      }
+    } finally {
+      setRevealingOtp(false);
+    }
   };
 
   const statusInfo = (currentRide?.status && STATUS_MAP[currentRide.status]) || STATUS_MAP.pending;
   const localOtp = (typeof window !== 'undefined' && currentRide?.id) ? localStorage.getItem(`@ride_otp_${currentRide.id}`) : null;
-  const otpCode = String(currentRide?.otp_code || localOtp || '1234');
-  const otpDigits = otpCode.split('');
+  const resolvedOtp = String(currentRide?.otp_code || localOtp || '').trim();
+  const otpDigits = resolvedOtp ? resolvedOtp.split('') : ['•', '•', '•', '•'];
 
   return (
     <div className="active-ride-container">
@@ -342,7 +410,9 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
         )}
 
         {/* 4-Digit OTP Display Card (Android 1:1 Parity) */}
-        {currentRide.otp_code && currentRide.status !== 'completed' && currentRide.status !== 'cancelled' && (
+        {(resolvedOtp || ['pending', 'accepted', 'picked_up'].includes(currentRide.status)) &&
+          currentRide.status !== 'completed' &&
+          currentRide.status !== 'cancelled' && (
           <div className="otp-display-card">
             <div className="otp-header">
               <ShieldCheck size={18} color="#9E00B5" />
@@ -355,6 +425,19 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
                 </div>
               ))}
             </div>
+            {!resolvedOtp && (
+              <button
+                type="button"
+                className="keep-ride-btn"
+                style={{ marginTop: 8, padding: '6px 14px', fontSize: 12 }}
+                onClick={handleRevealOtp}
+                disabled={revealingOtp}
+              >
+                {revealingOtp
+                  ? isTamil ? 'ஏற்றுகிறது...' : 'Loading OTP...'
+                  : isTamil ? 'OTP எண்ணை காண்க' : 'Reveal OTP'}
+              </button>
+            )}
             <span className="otp-hint-text">
               {isTamil
                 ? 'டிரைவர் வந்ததும், வாகனத்தில் ஏறிய பிறகு இந்த 4-இலக்க OTP எண்ணைக் கூறவும்.'
@@ -449,10 +532,13 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
             <span className="fare-value">₹{currentRide.fare}</span>
           </div>
 
-          {currentRide.status !== 'completed' && currentRide.status !== 'cancelled' && (
+          {canCancelRide && (
             <button
               className="cancel-trigger-btn"
-              onClick={() => setShowCancelModal(true)}
+              onClick={() => {
+                setCancelError(null);
+                setShowCancelModal(true);
+              }}
             >
               {isTamil ? 'பயணத்தை ரத்து செய்க' : 'Cancel Ride'}
             </button>
@@ -482,6 +568,13 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
                 <X size={18} />
               </button>
             </div>
+
+            {cancelError && (
+              <div className="alert-banner warning" style={{ margin: '8px 0' }}>
+                <AlertTriangle size={16} />
+                <span>{cancelError}</span>
+              </div>
+            )}
 
             <div className="cancel-reasons-list">
               {CANCEL_REASONS.map((reason, idx) => (

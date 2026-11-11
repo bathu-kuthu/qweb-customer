@@ -159,6 +159,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const vehicleMarkerRef = useRef<any>(null);
   const isMapLoadedRef = useRef(false);
   const hasFetchedGpsRef = useRef(false);
+  const resolvedGpsRef = useRef<{ lat: number; lng: number; fallbackName: string } | null>(null);
+  const mapSelectStateRef = useRef<{ isSelecting: boolean; target: 'pickup' | 'drop' }>({
+    isSelecting: false,
+    target: 'pickup',
+  });
+  mapSelectStateRef.current = { isSelecting: isMapSelecting, target: mapSelectTarget };
 
   // ── Auto-Fetch Live Browser Geolocation on Mount ──
   useEffect(() => {
@@ -175,6 +181,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         try {
           const addr = await olaMapsService.reverseGeocode(lat, lng);
           const shortName = typeof addr === 'string' && addr.trim() ? addr.split(',')[0].trim() : 'Current Location';
+          resolvedGpsRef.current = { lat, lng, fallbackName: shortName };
           const closest = getClosestPoi(pois, lat, lng);
           const isVeryClose = closest && calculateDistanceKm(lat, lng, closest.lat, closest.lng) < 0.2;
           const name = isVeryClose ? closest.name : shortName;
@@ -196,6 +203,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
             });
           }
         } catch {
+          resolvedGpsRef.current = { lat, lng, fallbackName: 'Current Location' };
           setPickupPoi({
             name: 'Current Location',
             nameTa: 'தற்போதைய இடம்',
@@ -216,6 +224,27 @@ export const TransportView: React.FC<TransportViewProps> = ({
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-snap GPS pickup to closest named POI once live Supabase POIs finish loading
+  useEffect(() => {
+    const gps = resolvedGpsRef.current;
+    if (!gps || pois.length === 0) return;
+    const closest = getClosestPoi(pois, gps.lat, gps.lng);
+    if (closest && calculateDistanceKm(gps.lat, gps.lng, closest.lat, closest.lng) < 0.2) {
+      setPickupPoi(prev => {
+        if (Math.abs(prev.lat - gps.lat) < 0.0001 && Math.abs(prev.lng - gps.lng) < 0.0001 && prev.name !== closest.name) {
+          return {
+            name: closest.name,
+            nameTa: closest.nameTa || closest.name,
+            lat: gps.lat,
+            lng: gps.lng,
+          };
+        }
+        return prev;
+      });
+    }
   }, [pois]);
 
   const pickupPoint: LocationPoint = {
@@ -266,9 +295,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
       return;
     }
 
-    // 1. Instant Preliminary Fare
+    // 1. Instant Preliminary Fare (baseDist already includes 1.4x road curvature factor)
     const configs = await FeeConfigService.getAllTransportConfigs();
-    const estDist = parseFloat((baseDist * 1.35).toFixed(2));
+    const estDist = parseFloat(baseDist.toFixed(2));
     const estDur = Math.max(2, Math.round(estDist * 2.5));
     const initialFaresMap: Record<string, FareState> = {};
 
@@ -593,12 +622,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 lng: Number(props.lng) || coords[0],
               };
 
-              if (isMapSelecting && mapSelectTarget === 'pickup') {
+              if (mapSelectStateRef.current.isSelecting && mapSelectStateRef.current.target === 'pickup') {
                 setPickupPoi(clickedPoi);
                 setIsMapSelecting(false);
               } else {
                 setDropPoi(clickedPoi);
-                if (isMapSelecting) setIsMapSelecting(false);
+                if (mapSelectStateRef.current.isSelecting) setIsMapSelecting(false);
               }
             };
 
@@ -639,20 +668,27 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 .setLngLat([dropPoi.lng, dropPoi.lat])
                 .addTo(map);
 
+              const routePts = routeData && routeData.coords.length >= 2
+                ? routeData.coords
+                : [[pickupPoi.lat, pickupPoi.lng], [dropPoi.lat, dropPoi.lng]];
+              const midIdx = Math.floor(routePts.length / 2);
+              const midCoord = routePts[midIdx] || [(pickupPoi.lat + dropPoi.lat) / 2, (pickupPoi.lng + dropPoi.lng) / 2];
+              const prevCoord = routePts[Math.max(0, midIdx - 1)] || [pickupPoi.lat, pickupPoi.lng];
+              const nextCoord = routePts[Math.min(routePts.length - 1, midIdx + 1)] || [dropPoi.lat, dropPoi.lng];
+              const bearingDeg = Math.round((Math.atan2(nextCoord[1] - prevCoord[1], nextCoord[0] - prevCoord[0]) * 180) / Math.PI - 90);
+
               const vEl = document.createElement('div');
               vEl.className = 'ola-vehicle-route-marker';
               vEl.innerHTML = `
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="ola-vehicle-route-svg" style="transform: rotate(${bearingDeg}deg)" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="18.5" cy="17.5" r="3.5"/>
                   <circle cx="5.5" cy="17.5" r="3.5"/>
                   <circle cx="15" cy="5" r="1"/>
                   <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
                 </svg>
               `;
-              const midLng = (pickupPoi.lng + dropPoi.lng) / 2;
-              const midLat = (pickupPoi.lat + dropPoi.lat) / 2;
               vehicleMarkerRef.current = olaMaps.addMarker({ element: vEl, anchor: 'center' })
-                .setLngLat([midLng, midLat])
+                .setLngLat([midCoord[1], midCoord[0]])
                 .addTo(map);
 
               map.fitBounds([
@@ -740,27 +776,33 @@ export const TransportView: React.FC<TransportViewProps> = ({
         }
       } catch { }
 
-      // 4. Update Midpoint Vehicle Marker
+      // 4. Update Midpoint Vehicle Marker along actual road polyline & orient to road bearing
+      const midIdx = Math.floor(geoCoords.length / 2);
+      const midPoint = geoCoords[midIdx] || [(pickupPoi.lng + dropPoi.lng) / 2, (pickupPoi.lat + dropPoi.lat) / 2];
+      const prevPt = geoCoords[Math.max(0, midIdx - 1)] || [pickupPoi.lng, pickupPoi.lat];
+      const nextPt = geoCoords[Math.min(geoCoords.length - 1, midIdx + 1)] || [dropPoi.lng, dropPoi.lat];
+      const bearingDeg = Math.round((Math.atan2(nextPt[0] - prevPt[0], nextPt[1] - prevPt[1]) * 180) / Math.PI - 90);
+
       if (!vehicleMarkerRef.current && olaMapsSdkRef.current) {
         const vEl = document.createElement('div');
         vEl.className = 'ola-vehicle-route-marker';
         vEl.innerHTML = `
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="ola-vehicle-route-svg" style="transform: rotate(${bearingDeg}deg)" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9E00B5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18.5" cy="17.5" r="3.5"/>
             <circle cx="5.5" cy="17.5" r="3.5"/>
             <circle cx="15" cy="5" r="1"/>
             <path d="M12 17.5V14l-3-3 4-3 2 3h2"/>
           </svg>
         `;
-        const midLng = (pickupPoi.lng + dropPoi.lng) / 2;
-        const midLat = (pickupPoi.lat + dropPoi.lat) / 2;
         vehicleMarkerRef.current = olaMapsSdkRef.current.addMarker({ element: vEl, anchor: 'center' })
-          .setLngLat([midLng, midLat])
+          .setLngLat(midPoint)
           .addTo(map);
       } else if (vehicleMarkerRef.current) {
-        const midIdx = Math.floor(geoCoords.length / 2);
-        const midPoint = geoCoords[midIdx] || [(pickupPoi.lng + dropPoi.lng) / 2, (pickupPoi.lat + dropPoi.lat) / 2];
         vehicleMarkerRef.current.setLngLat(midPoint);
+        const svgEl = vehicleMarkerRef.current.getElement?.()?.querySelector?.('svg');
+        if (svgEl) {
+          (svgEl as HTMLElement).style.transform = `rotate(${bearingDeg}deg)`;
+        }
       }
 
       // 5. Smoothly fit map view to route bounds
@@ -859,23 +901,29 @@ export const TransportView: React.FC<TransportViewProps> = ({
           setMapPickAddress(`${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`);
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (activeAbortController === controller && !controller.signal.aborted) {
           setIsReverseGeocoding(false);
         }
       }
     };
 
-    updateCenter();
+    const scheduleUpdate = (delayMs = 350) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(updateCenter, delayMs);
+    };
+
+    // Debounce initial settle after flyTo animation begins
+    scheduleUpdate(250);
 
     const onMove = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(updateCenter, 350);
+      scheduleUpdate(350);
     };
 
     map.on('moveend', onMove);
     return () => {
       if (timer) clearTimeout(timer);
       if (activeAbortController) activeAbortController.abort();
+      setIsReverseGeocoding(false);
       map.off('moveend', onMove);
     };
   }, [isMapSelecting]);
@@ -1058,10 +1106,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const handleOpenMapSelect = () => {
     setSearchModalOpen(false);
     setMapSelectTarget(searchTarget);
+
+    // Center map on currently selected point and pre-seed address immediately
+    const targetPoi = searchTarget === 'pickup' ? pickupPoi : (dropPoi || pickupPoi);
+    if (targetPoi) {
+      setMapPickCoords({ lat: targetPoi.lat, lng: targetPoi.lng });
+      setMapPickAddress(isTamil && targetPoi.nameTa ? targetPoi.nameTa : targetPoi.name);
+    }
     setIsMapSelecting(true);
 
-    // Center map on currently selected point
-    const targetPoi = searchTarget === 'pickup' ? pickupPoi : (dropPoi || pickupPoi);
     if (olaMapInstanceRef.current && targetPoi) {
       olaMapInstanceRef.current.flyTo({
         center: [targetPoi.lng, targetPoi.lat],
@@ -1139,11 +1192,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
     const isLogistics = selectedVehicle.category === 'logistics';
     if (isLogistics) {
       const cleanReceiver = receiverPhone.replace(/\D/g, '').slice(-10);
-      if (cleanReceiver.length !== 10) {
+      if (!/^[6-9]\d{9}$/.test(cleanReceiver)) {
         setStatusMessage(
           isTamil
-            ? 'சரக்கு சேவைக்கு பெறுநரின் 10 இலக்க தொலைபேசி எண்ணை உள்ளிடவும்'
-            : 'Please enter recipient 10-digit mobile number for logistics tracking'
+            ? 'சரக்கு சேவைக்கு பெறுநரின் சரியான 10 இலக்க கைபேசி எண்ணை (6-9 இல் தொடங்கும்) உள்ளிடவும்'
+            : 'Please enter a valid 10-digit Indian mobile number (starting with 6–9) for logistics tracking'
         );
         return;
       }

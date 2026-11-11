@@ -76,7 +76,9 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
         setMessages(history);
         setLoading(false);
         setTimeout(() => scrollToBottom(false), 50);
-        RideChatService.markAsRead(rideId, user.id);
+        if (user?.id && history.some((m) => m.sender_id !== user.id && !m.is_read)) {
+          RideChatService.markAsRead(rideId, user.id);
+        }
       }
     });
 
@@ -88,9 +90,20 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
         const newMsg = payload.new;
         setMessages((prev) => {
           if (prev.some((m) => m.id === newMsg.id)) return prev;
+          const optIdx = prev.findIndex(
+            (m) =>
+              m.id.startsWith('temp_') &&
+              m.sender_id === newMsg.sender_id &&
+              m.message === newMsg.message
+          );
+          if (optIdx !== -1) {
+            const next = [...prev];
+            next[optIdx] = newMsg;
+            return next;
+          }
           return [...prev, newMsg];
         });
-        if (newMsg.sender_id !== user.id) {
+        if (user?.id && newMsg.sender_id !== user.id) {
           RideChatService.markAsRead(rideId, user.id);
         }
       } else if (payload.eventType === 'UPDATE') {
@@ -104,8 +117,8 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
       }
     });
 
-    // 3. Presence subscription for typing indicator
-    const channelId = `chat_presence_${rideId}_${Math.random().toString(36).substring(7)}`;
+    // 3. Presence subscription for typing indicator (shared room per ride)
+    const channelId = `chat_presence_${rideId}`;
     const presenceChannel = supabase.channel(channelId, {
       config: { presence: { key: user.id } },
     });
@@ -181,20 +194,48 @@ export const InRideChatModal: React.FC<InRideChatModalProps> = ({
     setSendError(null);
     updateTypingStatus(false);
 
-    const role: 'driver' | 'customer' = (user as any).is_driver ? 'driver' : 'customer';
+    const role: 'driver' | 'customer' =
+      otherPersonRole === 'driver'
+        ? 'customer'
+        : otherPersonRole === 'customer'
+        ? 'driver'
+        : (user as any)?.role === 'driver' || (user as any)?.is_driver
+        ? 'driver'
+        : 'customer';
+
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const optimisticMsg: RideChatMessage = {
+      id: tempId,
+      ride_id: rideId,
+      sender_id: user.id,
+      sender_role: role,
+      message: trimmed,
+      created_at: new Date().toISOString(),
+      is_read: false,
+    };
+
+    setInputText('');
+    setMessages((prev) => [...prev, optimisticMsg]);
+
     const result = await RideChatService.sendMessage(rideId, user.id, role, trimmed);
 
     setSending(false);
 
     if (result.ok) {
-      setInputText('');
       if (result.data) {
+        const confirmed = result.data;
         setMessages((prev) => {
-          if (prev.some((m) => m.id === result.data!.id)) return prev;
-          return [...prev, result.data!];
+          // If realtime already replaced or inserted the confirmed row, remove any lingering temp row
+          if (prev.some((m) => m.id === confirmed.id)) {
+            return prev.filter((m) => m.id !== tempId);
+          }
+          return prev.map((m) => (m.id === tempId ? confirmed : m));
         });
       }
     } else {
+      // Roll back optimistic message and restore input text on failure
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setInputText(trimmed);
       const isOffline =
         result.error?.toLowerCase().includes('internet') ||
         result.error?.toLowerCase().includes('network') ||

@@ -170,14 +170,15 @@ export class RideChatService {
    * Mark unread messages as read for a given ride & recipient.
    */
   static async markAsRead(rideId: string, recipientId: string): Promise<void> {
-    if (!rideId || !recipientId) return;
+    if (!rideId || typeof rideId !== 'string' || !rideId.trim()) return;
+    if (!recipientId || typeof recipientId !== 'string' || !recipientId.trim()) return;
 
     try {
       const { error } = await supabase
         .from('messages')
         .update({ is_read: true })
-        .eq('ride_id', rideId)
-        .neq('sender_id', recipientId)
+        .eq('ride_id', rideId.trim())
+        .neq('sender_id', recipientId.trim())
         .eq('is_read', false);
 
       if (error) {
