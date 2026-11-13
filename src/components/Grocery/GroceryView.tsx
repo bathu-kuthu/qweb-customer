@@ -4,7 +4,7 @@ import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { CatalogService, Promotion } from '../../services/catalogService';
 import { TrendingService } from '../../services/trendingService';
-import { Store, DomainType } from '../../types';
+import { Store, DomainType, CatalogItem } from '../../types';
 import { isInsideServiceZone, ZONE_RADIUS_KM } from '../../utils/serviceZone';
 import { StoreMenuView } from '../Food/StoreMenuView';
 import './GroceryView.css';
@@ -60,19 +60,55 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   // Internal store menu state (fallback when parent does not manage activeStoreForMenu)
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
 
-  // Search & Filter state
-  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearchQuery.trim());
-  const [activeFilter, setActiveFilter] = useState<'all' | 'open' | 'fast' | 'free_delivery' | 'top_rated' | 'pure_veg'>('all');
+  // Search & Filter state (persisted in sessionStorage across store navigation)
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    if (initialSearchQuery) return initialSearchQuery;
+    try {
+      const saved = sessionStorage.getItem('quickora_grocery_filter_state');
+      return saved ? JSON.parse(saved).searchQuery || '' : '';
+    } catch {
+      return '';
+    }
+  });
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchQuery.trim());
+  const [activeFilter, setActiveFilter] = useState<'all' | 'open' | 'fast' | 'free_delivery' | 'top_rated' | 'pure_veg'>(() => {
+    try {
+      const saved = sessionStorage.getItem('quickora_grocery_filter_state');
+      return saved ? JSON.parse(saved).activeFilter || 'all' : 'all';
+    } catch {
+      return 'all';
+    }
+  });
 
   // Live Data States
   const [stores, setStores] = useState<Store[]>([]);
+  const [groceryItems, setGroceryItems] = useState<CatalogItem[]>(() => CatalogService.getItemsByDomain('grocery'));
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const promoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const promoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Sync external initialSearchQuery updates (e.g. from Home search bar)
+  useEffect(() => {
+    if (initialSearchQuery !== undefined && initialSearchQuery.trim() !== '') {
+      setSearchQuery(initialSearchQuery);
+      setDebouncedSearch(initialSearchQuery.trim());
+    }
+  }, [initialSearchQuery]);
+
+  // Persist search & filter state across StoreMenuView navigation
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        'quickora_grocery_filter_state',
+        JSON.stringify({ searchQuery, activeFilter })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [searchQuery, activeFilter]);
 
   // Debounce search query (250ms)
   useEffect(() => {
@@ -89,9 +125,10 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
       const userLat = deliveryLocation?.lat ?? 11.3530;
       const userLng = deliveryLocation?.lng ?? 77.1610;
 
-      const [fetchedStores, fetchedPromos] = await Promise.all([
+      const [fetchedStores, fetchedPromos, fetchedItems] = await Promise.all([
         CatalogService.fetchLiveStores('grocery', userLat, userLng),
         CatalogService.fetchLivePromotions('grocery'),
+        CatalogService.fetchLiveItems(undefined, 'grocery'),
       ]);
 
       // Calculate accurate real-time distance and delivery fee for each store
@@ -101,21 +138,26 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
           dist = CatalogService.calculateDistance(userLat, userLng, Number(s.latitude), Number(s.longitude));
         }
         const feeInfo = CatalogService.calculateDeliveryFee(dist);
+        const hasFreeDeliveryOffer = s.offers?.some(o => /^free\s+delivery$/i.test(o.trim()));
         return {
           ...s,
           distanceKm: dist,
-          deliveryFee: feeInfo.deliveryFee,
+          deliveryFee: s.deliveryFee === 0 || hasFreeDeliveryOffer ? 0 : feeInfo.deliveryFee,
           deliveryTime: feeInfo.deliveryTime || s.deliveryTime || '15-20 mins',
         };
       });
 
       setStores(mapped);
       setPromotions(fetchedPromos || []);
+      if (fetchedItems && fetchedItems.length > 0) {
+        setGroceryItems(fetchedItems);
+      }
     } catch (err) {
       console.warn('[GroceryView] Error loading live grocery stores, using local fallback:', err);
       const fallbackStores = CatalogService.getStores('grocery');
       setStores(fallbackStores);
       setPromotions(CatalogService.getPromotions('grocery'));
+      setGroceryItems(CatalogService.getItemsByDomain('grocery'));
     } finally {
       setLoading(false);
     }
@@ -125,18 +167,21 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     loadGroceryStores();
   }, [loadGroceryStores]);
 
-  // Auto-rotate promotional banners every 5 seconds if multiple exist
+  // Clamp promo index when promotions array length changes
+  const safePromoIndex = promotions.length > 0 ? currentPromoIndex % promotions.length : 0;
+
+  // Auto-rotate promotional banners every 5 seconds (resets timer on manual dot click)
   useEffect(() => {
     if (promotions.length <= 1) return;
 
-    promoTimerRef.current = setInterval(() => {
+    promoTimerRef.current = setTimeout(() => {
       setCurrentPromoIndex((prev) => (prev + 1) % promotions.length);
     }, 5000);
 
     return () => {
-      if (promoTimerRef.current) clearInterval(promoTimerRef.current);
+      if (promoTimerRef.current) clearTimeout(promoTimerRef.current);
     };
-  }, [promotions.length]);
+  }, [promotions.length, safePromoIndex]);
 
   // Copy & stage promo coupon code with instant visual feedback
   const handleCopyCode = (code: string, e: React.MouseEvent) => {
@@ -165,16 +210,41 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     });
   }, [stores, deliveryLocation]);
 
+  // Index grocery catalog items by storeId for item-level search
+  const storeItemsMap = useMemo(() => {
+    const map = new Map<string, CatalogItem[]>();
+    for (const item of groceryItems) {
+      if (!item.storeId) continue;
+      const list = map.get(item.storeId) || [];
+      list.push(item);
+      map.set(item.storeId, list);
+    }
+    return map;
+  }, [groceryItems]);
+
   const filteredStores = useMemo(() => {
     return eligibleStores.filter((store) => {
-      // 2. Search query matches store name, Tamil name, specialties/cuisine, or address
+      // 2. Search query matches store name, Tamil name, specialties/cuisine, address, OR stocked grocery items
       const q = debouncedSearch.toLowerCase();
+      const storeItems = storeItemsMap.get(store.id) || [];
+      const matchesItem = q
+        ? storeItems.some(
+            (it) =>
+              it.name.toLowerCase().includes(q) ||
+              (it.nameTa && it.nameTa.toLowerCase().includes(q)) ||
+              (it.category && it.category.toLowerCase().includes(q)) ||
+              (it.description && it.description.toLowerCase().includes(q))
+          )
+        : false;
+
       const matchesSearch =
         !q ||
         store.name.toLowerCase().includes(q) ||
         (store.nameTa && store.nameTa.toLowerCase().includes(q)) ||
         (store.cuisine && store.cuisine.toLowerCase().includes(q)) ||
-        (store.address && store.address.toLowerCase().includes(q));
+        (store.cuisineTa && store.cuisineTa.toLowerCase().includes(q)) ||
+        (store.address && store.address.toLowerCase().includes(q)) ||
+        matchesItem;
 
       if (!matchesSearch) return false;
 
@@ -187,7 +257,10 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
         return timeMins <= 20;
       }
       if (activeFilter === 'free_delivery') {
-        return !store.deliveryFee || store.deliveryFee === 0;
+        const hasFreeOffer = Boolean(
+          store.offers && store.offers.some((o) => o.toLowerCase().includes('free delivery'))
+        );
+        return store.deliveryFee === 0 || hasFreeOffer;
       }
       if (activeFilter === 'top_rated') {
         return (store.rating || 0) >= 4.8;
@@ -198,9 +271,11 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
 
       return true;
     });
-  }, [eligibleStores, debouncedSearch, activeFilter]);
+  }, [eligibleStores, debouncedSearch, activeFilter, storeItemsMap]);
 
   const handleSelectStoreInternal = (store: Store) => {
+    const isStoreOpen = store.is_active !== false && store.isActive !== false;
+    if (!isStoreOpen) return;
     TrendingService.recordStoreVisit(store.id);
     if (onSelectStore) {
       onSelectStore(store);
@@ -210,7 +285,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   };
 
   const currentAddress = deliveryLocation?.address || 'Plot 24, Gandhi Nagar, Punjai Puliyampatti';
-  const activePromo = promotions[currentPromoIndex] || promotions[0];
+  const activePromo = promotions[safePromoIndex] || promotions[0];
 
   // If a store menu is actively opened internally, render StoreMenuView with back handler
   if (selectedStore) {
@@ -290,6 +365,12 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                 <div
                   className="grocery-voucher-capsule"
                   onClick={(e) => handleCopyCode(activePromo.code, e)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleCopyCode(activePromo.code, e as any);
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
                   title="Click to copy coupon code"
@@ -334,7 +415,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                   <button
                     key={p.id || idx}
                     type="button"
-                    className={`grocery-dot-btn ${idx === currentPromoIndex ? 'active' : ''}`}
+                    className={`grocery-dot-btn ${idx === safePromoIndex ? 'active' : ''}`}
                     onClick={() => setCurrentPromoIndex(idx)}
                     aria-label={`Go to slide ${idx + 1}`}
                   />
@@ -624,7 +705,13 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                       {/* Store CTA Footer */}
                       <div className="grocery-store-footer">
                         <span className="grocery-store-cta-text">
-                          {lang === 'ta' ? 'கடையைத் திறந்து பொருட்களைப் பார்க்கவும்' : 'Enter Store & Browse Aisles'}
+                          {!isOpen
+                            ? lang === 'ta'
+                              ? 'தற்போது மூடப்பட்டுள்ளது'
+                              : 'Currently Closed'
+                            : lang === 'ta'
+                            ? 'கடையைத் திறந்து பொருட்களைப் பார்க்கவும்'
+                            : 'Enter Store & Browse Aisles'}
                         </span>
                         <div className="grocery-store-cta-circle">
                           <ChevronRight size={16} />
@@ -644,6 +731,12 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
         <aside
           className="grocery-cart-hud-floating"
           onClick={() => openCartDrawer(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openCartDrawer(true);
+            }
+          }}
           role="button"
           tabIndex={0}
           aria-label="Open Cart Drawer"

@@ -19,6 +19,10 @@ export const DishDetailsModal: React.FC<DishDetailsModalProps> = ({
   const [qty, setQty] = React.useState(currentQuantity > 0 ? currentQuantity : 1);
   const { isInWishlist, toggleWishlist } = useWishlist();
 
+  React.useEffect(() => {
+    setQty(currentQuantity > 0 ? currentQuantity : 1);
+  }, [item?.id, currentQuantity]);
+
   if (!item) return null;
 
   const isFav = isInWishlist(item.id);
@@ -38,7 +42,10 @@ export const DishDetailsModal: React.FC<DishDetailsModalProps> = ({
 
         {/* Dish Image */}
         <div className="dish-modal-hero">
-          <img src={item.imageUrl} alt={item.name} />
+          <img
+            src={item.imageUrl || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&auto=format&fit=crop&q=80'}
+            alt={item.name}
+          />
           <button
             className={'dish-modal-fav ' + (isFav ? 'active' : '')}
             onClick={() => toggleWishlist(item.id)}

@@ -597,6 +597,54 @@ export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
 
 let couponsTableUnavailable = false;
 
+const CATEGORY_SLUG_LABELS: Record<string, string> = {
+  vegetables: 'Fresh Vegetables',
+  fruits: 'Fresh Fruits',
+  dairy: 'Dairy & Milk',
+  staples: 'Atta, Rice & Oil',
+  snacks: 'Snacks & Munchies',
+  biryani: 'Biryani',
+  south_indian: 'South Indian',
+  fast_food: 'Burgers & Pizzas',
+  starters: 'Starters & Grills',
+  sweets: 'Sweets & Bakes',
+  veg: 'Pure Veg',
+};
+
+export function formatCategoryDisplay(rawCat?: string | null, fallback = 'General'): string {
+  if (!rawCat) return fallback;
+  const trimmed = rawCat.trim();
+  if (!trimmed || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+    return fallback;
+  }
+  const slugMatch = CATEGORY_SLUG_LABELS[trimmed.toLowerCase()];
+  if (slugMatch) return slugMatch;
+  if (trimmed === trimmed.toLowerCase() && trimmed.includes('_')) {
+    return trimmed
+      .split('_')
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+  }
+  return trimmed;
+}
+
+export function extractPackSize(rawUnit?: string | null, name?: string | null, description?: string | null): string {
+  if (rawUnit && rawUnit.trim()) return rawUnit.trim();
+  const unitRegex = /\b(\d+(?:\.\d+)?\s*(?:kg|g|gm|gms|ml|l|ltr|litre|pc|pcs|pack|packs|bag|bottle|pouch|dozen|box))\b/i;
+  const fromName = name?.match(unitRegex)?.[1];
+  if (fromName) return fromName;
+  const fromDesc = description?.match(unitRegex)?.[1];
+  if (fromDesc) return fromDesc;
+  return '1 Pack';
+}
+
+function resolveIsPureVeg(dbFlag: any, storeName?: string | null): boolean {
+  if (typeof dbFlag === 'boolean') return dbFlag;
+  const lower = (storeName || '').toLowerCase();
+  if (/non[\s-]*veg/i.test(lower)) return false;
+  return /\b(pure\s*veg|saiva|சைவ)\b/i.test(lower);
+}
+
 export const CatalogService = {
   // Synchronous cached / fallback getters
   getStores(category?: 'food' | 'grocery'): Store[] {
@@ -609,14 +657,20 @@ export const CatalogService = {
   },
 
   getItemsByStore(storeId: string): CatalogItem[] {
-    return SAMPLE_CATALOG_ITEMS.filter(i => i.storeId === storeId);
+    return SAMPLE_CATALOG_ITEMS.filter(i => i.storeId === storeId).map(i => ({
+      ...i,
+      category: formatCategoryDisplay(i.category),
+    }));
   },
 
   getItemsByDomain(domain: 'food' | 'grocery'): CatalogItem[] {
     return SAMPLE_CATALOG_ITEMS.filter(i => {
       const isGrocery = Boolean(i.unit) || ['vegetables', 'fruits', 'dairy', 'staples', 'snacks'].includes(i.category?.toLowerCase() || '');
       return domain === 'grocery' ? isGrocery : !isGrocery;
-    });
+    }).map(i => ({
+      ...i,
+      category: formatCategoryDisplay(i.category),
+    }));
   },
 
   getTopDishes(): CatalogItem[] {
@@ -806,7 +860,7 @@ export const CatalogService = {
             isActive: d.is_active,
             featured: true,
             offers: Array.isArray(d.offers) && d.offers.length > 0 ? d.offers : undefined,
-            isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
+            isPureVeg: resolveIsPureVeg(d.is_pure_veg, d.name),
           };
         });
       }
@@ -849,7 +903,7 @@ export const CatalogService = {
           isActive: data.is_active,
           featured: true,
           offers: Array.isArray(data.offers) && data.offers.length > 0 ? data.offers : undefined,
-          isPureVeg: Boolean(data.is_pure_veg || data.name?.toLowerCase().includes('veg')),
+          isPureVeg: resolveIsPureVeg(data.is_pure_veg, data.name),
         };
       }
     } catch {
@@ -860,7 +914,7 @@ export const CatalogService = {
 
   async fetchLiveItems(storeId?: string, domain?: 'food' | 'grocery'): Promise<CatalogItem[]> {
     try {
-      let query = supabase.from('catalog_items').select('*, categories(id, name, name_ta), store:stores!inner(id, name, store_type, is_active)').eq('is_available', true);
+      let query = supabase.from('catalog_items').select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)').eq('is_available', true);
       if (storeId) {
         query = query.eq('store_id', storeId);
       }
@@ -880,11 +934,12 @@ export const CatalogService = {
           price: Number(d.price) || 0,
           originalPrice: d.original_price ? Number(d.original_price) : undefined,
           discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
-          category: d.categories?.name || d.category_id || 'Other',
+          category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
+          categoryIcon: d.categories?.icon || null,
           isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
-          unit: d.description && d.description.length <= 15 ? d.description : '1 pc',
+          unit: extractPackSize(d.unit, d.name, d.description),
           rating: Number(d.rating) || 4.8,
-          orderCount: d.order_count || 150,
+          orderCount: d.order_count ?? 0,
           imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
           isAvailable: true,
         }));

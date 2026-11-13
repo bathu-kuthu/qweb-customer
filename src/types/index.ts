@@ -173,6 +173,7 @@ export interface CatalogItem {
   originalPrice?: number;
   discountPercentage?: number;
   category: string;
+  categoryIcon?: string | null;
   isVeg: boolean;
   imageUrl: string;
   unit?: string;

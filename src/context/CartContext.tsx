@@ -7,6 +7,7 @@ export interface CartConflictInfo {
   existingStoreName: string;
   newStoreName: string;
   pendingItem: CatalogItem;
+  pendingQuantity?: number;
   pendingDomain: 'food' | 'grocery';
   pendingStoreDetails?: Partial<CartStoreInfo>;
 }
@@ -32,7 +33,8 @@ interface CartContextType {
     item: CatalogItem,
     storeName: string,
     domain: 'food' | 'grocery',
-    storeDetails?: Partial<CartStoreInfo>
+    storeDetails?: Partial<CartStoreInfo>,
+    quantity?: number
   ) => void;
   removeItem: (itemId: string) => void;
   updateQuantity: (itemId: string, delta: number) => void;
@@ -184,8 +186,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     item: CatalogItem,
     storeName: string,
     domain: 'food' | 'grocery',
-    storeDetails?: Partial<CartStoreInfo>
+    storeDetails?: Partial<CartStoreInfo>,
+    quantity: number = 1
   ) => {
+    const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
     const incomingStoreId = item.storeId || storeDetails?.id;
     const incomingStoreName = storeName || item.storeName || storeDetails?.name || 'Quickora Store';
 
@@ -204,6 +208,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           existingStoreName: currentStoreName,
           newStoreName: incomingStoreName,
           pendingItem: item,
+          pendingQuantity: safeQuantity,
           pendingDomain: domain,
           pendingStoreDetails: storeDetails,
         });
@@ -229,16 +234,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const idx = prev.findIndex(i => i.item.id === item.id);
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx].quantity += 1;
+        copy[idx].quantity += safeQuantity;
         return copy;
       }
-      return [...prev, { item, quantity: 1, storeName: incomingStoreName, domain }];
+      return [...prev, { item, quantity: safeQuantity, storeName: incomingStoreName, domain }];
     });
   };
 
   const confirmReplaceCart = () => {
     if (!conflictInfo) return;
-    const { pendingItem, newStoreName, pendingDomain, pendingStoreDetails } = conflictInfo;
+    const { pendingItem, pendingQuantity, newStoreName, pendingDomain, pendingStoreDetails } = conflictInfo;
+    const safeQty = Math.max(1, Math.floor(Number(pendingQuantity) || 1));
 
     const newStore: CartStoreInfo = {
       id: pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8),
@@ -254,7 +260,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setItems([
       {
         item: pendingItem,
-        quantity: 1,
+        quantity: safeQty,
         storeName: newStoreName,
         domain: pendingDomain,
       },

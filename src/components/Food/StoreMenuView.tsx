@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Store, CatalogItem } from '../../types';
-import { CatalogService } from '../../services/catalogService';
+import { CatalogService, extractPackSize } from '../../services/catalogService';
 import { OfferService, OfferItem } from '../../services/offerService';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart } from '../../context/CartContext';
@@ -18,9 +18,24 @@ import {
   RotateCcw,
   Utensils,
   Check,
-  Tag
+  Tag,
+  Search,
+  X
 } from 'lucide-react';
 import { DishDetailsModal } from '../DishDetailsModal';
+
+function getGroceryCategoryEmoji(catName: string): string {
+  const lower = catName.toLowerCase();
+  if (lower.includes('veg') || lower.includes('green')) return '🥦';
+  if (lower.includes('fruit')) return '🍎';
+  if (lower.includes('dairy') || lower.includes('milk') || lower.includes('curd') || lower.includes('paneer')) return '🥛';
+  if (lower.includes('rice') || lower.includes('grain') || lower.includes('staple') || lower.includes('atta') || lower.includes('flour')) return '🌾';
+  if (lower.includes('pulse') || lower.includes('dal')) return '🫘';
+  if (lower.includes('oil') || lower.includes('ghee') || lower.includes('masala') || lower.includes('spice')) return '🫙';
+  if (lower.includes('snack') || lower.includes('munch') || lower.includes('biscuit') || lower.includes('bakery')) return '🍿';
+  if (lower.includes('drink') || lower.includes('beverage') || lower.includes('juice') || lower.includes('tea') || lower.includes('coffee')) return '🧃';
+  return '🛒';
+}
 
 interface StoreMenuViewProps {
   store: Store;
@@ -49,6 +64,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState<boolean>(false);
+  const [menuSearchQuery, setMenuSearchQuery] = useState<string>('');
   const [selectedDish, setSelectedDish] = useState<CatalogItem | null>(null);
 
   const isFavoriteStore = isStoreInWishlist(store.id);
@@ -76,7 +92,14 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     return 'QUICKORA50';
   }, [storePromo, store.offers]);
 
-  const isPromoApplied = appliedCoupon?.code === promoCode;
+  // Only treat appliedCoupon as belonging to this store if it is platform-wide or matches store.id
+  const storeApplicableCoupon = useMemo(() => {
+    if (!appliedCoupon) return null;
+    if (appliedCoupon.store_id && appliedCoupon.store_id !== store.id) return null;
+    return appliedCoupon;
+  }, [appliedCoupon, store.id]);
+
+  const isPromoApplied = Boolean(storeApplicableCoupon);
   const isPromoStaged = !isPromoApplied && stagedCoupon === promoCode;
 
   const handleActivateStorePromo = async () => {
@@ -101,7 +124,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     setTimeout(() => setPromoFeedback(null), 3200);
   };
 
-  // Fetch real catalog items for this restaurant
+  // Fetch real catalog items for this store
   const loadStoreItems = React.useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -110,120 +133,10 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
       if (items && items.length > 0) {
         setDishes(items);
       } else {
-        // Fallback store items if none in DB
-        const fallback = CatalogService.getItemsByStore(store.id);
-        if (fallback.length > 0) {
-          setDishes(fallback);
-        } else if (store.category === 'grocery') {
-          setDishes([
-            {
-              id: `${store.id}_rice_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: `${store.name} Ponni Boiled Rice (5 kg)`,
-              nameTa: 'பொன்னி அரிசி (5 கிலோ)',
-              description: 'Aged premium slender grain South Indian Ponni boiled rice, soft and fluffy.',
-              price: 320,
-              originalPrice: 360,
-              discountPercentage: 11,
-              category: 'Rice & Grains',
-              isVeg: true,
-              unit: '5 kg Bag',
-              rating: 4.8,
-              orderCount: 650,
-              imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            },
-            {
-              id: `${store.id}_dal_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: 'First Quality Toor Dal / முதல் தர துவரம் பருப்பு',
-              nameTa: 'துவரம் பருப்பு',
-              description: 'Clean unpolished protein-rich golden toor dal for everyday cooking.',
-              price: 165,
-              originalPrice: 185,
-              discountPercentage: 10,
-              category: 'Pulses & Dals',
-              isVeg: true,
-              unit: '1 kg',
-              rating: 4.8,
-              orderCount: 510,
-              imageUrl: 'https://images.unsplash.com/photo-1585994192701-f1a505c817ea?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            },
-            {
-              id: `${store.id}_oil_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: 'Pure Cold-Pressed Gingelly (Sesame) Oil (1 L)',
-              nameTa: 'மரச்செக்கு நல்லெண்ணெய்',
-              description: 'Traditional wood-pressed sesame oil with authentic aroma and taste.',
-              price: 290,
-              originalPrice: 330,
-              discountPercentage: 12,
-              category: 'Oils & Ghee',
-              isVeg: true,
-              unit: '1 L Bottle',
-              rating: 4.9,
-              orderCount: 780,
-              imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            }
-          ]);
-        } else {
-          setDishes([
-            {
-              id: `${store.id}_gravy_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: `${store.name} Special Chettinad Gravy`,
-              nameTa: 'செட்டிநாடு ஸ்பெஷல் கிரேவி',
-              description: 'Traditional slow-simmered Chettinad curry roasted with freshly ground whole peppercorns and aromatic spices.',
-              price: 280,
-              originalPrice: 320,
-              discountPercentage: 12,
-              category: 'Gravy',
-              isVeg: false,
-              rating: 4.8,
-              orderCount: 1240,
-              imageUrl: 'https://images.unsplash.com/photo-1610057099431-d73a1c9d2f2f?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            },
-            {
-              id: `${store.id}_biryani_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: 'Seeraga Samba Chicken Biryani',
-              nameTa: 'சீரக சம்பா சிக்கன் பிரியாணி',
-              description: 'Fragrant Seeraga Samba rice cooked with succulent chicken cuts, mint, curd and authentic desi ghee.',
-              price: 180,
-              originalPrice: 210,
-              discountPercentage: 14,
-              category: 'Biryani',
-              isVeg: false,
-              rating: 4.9,
-              orderCount: 2450,
-              imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            },
-            {
-              id: `${store.id}_dosa_1`,
-              storeId: store.id,
-              storeName: store.name,
-              name: 'Special Crispy Ghee Roast',
-              nameTa: 'நெய் ரோஸ்ட் தோசை',
-              description: 'Crisp golden crepe roasted with pure cow ghee, served with 3 varieties of chutneys and vegetable sambar.',
-              price: 75,
-              category: 'South Indian',
-              isVeg: true,
-              rating: 4.9,
-              orderCount: 3100,
-              imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=80',
-              isAvailable: true,
-            }
-          ]);
-        }
+        // Only fall back to static catalog items for known static/demo stores
+        const isStaticDemoStore = Boolean(CatalogService.getStoreById(store.id));
+        const fallback = isStaticDemoStore ? CatalogService.getItemsByStore(store.id) : [];
+        setDishes(fallback);
       }
     } catch (err) {
       console.error('[StoreMenuView] Error loading menu items:', err);
@@ -231,13 +144,13 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     } finally {
       setLoading(false);
     }
-  }, [store.id, store.name, store.category]);
+  }, [store.id]);
 
   useEffect(() => {
     loadStoreItems();
   }, [loadStoreItems]);
 
-  // Group dishes by category
+  // Group dishes by category & preserve category icon metadata
   const categoriesList = useMemo(() => {
     const set = new Set<string>();
     dishes.forEach(d => {
@@ -246,13 +159,30 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     return Array.from(set);
   }, [dishes]);
 
+  const categoryIconMap = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    dishes.forEach(d => {
+      if (d.category && d.categoryIcon && !map[d.category]) {
+        map[d.category] = d.categoryIcon;
+      }
+    });
+    return map;
+  }, [dishes]);
+
   const filteredDishes = useMemo(() => {
+    const q = menuSearchQuery.trim().toLowerCase();
     return dishes.filter(dish => {
       const matchCat = activeCategory === 'all' || dish.category?.toLowerCase() === activeCategory.toLowerCase();
       const matchVeg = !vegOnly || dish.isVeg;
-      return matchCat && matchVeg;
+      const matchSearch =
+        !q ||
+        dish.name.toLowerCase().includes(q) ||
+        Boolean(dish.nameTa && dish.nameTa.toLowerCase().includes(q)) ||
+        Boolean(dish.description && dish.description.toLowerCase().includes(q)) ||
+        Boolean(dish.category && dish.category.toLowerCase().includes(q));
+      return matchCat && matchVeg && matchSearch;
     });
-  }, [dishes, activeCategory, vegOnly]);
+  }, [dishes, activeCategory, vegOnly, menuSearchQuery]);
 
   const groupedDishes = useMemo(() => {
     const map: Record<string, CatalogItem[]> = {};
@@ -275,9 +205,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
 
   // ─── DUAL-PANE GROCERY LAYOUT (matching Android [storeId].tsx domain === 'grocery') ───
   if (store.category === 'grocery') {
-    const activeDishes = activeCategory === 'all'
-      ? filteredDishes
-      : filteredDishes.filter(d => (d.category || '').toLowerCase() === activeCategory.toLowerCase());
+    const activeDishes = filteredDishes;
 
     return (
       <div className="grocery-discovery-page store-grocery-view">
@@ -307,8 +235,59 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             </button>
           </div>
 
+          {/* In-Store Product Search Bar */}
+          <div
+            style={{
+              margin: '10px 16px 4px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              background: '#F3F4F6',
+              border: '1px solid #E5E7EB',
+            }}
+          >
+            <Search size={16} color="#6B7280" />
+            <input
+              type="text"
+              value={menuSearchQuery}
+              onChange={e => setMenuSearchQuery(e.target.value)}
+              placeholder={
+                lang === 'ta'
+                  ? `${store.nameTa || store.name}-இல் பொருட்களைத் தேடுங்கள்...`
+                  : `Search products in ${store.name}...`
+              }
+              style={{
+                flex: 1,
+                border: 'none',
+                outline: 'none',
+                background: 'transparent',
+                fontSize: '13px',
+                color: '#111827',
+              }}
+            />
+            {menuSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setMenuSearchQuery('')}
+                aria-label="Clear search"
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  padding: 0,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                <X size={15} color="#6B7280" />
+              </button>
+            )}
+          </div>
+
           {/* Active Promotion Strip for Grocery Store */}
-          {(storePromo || stagedCoupon || appliedCoupon || (store.offers && store.offers.length > 0)) && (
+          {(storePromo || stagedCoupon || storeApplicableCoupon || (store.offers && store.offers.length > 0)) && (
             <div
               className="menu-offer-strip"
               style={{
@@ -324,8 +303,8 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                 <Tag size={14} color="#9E00B5" />
                 <span className="menu-offer-strip-txt" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {appliedCoupon
-                    ? `🎉 ${appliedCoupon.code} Applied${discount > 0 ? ` • Saving ₹${discount}` : ''}`
+                  {storeApplicableCoupon
+                    ? `🎉 ${storeApplicableCoupon.code} Applied${discount > 0 ? ` • Saving ₹${discount}` : ''}`
                     : stagedCoupon
                     ? `✨ ${stagedCoupon} Activated — ${
                         storePromo?.minOrderAmount && cartSubtotal < storePromo.minOrderAmount
@@ -400,6 +379,8 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
 
             {categoriesList.map(cat => {
               const isActive = activeCategory.toLowerCase() === cat.toLowerCase();
+              const catIcon = categoryIconMap[cat];
+              const isHttpIcon = Boolean(catIcon && /^https?:\/\//i.test(catIcon));
               return (
                 <button
                   key={cat}
@@ -407,7 +388,18 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                   onClick={() => setActiveCategory(cat)}
                 >
                   <div className={`grocery-sidebar-icon-wrap ${isActive ? 'active' : ''}`}>
-                    <span className="sidebar-cat-emoji">🛒</span>
+                    {isHttpIcon ? (
+                      <img
+                        src={catIcon!}
+                        alt={cat}
+                        style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'cover' }}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="sidebar-cat-emoji">
+                        {catIcon || getGroceryCategoryEmoji(cat)}
+                      </span>
+                    )}
                   </div>
                   <span className={`grocery-sidebar-name ${isActive ? 'active' : ''}`}>
                     {cat}
@@ -431,13 +423,17 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             {activeDishes.length === 0 ? (
               <div className="grocery-empty-content">
                 <ShoppingBag size={48} color="#9CA3AF" />
-                <p className="empty-title">No items in this category.</p>
+                <p className="empty-title">
+                  {menuSearchQuery
+                    ? `No items matching "${menuSearchQuery}"`
+                    : 'No items in this category.'}
+                </p>
               </div>
             ) : (
               <div className="grocery-two-col-grid">
                 {activeDishes.map(dish => {
                   const qty = getItemQuantity(dish.id);
-                  const packSize = dish.unit || (dish.description ? dish.description.substring(0, 20) : '1 pc');
+                  const packSize = extractPackSize(dish.unit, dish.name, dish.description);
 
                   return (
                     <div
@@ -571,15 +567,20 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             onAddToCart={(it, qty) => {
               const current = getItemQuantity(it.id);
               if (current === 0) {
-                addItem(it, store.name, 'grocery', {
-                  id: store.id,
-                  name: store.name,
-                  minOrder: store.minOrder,
-                  latitude: store.latitude,
-                  longitude: store.longitude,
-                  address: store.address,
-                });
-                if (qty > 1) updateQuantity(it.id, qty - 1);
+                addItem(
+                  it,
+                  store.name,
+                  'grocery',
+                  {
+                    id: store.id,
+                    name: store.name,
+                    minOrder: store.minOrder,
+                    latitude: store.latitude,
+                    longitude: store.longitude,
+                    address: store.address,
+                  },
+                  qty
+                );
               } else {
                 updateQuantity(it.id, qty - current);
               }
@@ -668,8 +669,8 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
               <Percent size={14} color="#9E00B5" />
               <span className="menu-offer-strip-txt">
-                {appliedCoupon
-                  ? `🎉 ${appliedCoupon.code} Applied${discount > 0 ? ` • Saving ₹${discount}!` : ` • Min order ₹${appliedCoupon.min_order_amount || 0}`}`
+                {storeApplicableCoupon
+                  ? `🎉 ${storeApplicableCoupon.code} Applied${discount > 0 ? ` • Saving ₹${discount}!` : ` • Min order ₹${storeApplicableCoupon.min_order_amount || 0}`}`
                   : stagedCoupon
                   ? `✨ ${stagedCoupon} Activated${
                       storePromo?.minOrderAmount && cartSubtotal < storePromo.minOrderAmount
@@ -821,7 +822,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                           <span className={`dish-veg-box ${dish.isVeg ? 'veg' : 'non-veg'}`}>
                             <span className="dish-veg-dot" />
                           </span>
-                          {(dish.isVeg || (dish.orderCount && dish.orderCount > 1000)) && (
+                          {dish.orderCount != null && dish.orderCount >= 1000 && (
                             <span className="dish-bestseller-tag">BESTSELLER</span>
                           )}
                         </div>
@@ -948,15 +949,20 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           onAddToCart={(it, qty) => {
             const current = getItemQuantity(it.id);
             if (current === 0) {
-              addItem(it, store.name, 'food', {
-                id: store.id,
-                name: store.name,
-                minOrder: store.minOrder,
-                latitude: store.latitude,
-                longitude: store.longitude,
-                address: store.address,
-              });
-              if (qty > 1) updateQuantity(it.id, qty - 1);
+              addItem(
+                it,
+                store.name,
+                'food',
+                {
+                  id: store.id,
+                  name: store.name,
+                  minOrder: store.minOrder,
+                  latitude: store.latitude,
+                  longitude: store.longitude,
+                  address: store.address,
+                },
+                qty
+              );
             } else {
               updateQuantity(it.id, qty - current);
             }
