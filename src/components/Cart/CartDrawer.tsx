@@ -26,10 +26,13 @@ import {
   ChefHat
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { load as loadCashfreeSdk } from '@cashfreepayments/cashfree-js';
 
 declare global {
   interface Window {
-    Razorpay?: any;
+    Cashfree?: (config: { mode: 'sandbox' | 'production' }) => {
+      checkout: (options: { paymentSessionId: string; redirectTarget?: '_modal' | '_self' | '_blank' }) => Promise<any>;
+    };
   }
 }
 
@@ -95,7 +98,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   useEffect(() => {
     if (!stagedValidationKey || !stagedCoupon) return;
     let cancelled = false;
-    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal).then(res => {
+    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
       if (cancelled) return;
       if (!res.valid && res.message) {
         setStagedHintState({ key: stagedValidationKey, message: res.message });
@@ -104,7 +107,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stagedValidationKey, stagedCoupon, store?.id, subtotal]);
+  }, [stagedValidationKey, stagedCoupon, store?.id, subtotal, user?.id]);
 
   const stagedHint =
     stagedValidationKey && stagedHintState?.key === stagedValidationKey
@@ -118,8 +121,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [addressInput, setAddressInput] = useState(deliveryLocation.address || 'Plot 24, Gandhi Nagar, Punjai Puliyampatti');
 
   const [deliveryNotes, setDeliveryNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'razorpay'>('cod');
+  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'cashfree'>('cod');
   const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
   // Sync universal delivery location from CartContext
@@ -245,20 +249,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setViewPhase('checkout');
   };
 
-  // Dynamically load Razorpay standard web checkout SDK
-  const loadRazorpayScript = (): Promise<boolean> => {
-    return new Promise((resolve) => {
-      if (typeof window !== 'undefined' && window.Razorpay) {
-        resolve(true);
-        return;
+  // Dynamically load Cashfree JS v3 Checkout SDK (via package or CDN fallback)
+  const initCashfreeInstance = async (mode: 'sandbox' | 'production') => {
+    try {
+      const sdk = await loadCashfreeSdk({ mode });
+      if (sdk && typeof sdk.checkout === 'function') {
+        return sdk;
       }
+    } catch {
+      // Fallback to direct script tag if needed
+    }
+    if (typeof window !== 'undefined' && typeof window.Cashfree === 'function') {
+      return window.Cashfree({ mode });
+    }
+    const loaded = await new Promise<boolean>((resolve) => {
       const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
       script.async = true;
       script.onload = () => resolve(true);
       script.onerror = () => resolve(false);
       document.body.appendChild(script);
     });
+    if (loaded && typeof window !== 'undefined' && typeof window.Cashfree === 'function') {
+      return window.Cashfree({ mode });
+    }
+    return null;
   };
 
   const handlePlaceOrder = async () => {
@@ -267,9 +282,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     if (items.length === 0) return;
+    setOrderError(null);
 
-    // ── UPI / Online Path via Authoritative Razorpay Edge Functions ────────
-    if (paymentMethod === 'razorpay') {
+    // ── UPI / Online Path via Authoritative Cashfree Edge Functions ────────
+    if (paymentMethod === 'cashfree') {
       setPlacing(true);
       try {
         // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
@@ -294,11 +310,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           deliveryNotes,
           paymentMethod: 'upi',
           appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
+          appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,
           distanceKm,
         });
 
-        // 2. Call Edge Function razorpay-create-order
-        const { data: createData, error: createError } = await supabase.functions.invoke('razorpay-create-order', {
+        // 2. Call Edge Function cashfree-create-order
+        const { data: createData, error: createError } = await supabase.functions.invoke('cashfree-create-order', {
           body: {
             orderId: initialOrder.id,
             amount: initialOrder.total,
@@ -306,8 +323,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           },
         });
 
-        if (createError || !createData || !createData.razorpay_order_id) {
-          console.warn('[CartDrawer] Razorpay order creation notice:', createError || createData);
+        if (createError || !createData || !createData.payment_session_id) {
+          console.warn('[CartDrawer] Cashfree order creation notice:', createError || createData);
           alert(
             lang === 'ta'
               ? 'ஆன்லைன் கட்டண சேவையை துவக்க முடியவில்லை. டெலிவரியில் பணம் செலுத்த தேர்வு செய்யலாம்.'
@@ -317,9 +334,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           return;
         }
 
-        // 3. Load Razorpay Checkout SDK
-        const isLoaded = await loadRazorpayScript();
-        if (!isLoaded || typeof window.Razorpay !== 'function') {
+        // 3. Load Cashfree Checkout SDK
+        const cfMode: 'sandbox' | 'production' =
+          createData.environment === 'PRODUCTION' || createData.environment === 'production'
+            ? 'production'
+            : 'sandbox';
+        const cashfree = await initCashfreeInstance(cfMode);
+        if (!cashfree) {
           alert(
             lang === 'ta'
               ? 'கட்டண கேட்வேயை ஏற்ற முடியவில்லை. தயவுசெய்து உங்கள் இணைய இணைப்பைச் சரிபார்க்கவும்.'
@@ -329,91 +350,69 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           return;
         }
 
-        // 4. Open Razorpay Checkout modal
-        const options = {
-          key: createData.key,
-          order_id: createData.razorpay_order_id,
-          amount: createData.amount,
-          currency: 'INR',
-          name: 'Quickora Delivery',
-          description: createData.description || `Order from ${store?.name || 'Quickora Store'}`,
-          notes: createData.notes || {},
-          prefill: {
-            name: user.name || 'Quickora Customer',
-            email: user.email || 'customer@quickora.com',
-            contact: cleanPhone,
+        // 4. Open Cashfree Checkout modal
+        const checkoutResult = await cashfree.checkout({
+          paymentSessionId: createData.payment_session_id,
+          redirectTarget: '_modal',
+        });
+
+        if (checkoutResult?.error) {
+          setPlacing(false);
+          alert(
+            lang === 'ta'
+              ? 'பணம் செலுத்துதல் ரத்துசெய்யப்பட்டது. நீங்கள் மீண்டும் முயற்சிக்கலாம் அல்லது டெலிவரியில் பணம் செலுத்தலாம்.'
+              : checkoutResult.error.message || 'Payment was cancelled or dismissed. You can try again or choose Cash on Delivery.'
+          );
+          return;
+        }
+
+        // 5. Authoritative server-side verification via cashfree-verify Edge Function
+        const cfOrderId = createData.cashfree_order_id || createData.order_id;
+        const { data: verifyData, error: verifyError } = await supabase.functions.invoke('cashfree-verify', {
+          body: {
+            order_id: initialOrder.id,
+            cashfree_order_id: cfOrderId,
           },
-          theme: { color: '#9E00B5' },
-          handler: async (resp: any) => {
-            try {
-              // 5. Authoritative server-side verification via razorpay-verify Edge Function
-              const { data: verifyData, error: verifyError } = await supabase.functions.invoke('razorpay-verify', {
-                body: {
-                  razorpay_order_id: resp.razorpay_order_id,
-                  razorpay_payment_id: resp.razorpay_payment_id,
-                  razorpay_signature: resp.razorpay_signature,
-                },
-              });
+        });
 
-              if (verifyError || !verifyData || !verifyData.success) {
-                console.warn('[CartDrawer] Payment verification rejected by server:', verifyError || verifyData);
-                alert(
-                  lang === 'ta'
-                    ? 'கட்டண சரிபார்ப்பு தோல்வியடைந்தது. தொகை பிடித்தம் செய்யப்பட்டிருந்தால் தானாகவே திருப்பித் தரப்படும்.'
-                    : 'Payment verification failed. If your account was debited, it will be refunded automatically.'
-                );
-                setPlacing(false);
-                return;
-              }
+        if (verifyError || !verifyData || !verifyData.success) {
+          console.warn('[CartDrawer] Payment verification rejected by server:', verifyError || verifyData);
+          alert(
+            lang === 'ta'
+              ? 'கட்டண சரிபார்ப்பு தோல்வியடைந்தது. தொகை பிடித்தம் செய்யப்பட்டிருந்தால் தானாகவே திருப்பித் தரப்படும்.'
+              : 'Payment verification failed. If your account was debited, it will be refunded automatically.'
+          );
+          setPlacing(false);
+          return;
+        }
 
-              // 6. Only upon server verification is the order marked paid and confirmed
-              const verifiedOrder: Order = {
-                ...initialOrder,
-                payment_status: 'paid',
-                status: 'confirmed',
-                payment_ref: resp.razorpay_payment_id,
-                razorpay_order_id: resp.razorpay_order_id,
-                razorpay_payment_id: resp.razorpay_payment_id,
-                razorpay_signature: resp.razorpay_signature,
-              };
-
-              CatalogService.saveActiveOrderLocal(verifiedOrder);
-              confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
-              setPlacedOrder(verifiedOrder);
-              clearCart();
-              setViewPhase('confirmation');
-
-              if (onOrderPlaced) {
-                onOrderPlaced(verifiedOrder);
-              }
-            } catch (vErr: any) {
-              console.error('[CartDrawer] Verification error:', vErr);
-              alert(
-                lang === 'ta'
-                  ? 'கட்டண சரிபார்ப்பில் பிழை ஏற்பட்டது. வாடிக்கையாளர் ஆதரவைத் தொடர்பு கொள்ளவும்.'
-                  : 'Payment verification error. Please contact customer support.'
-              );
-            } finally {
-              setPlacing(false);
-            }
-          },
-          modal: {
-            ondismiss: () => {
-              // Modal dismissed by user without completing payment; do not treat as success
-              setPlacing(false);
-              alert(
-                lang === 'ta'
-                  ? 'பணம் செலுத்துதல் ரத்துசெய்யப்பட்டது. நீங்கள் மீண்டும் முயற்சிக்கலாம் அல்லது டெலிவரியில் பணம் செலுத்தலாம்.'
-                  : 'Payment was cancelled or dismissed. You can try again or choose Cash on Delivery.'
-              );
-            },
-          },
+        // 6. Only upon server verification is the order marked paid and confirmed
+        const paymentId = verifyData.cashfree_payment_id || cfOrderId;
+        const verifiedOrder: Order = {
+          ...initialOrder,
+          payment_status: 'paid',
+          status: 'confirmed',
+          payment_ref: paymentId,
+          cashfree_order_id: cfOrderId,
+          cashfree_payment_id: paymentId,
         };
 
-        const rzp = new window.Razorpay(options);
-        rzp.open();
+        CatalogService.saveActiveOrderLocal(verifiedOrder);
+        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+        setPlacedOrder(verifiedOrder);
+        clearCart();
+        setViewPhase('confirmation');
+
+        if (onOrderPlaced) {
+          onOrderPlaced(verifiedOrder);
+        }
       } catch (err: any) {
-        alert('Order placement error: ' + (err?.message || 'Please try again.'));
+        setOrderError(
+          err?.message ||
+            (lang === 'ta'
+              ? 'ஆர்டர் செய்ய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+              : 'Could not place order right now. Please try again.')
+        );
       } finally {
         setPlacing(false);
       }
@@ -444,6 +443,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         deliveryNotes,
         paymentMethod: 'cod',
         appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
+        appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,
         distanceKm,
       });
 
@@ -456,7 +456,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         onOrderPlaced(order);
       }
     } catch (err: any) {
-      alert('Order placement error: ' + (err?.message || 'Please try again.'));
+      setOrderError(
+        err?.message ||
+          (lang === 'ta'
+            ? 'ஆர்டர் செய்ய முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+            : 'Could not place order right now. Please try again.')
+      );
     } finally {
       setPlacing(false);
     }
@@ -1022,18 +1027,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="checkout-payment-container">
                   {/* UPI / Online Option */}
                   <div
-                    className={'checkout-pay-option ' + (paymentMethod === 'razorpay' ? 'active' : '')}
-                    onClick={() => setPaymentMethod('razorpay')}
+                    className={'checkout-pay-option ' + (paymentMethod === 'cashfree' ? 'active' : '')}
+                    onClick={() => setPaymentMethod('cashfree')}
                   >
                     <div className="checkout-pay-icon-box">
-                      <CreditCard size={20} color={paymentMethod === 'razorpay' ? '#9E00B5' : '#64748B'} />
+                      <CreditCard size={20} color={paymentMethod === 'cashfree' ? '#9E00B5' : '#64748B'} />
                     </div>
                     <div className="checkout-pay-info">
                       <span className="checkout-pay-title">UPI (GPay / PhonePe / Paytm)</span>
                       <span className="checkout-pay-sub">Pay instantly using any UPI app</span>
                     </div>
-                    <div className={'checkout-radio-circle ' + (paymentMethod === 'razorpay' ? 'selected' : '')}>
-                      {paymentMethod === 'razorpay' && <div className="checkout-radio-dot" />}
+                    <div className={'checkout-radio-circle ' + (paymentMethod === 'cashfree' ? 'selected' : '')}>
+                      {paymentMethod === 'cashfree' && <div className="checkout-radio-dot" />}
                     </div>
                   </div>
 
@@ -1101,6 +1106,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             {/* Place Order CTA matching Android placeBtn */}
             <div className="cart-footer-bar">
+              {orderError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: '8px',
+                    padding: '8px 12px',
+                    borderRadius: '10px',
+                    backgroundColor: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#B91C1C',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <AlertTriangle size={14} />
+                  <span>{orderError}</span>
+                </div>
+              )}
               <button
                 className="checkout-place-btn"
                 disabled={placing}
@@ -1113,12 +1139,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <div className="checkout-place-left">
                       <span className="checkout-place-total">₹{total.toFixed(2)}</span>
                       <span className="checkout-place-sub">
-                        {paymentMethod === 'razorpay' ? 'PAY VIA UPI' : 'CASH ON DELIVERY'}
+                        {paymentMethod === 'cashfree' ? 'PAY VIA UPI' : 'CASH ON DELIVERY'}
                       </span>
                     </div>
                     <div className="checkout-place-right">
                       <span className="checkout-place-btn-txt">
-                        {paymentMethod === 'razorpay' ? 'Pay Now' : 'Place Order'}
+                        {paymentMethod === 'cashfree' ? 'Pay Now' : 'Place Order'}
                       </span>
                       <ChevronRight size={20} color="#AEF500" />
                     </div>
@@ -1148,7 +1174,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {placedOrder.payment_status === 'paid' ? (
                   <>
                     <ShieldCheck size={15} color="#FFFFFF" />
-                    <span>PAID ONLINE (UPI / RAZORPAY)</span>
+                    <span>PAID ONLINE (UPI / CASHFREE)</span>
                   </>
                 ) : placedOrder.payment_method === 'cod' ? (
                   <>

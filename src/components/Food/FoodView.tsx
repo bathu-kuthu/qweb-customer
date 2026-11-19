@@ -683,56 +683,6 @@ export const FoodView: React.FC<FoodViewProps> = ({
           <ChevronRight size={18} className="text-[#AEF500]" />
         </aside>
       )}
-
-      {/* ── Mobile Bottom Navigation Bar ── */}
-      <nav className="food-mobile-bottom-nav" aria-label="Mobile Navigation">
-        <button
-          type="button"
-          className="food-mobile-nav-item"
-          onClick={() => setDomain?.('home')}
-        >
-          <Home size={20} />
-          <span>Home</span>
-        </button>
-
-        <button
-          type="button"
-          className="food-mobile-nav-item"
-          onClick={() => setDomain?.('transport')}
-        >
-          <Car size={20} />
-          <span>Rides</span>
-        </button>
-
-        <button
-          type="button"
-          className="food-mobile-nav-item active"
-          onClick={() => {}}
-        >
-          <div className="food-active-pill-box">
-            <Utensils size={18} />
-          </div>
-          <span>Food</span>
-        </button>
-
-        <button
-          type="button"
-          className="food-mobile-nav-item"
-          onClick={() => setDomain?.('orders')}
-        >
-          <Clock size={20} />
-          <span>Orders</span>
-        </button>
-
-        <button
-          type="button"
-          className="food-mobile-nav-item"
-          onClick={user ? openProfile : openAuthModal}
-        >
-          <User size={20} />
-          <span>Profile</span>
-        </button>
-      </nav>
     </div>
   );
 };

@@ -170,9 +170,9 @@ let _cachedTransportConfigs: TransportFeeConfig[] | null = null;
 let _lastTransportFetch = 0;
 
 export const FeeConfigService = {
-  async getAllTransportConfigs(forceRefresh = false): Promise<TransportFeeConfig[]> {
+  async getAllTransportConfigs(forceRefresh = false, strict = false): Promise<TransportFeeConfig[]> {
     const now = Date.now();
-    if (!forceRefresh && _cachedTransportConfigs && now - _lastTransportFetch < 30000) {
+    if (!forceRefresh && !strict && _cachedTransportConfigs && now - _lastTransportFetch < 30000) {
       return _cachedTransportConfigs;
     }
     try {
@@ -186,16 +186,26 @@ export const FeeConfigService = {
         _lastTransportFetch = Date.now();
         return _cachedTransportConfigs;
       }
+      if (strict) {
+        throw new Error('Unable to load verified fare configuration.');
+      }
       return Object.values(TRANSPORT_DEFAULTS);
-    } catch {
+    } catch (err) {
+      if (strict) {
+        throw new Error('Unable to verify current fare rates. Please try again.');
+      }
       return _cachedTransportConfigs || Object.values(TRANSPORT_DEFAULTS);
     }
   },
 
-  async getTransportConfig(vehicleType: string): Promise<TransportFeeConfig> {
-    const configs = await this.getAllTransportConfigs();
+  async getTransportConfig(vehicleType: string, strict = false): Promise<TransportFeeConfig> {
+    const configs = await this.getAllTransportConfigs(strict, strict);
     const match = configs.find(c => c.vehicle_type === vehicleType);
-    return match || TRANSPORT_DEFAULTS[vehicleType] || Object.values(TRANSPORT_DEFAULTS)[0];
+    if (match) return match;
+    if (strict) {
+      throw new Error(`Verified fare configuration not found for ${vehicleType}.`);
+    }
+    return TRANSPORT_DEFAULTS[vehicleType] || Object.values(TRANSPORT_DEFAULTS)[0];
   },
 
   getSyncConfig(vehicleType: string): TransportFeeConfig {
@@ -364,17 +374,55 @@ export const CANCEL_REASONS = [
 // ── Production Ride Service ──
 const _inFlightRideRequests = new Map<string, Promise<Ride>>();
 
+async function resolveCurrentUserId(explicitUserId?: string): Promise<string | null> {
+  if (explicitUserId && explicitUserId.trim()) {
+    return explicitUserId.trim();
+  }
+  try {
+    const { data } = await supabase.auth.getUser();
+    return data?.user?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidCoord(lat: unknown, lng: unknown): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
 export const RideService = {
   /**
-   * Generates a 4-digit OTP using crypto entropy
+   * Generates a 4-digit OTP strictly using CSPRNG with rejection sampling (no Math.random fallback).
    */
   generateOTP(): string {
-    if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
-      const arr = new Uint32Array(1);
-      window.crypto.getRandomValues(arr);
-      return String((arr[0] % 9000) + 1000);
+    if (typeof window === 'undefined' || !window.crypto?.getRandomValues) {
+      throw new Error('Secure random generator unavailable for OTP generation.');
     }
-    return String(Math.floor(1000 + Math.random() * 9000));
+    const range = 9000;
+    const maxValid = Math.floor(0x100000000 / range) * range;
+    const arr = new Uint32Array(1);
+    let rand = 0;
+    do {
+      window.crypto.getRandomValues(arr);
+      rand = arr[0];
+    } while (rand >= maxValid);
+    return String((rand % range) + 1000);
+  },
+
+  clearCachedOtp(rideId?: string): void {
+    if (!rideId || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      window.localStorage.removeItem(`@ride_otp_${rideId}`);
+    } catch {}
   },
 
   async createRide(payload: {
@@ -383,71 +431,94 @@ export const RideService = {
     pickup: LocationPoint;
     drop: LocationPoint;
     distanceKm: number;
-    fare: number;
+    fare?: number;
     senderPhone?: string;
     receiverPhone?: string;
     details?: string;
   }): Promise<Ride> {
+    if (!payload.userId) {
+      throw new Error('Authentication required to book a ride.');
+    }
+    if (
+      !isValidCoord(payload.pickup?.latitude, payload.pickup?.longitude) ||
+      !isValidCoord(payload.drop?.latitude, payload.drop?.longitude)
+    ) {
+      throw new Error('Valid pickup and drop coordinates are required.');
+    }
+
     const reqKey = `${payload.userId}_${payload.vehicleId}_${payload.pickup.name}_${payload.drop.name}`;
     if (_inFlightRideRequests.has(reqKey)) {
       return _inFlightRideRequests.get(reqKey)!;
     }
 
     const executionPromise = (async () => {
-      // 1. Collision & duplicate guard: Check for active in-progress ride in database
-      try {
-        const { data: existingActive } = await supabase
-          .from('rides')
-          .select('*')
-          .eq('user_id', payload.userId)
-          .in('status', ['pending', 'accepted', 'picked_up', 'on_ride'])
-          .order('created_at', { ascending: false })
-          .limit(1);
+      // 1. Fail-closed collision & duplicate guard: check for active in-progress ride
+      const { data: existingActive, error: activeCheckError } = await supabase
+        .from('rides')
+        .select('*')
+        .eq('user_id', payload.userId)
+        .in('status', ['pending', 'accepted', 'picked_up', 'on_ride'])
+        .order('created_at', { ascending: false })
+        .limit(1);
 
-        if (existingActive && existingActive.length > 0) {
-          const active = existingActive[0];
-          const ageMs = Date.now() - new Date(active.created_at).getTime();
-
-          const pLat = active.pickup_location?.latitude;
-          const pLng = active.pickup_location?.longitude;
-          const dLat = active.drop_location?.latitude;
-          const dLng = active.drop_location?.longitude;
-          const isSameCoords =
-            pLat != null &&
-            pLng != null &&
-            dLat != null &&
-            dLng != null &&
-            calculateDistanceKm(Number(pLat), Number(pLng), payload.pickup.latitude, payload.pickup.longitude) < 0.05 &&
-            calculateDistanceKm(Number(dLat), Number(dLng), payload.drop.latitude, payload.drop.longitude) < 0.05;
-          const isSameAddress =
-            active.pickup_address === payload.pickup.address &&
-            active.drop_address === payload.drop.address;
-
-          // Idempotently absorb pending ride created within last 45s for same route
-          if (
-            active.status === 'pending' &&
-            ageMs < 45000 &&
-            (isSameCoords || isSameAddress)
-          ) {
-            return active as Ride;
-          }
-
-          if (['accepted', 'picked_up', 'on_ride'].includes(active.status)) {
-            throw new Error('You already have an active ride in progress.');
-          }
-        }
-      } catch (checkErr: any) {
-        if (checkErr?.message?.includes('active ride in progress')) {
-          throw checkErr;
-        }
-        console.warn('[RideService] Active ride check note:', checkErr);
+      if (activeCheckError) {
+        throw new Error('Unable to verify active ride status. Please try again.');
       }
 
-      // 2. Authoritative backend fee calculation snapshot
+      if (existingActive && existingActive.length > 0) {
+        const active = existingActive[0];
+        const ageMs = Date.now() - new Date(active.created_at).getTime();
+
+        const pLat = active.pickup_location?.latitude;
+        const pLng = active.pickup_location?.longitude;
+        const dLat = active.drop_location?.latitude;
+        const dLng = active.drop_location?.longitude;
+        const isSameCoords =
+          pLat != null &&
+          pLng != null &&
+          dLat != null &&
+          dLng != null &&
+          calculateDistanceKm(Number(pLat), Number(pLng), payload.pickup.latitude, payload.pickup.longitude) < 0.05 &&
+          calculateDistanceKm(Number(dLat), Number(dLng), payload.drop.latitude, payload.drop.longitude) < 0.05;
+        const isSameAddress =
+          active.pickup_address === payload.pickup.address &&
+          active.drop_address === payload.drop.address;
+
+        // Idempotently absorb pending ride created within last 45s for same route
+        if (
+          active.status === 'pending' &&
+          ageMs < 45000 &&
+          (isSameCoords || isSameAddress)
+        ) {
+          return active as Ride;
+        }
+
+        if (['accepted', 'picked_up', 'on_ride'].includes(active.status)) {
+          throw new Error('You already have an active ride in progress.');
+        }
+      }
+
+      // 2. Authoritative fee calculation from verified config & coordinate-derived distance
+      const cfg = await FeeConfigService.getTransportConfig(payload.vehicleId, true);
+      const routeInfo = await getRoute(
+        payload.pickup.latitude,
+        payload.pickup.longitude,
+        payload.drop.latitude,
+        payload.drop.longitude
+      );
+      const verifiedDistanceKm =
+        routeInfo && Number.isFinite(routeInfo.distanceKm) && routeInfo.distanceKm >= 0
+          ? routeInfo.distanceKm
+          : calculateDistanceKm(
+              payload.pickup.latitude,
+              payload.pickup.longitude,
+              payload.drop.latitude,
+              payload.drop.longitude
+            );
+      const fareCalc = FeeConfigService.computeFare(cfg, verifiedDistanceKm);
+
       const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
       const otp = this.generateOTP();
-      const cfg = await FeeConfigService.getTransportConfig(payload.vehicleId);
-      const fareCalc = FeeConfigService.computeFare(cfg, payload.distanceKm);
 
       const isTaxi = payload.vehicleId.startsWith('taxi_');
       const sanitize10 = (p?: string | null) => {
@@ -463,8 +534,8 @@ export const RideService = {
         drop_location: payload.drop,
         pickup_address: payload.pickup.address,
         drop_address: payload.drop.address,
-        distance_km: payload.distanceKm,
-        fare: payload.fare || fareCalc.total,
+        distance_km: verifiedDistanceKm,
+        fare: fareCalc.total,
         base_fare: fareCalc.base,
         distance_fare: fareCalc.extra,
         status: 'pending',
@@ -481,13 +552,12 @@ export const RideService = {
         .single();
 
       if (error) {
-        console.error('Ride booking error:', error);
         throw new Error(error.message);
       }
 
       const ride = data as Ride;
 
-      // Cache OTP locally in case RLS masks it on subsequent reads
+      // Cache OTP locally in case RLS masks it on subsequent reads (cleared on cancel/complete)
       try {
         if (typeof window !== 'undefined' && window.localStorage && otp) {
           window.localStorage.setItem(`@ride_otp_${ride.id}`, otp);
@@ -546,11 +616,15 @@ export const RideService = {
     return ride;
   },
 
-  async getRideById(rideId: string): Promise<Ride | null> {
+  async getRideById(rideId: string, userId?: string): Promise<Ride | null> {
+    const resolvedUserId = await resolveCurrentUserId(userId);
+    if (!resolvedUserId) return null;
+
     const { data, error } = await supabase
       .from('rides')
       .select('*')
       .eq('id', rideId)
+      .eq('user_id', resolvedUserId)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -581,7 +655,12 @@ export const RideService = {
     return ride;
   },
 
-  async cancelRide(rideId: string, reason = 'Cancelled by user', _userId?: string): Promise<{ success: boolean; error?: string }> {
+  async cancelRide(rideId: string, reason = 'Cancelled by user', userId?: string): Promise<{ success: boolean; error?: string }> {
+    const resolvedUserId = await resolveCurrentUserId(userId);
+    if (!resolvedUserId) {
+      return { success: false, error: 'Authentication required to cancel a ride.' };
+    }
+
     const { data, error } = await supabase
       .from('rides')
       .update({
@@ -591,6 +670,7 @@ export const RideService = {
         updated_at: new Date().toISOString(),
       })
       .eq('id', rideId)
+      .eq('user_id', resolvedUserId)
       .in('status', ['pending', 'accepted', 'picked_up'])
       .select('id');
 
@@ -603,10 +683,16 @@ export const RideService = {
         error: 'Ride cannot be cancelled once the trip is in progress or completed.',
       };
     }
+
+    this.clearCachedOtp(rideId);
     return { success: true };
   },
 
   async rateTrip(rideId: string, userId: string, driverId: string, rating: number, comment?: string): Promise<boolean> {
+    if (!userId) return false;
+    const clampedRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
+    if (!Number.isFinite(clampedRating) || clampedRating < 1) return false;
+
     try {
       if (driverId) {
         const { error: reviewErr } = await supabase
@@ -615,7 +701,7 @@ export const RideService = {
             ride_id: rideId,
             user_id: userId,
             driver_id: driverId,
-            rating,
+            rating: clampedRating,
             comment: comment || null,
             review_target: 'driver',
           }]);
@@ -628,10 +714,11 @@ export const RideService = {
         .from('rides')
         .update({
           is_reviewed: true,
-          details: comment ? `[Rating: ${rating}★] ${comment}` : undefined,
+          details: comment ? `[Rating: ${clampedRating}★] ${comment}` : undefined,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', rideId);
+        .eq('id', rideId)
+        .eq('user_id', userId);
       return !error;
     } catch (e) {
       console.warn('[RideService] rateTrip error:', e);

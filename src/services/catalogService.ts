@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase';
 import { Store, CatalogItem, Order, CartItem, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
+import { isInsideServiceZone, ZONE_RADIUS_KM } from '../utils/serviceZone';
 
 export interface Promotion {
   id: string;
@@ -596,6 +597,44 @@ export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
 ];
 
 let couponsTableUnavailable = false;
+let _cachedDeliveryFeeConfigs: Record<string, DeliveryFeeConfig> = {};
+
+const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
+  base_fee: 30,
+  included_km: 2,
+  fee_per_km: 14,
+  minimum_fee: 30,
+  maximum_fee: null,
+  gst_percentage: 18,
+  is_active: true,
+};
+
+async function resolveAuthUserId(explicitUserId?: string): Promise<string | null> {
+  if (explicitUserId && explicitUserId !== 'guest' && explicitUserId.trim()) {
+    return explicitUserId.trim();
+  }
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user?.id) return session.user.id;
+    const { data: { user } } = await supabase.auth.getUser();
+    return user?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+function generateSecureIdempotencyKey(): string {
+  if (typeof window !== 'undefined' && window.crypto?.randomUUID) {
+    return `ord_${window.crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(8);
+    window.crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return `ord_${hex}`;
+  }
+  throw new Error('Secure random generator unavailable.');
+}
 
 const CATEGORY_SLUG_LABELS: Record<string, string> = {
   vegetables: 'Fresh Vegetables',
@@ -726,7 +765,7 @@ export const CatalogService = {
               subtitle: sub || 'Fresh & Fast',
               description: desc || 'Get daily essentials & favorites delivered fast.',
               discount,
-              code: (explicitCode || (domain === 'grocery' ? 'GROCERY25' : 'QUICKORA50')).toUpperCase(),
+              code: explicitCode ? explicitCode.toUpperCase() : '',
               domain,
               imageUrl: p.image_url || 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
               bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
@@ -737,7 +776,7 @@ export const CatalogService = {
     } catch (e) {
       console.warn('[Live Promotions Fetch Notice]', e);
     }
-    return this.getPromotions(domain);
+    return [];
   },
 
   // ─── FEE CALCULATION & DISTANCE HELPERS ──────────────────────────────────
@@ -755,16 +794,56 @@ export const CatalogService = {
     return Number((R * c).toFixed(1));
   },
 
+  async fetchDeliveryFeeConfig(
+    domain: 'food' | 'grocery' = 'food',
+    strict = false
+  ): Promise<Partial<DeliveryFeeConfig>> {
+    if (!strict && _cachedDeliveryFeeConfigs[domain]) {
+      return _cachedDeliveryFeeConfigs[domain];
+    }
+    try {
+      const { data, error } = await supabase
+        .from('delivery_fee_config')
+        .select('*')
+        .eq('is_active', true);
+
+      if (error) throw error;
+
+      if (data && data.length > 0) {
+        for (const row of data as DeliveryFeeConfig[]) {
+          if (row.service_type) {
+            _cachedDeliveryFeeConfigs[row.service_type] = row;
+          }
+        }
+        const matched =
+          (data as DeliveryFeeConfig[]).find(r => r.service_type === domain) ||
+          (data as DeliveryFeeConfig[])[0];
+        if (matched) return matched;
+      }
+
+      if (strict) {
+        throw new Error('Unable to load verified delivery fee configuration.');
+      }
+      return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
+    } catch (err: any) {
+      if (strict && err?.code !== 'PGRST205') {
+        throw new Error('Unable to verify delivery fee rates. Please try again.');
+      }
+      return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
+    }
+  },
+
   calculateDeliveryFee(
     distanceKm: number,
     config?: Partial<DeliveryFeeConfig>
   ): { deliveryFee: number; deliveryTime: string; gstAmount: number; isGstApplicable: boolean; totalDeliveryCharge: number } {
-    const baseFee = Number(config?.base_fee ?? 30);
-    const includedKm = Number(config?.included_km ?? 2);
-    const feePerKm = Number(config?.fee_per_km ?? 14);
-    const minFee = Number(config?.minimum_fee ?? baseFee);
-    const maxFee = config?.maximum_fee != null ? Number(config.maximum_fee) : null;
-    const gstPercentage = Number(config?.gst_percentage ?? 18);
+    const activeCfg = config || _cachedDeliveryFeeConfigs['food'] || DEFAULT_DELIVERY_FEE_CONFIG;
+    const baseFee = Number(activeCfg.base_fee ?? 30);
+    const includedKm = Number(activeCfg.included_km ?? 2);
+    const feePerKm = Number(activeCfg.fee_per_km ?? 14);
+    const minFee = Number(activeCfg.minimum_fee ?? baseFee);
+    const maxFee = activeCfg.maximum_fee != null ? Number(activeCfg.maximum_fee) : null;
+    const gstPercentage = Number(activeCfg.gst_percentage ?? 18);
 
     const safeDist = Math.max(0, Number(distanceKm) || 0);
     const extraKm = Math.max(0, safeDist - includedKm);
@@ -824,18 +903,19 @@ export const CatalogService = {
 
   async fetchLiveStores(domain?: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
     try {
+      const feeCfg = await this.fetchDeliveryFeeConfig(domain || 'food', false);
       let query = supabase.from('stores').select('*').eq('is_active', true);
       if (domain) {
         query = query.eq('store_type', domain);
       }
       const { data, error } = await query.order('rating', { ascending: false });
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         return data.map((d: any) => {
           let dist = 1.5;
           if (d.latitude && d.longitude) {
             dist = this.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
           }
-          const feeResult = this.calculateDeliveryFee(dist);
+          const feeResult = this.calculateDeliveryFee(dist, feeCfg);
 
           return {
             id: d.id,
@@ -848,7 +928,7 @@ export const CatalogService = {
             deliveryTime: feeResult.deliveryTime,
             deliveryFee: feeResult.deliveryFee,
             distanceKm: dist,
-            minOrder: 80,
+            minOrder: d.min_order != null ? Number(d.min_order) : undefined,
             cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
             cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
             imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
@@ -864,10 +944,13 @@ export const CatalogService = {
           };
         });
       }
+      if (error) {
+        throw error;
+      }
     } catch (e) {
-      console.warn('[Live Stores Fetch Failed, using local cache]', e);
+      console.warn('[Live Stores Fetch Notice]', e);
     }
-    return this.getStores(domain);
+    return [];
   },
 
   async fetchStoreDetails(storeId: string): Promise<Store | null> {
@@ -879,8 +962,9 @@ export const CatalogService = {
         .maybeSingle();
 
       if (!error && data) {
+        const feeCfg = await this.fetchDeliveryFeeConfig(data.store_type === 'grocery' ? 'grocery' : 'food', false);
         const dist = data.latitude && data.longitude ? this.calculateDistance(11.3530, 77.1610, Number(data.latitude), Number(data.longitude)) : 1.5;
-        const feeResult = this.calculateDeliveryFee(dist);
+        const feeResult = this.calculateDeliveryFee(dist, feeCfg);
         return {
           id: data.id,
           name: data.name,
@@ -892,7 +976,7 @@ export const CatalogService = {
           deliveryTime: feeResult.deliveryTime,
           deliveryFee: feeResult.deliveryFee,
           distanceKm: dist,
-          minOrder: 80,
+          minOrder: data.min_order != null ? Number(data.min_order) : undefined,
           cuisine: data.description || 'Authentic Food & Delicacies',
           imageUrl: data.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
           bannerUrl: data.banner_url || data.image_url,
@@ -914,7 +998,11 @@ export const CatalogService = {
 
   async fetchLiveItems(storeId?: string, domain?: 'food' | 'grocery'): Promise<CatalogItem[]> {
     try {
-      let query = supabase.from('catalog_items').select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)').eq('is_available', true);
+      let query = supabase
+        .from('catalog_items')
+        .select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)')
+        .eq('is_available', true)
+        .eq('stores.is_active', true);
       if (storeId) {
         query = query.eq('store_id', storeId);
       }
@@ -923,31 +1011,46 @@ export const CatalogService = {
       }
       const { data, error } = await query.order('order_count', { ascending: false });
       if (!error && data && data.length > 0) {
-        return data.map((d: any) => ({
-          id: d.id,
-          storeId: d.store_id,
-          storeName: d.store?.name || 'Quickora Merchant',
-          name: d.name,
-          nameTa: d.name_ta || d.name,
-          description: d.description || '',
-          descriptionTa: d.description_ta || '',
-          price: Number(d.price) || 0,
-          originalPrice: d.original_price ? Number(d.original_price) : undefined,
-          discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
-          category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
-          categoryIcon: d.categories?.icon || null,
-          isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
-          unit: extractPackSize(d.unit, d.name, d.description),
-          rating: Number(d.rating) || 4.8,
-          orderCount: d.order_count ?? 0,
-          imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
-          isAvailable: true,
-        }));
+        return data.map((d: any) => {
+          const basePrice = Number(d.price) || 0;
+          const selling = d.selling_price !== null && d.selling_price !== undefined ? Number(d.selling_price) : null;
+          const effectivePrice = selling !== null && !Number.isNaN(selling) ? selling : basePrice;
+          const origPrice =
+            selling !== null && basePrice > selling
+              ? basePrice
+              : d.original_price
+              ? Number(d.original_price)
+              : undefined;
+
+          return {
+            id: d.id,
+            storeId: d.store_id,
+            storeName: d.store?.name || 'Quickora Merchant',
+            name: d.name,
+            nameTa: d.name_ta || d.name,
+            description: d.description || '',
+            descriptionTa: d.description_ta || '',
+            price: effectivePrice,
+            originalPrice: origPrice,
+            discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
+            category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
+            categoryIcon: d.categories?.icon || null,
+            isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
+            unit: extractPackSize(d.unit, d.name, d.description),
+            rating: Number(d.rating) || 4.8,
+            orderCount: d.order_count ?? 0,
+            imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
+            isAvailable: true,
+          };
+        });
+      }
+      if (error) {
+        throw error;
       }
     } catch (e) {
-      console.warn('[Live Catalog Items Fetch Failed, using local cache]', e);
+      console.warn('[Live Catalog Items Fetch Notice]', e);
     }
-    return storeId ? this.getItemsByStore(storeId) : domain ? this.getItemsByDomain(domain) : SAMPLE_CATALOG_ITEMS;
+    return [];
   },
 
 
@@ -957,7 +1060,7 @@ export const CatalogService = {
     code: string,
     storeId?: string,
     subtotal: number = 0,
-    userId: string = 'guest'
+    userId?: string
   ): Promise<{
     valid: boolean;
     coupon?: Coupon;
@@ -970,83 +1073,93 @@ export const CatalogService = {
         return { valid: false, message: 'Please enter a coupon code.' };
       }
 
-      // 1. Authoritative parallel lookup in live Supabase coupons & promotions tables, then canonical fallbacks
+      const resolvedUserId = await resolveAuthUserId(userId);
+
+      // 1. Authoritative lookup in live Supabase coupons & promotions tables (fail closed on DB errors)
       let coupon: Coupon | undefined = undefined;
 
-      try {
-        const couponsPromise = couponsTableUnavailable
-          ? Promise.resolve({ data: null, error: null })
-          : supabase
-              .from('coupons')
-              .select('*')
-              .ilike('code', cleanCode)
-              .eq('is_active', true);
+      const couponsPromise = couponsTableUnavailable
+        ? Promise.resolve({ data: null, error: null })
+        : supabase
+            .from('coupons')
+            .select('*')
+            .ilike('code', cleanCode)
+            .eq('is_active', true);
 
-        const promosPromise = supabase
-          .from('promotions')
-          .select('*')
-          .eq('is_active', true);
+      const promosPromise = supabase
+        .from('promotions')
+        .select('*')
+        .eq('is_active', true);
 
-        const [couponsRes, promosRes] = await Promise.all([couponsPromise, promosPromise]);
+      const [couponsRes, promosRes] = await Promise.all([couponsPromise, promosPromise]);
 
-        if (couponsRes.error && (couponsRes.error as any).code === 'PGRST205') {
+      if (couponsRes.error) {
+        if ((couponsRes.error as any).code === 'PGRST205') {
           couponsTableUnavailable = true;
+        } else {
+          return { valid: false, message: 'Unable to validate coupon at this time.' };
         }
+      }
 
-        const coupons = couponsRes.data;
-        if (coupons && coupons.length > 0) {
-          const found = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
-          coupon = { ...found, source: 'coupons' };
-        }
+      if (promosRes.error && (promosRes.error as any).code !== 'PGRST205') {
+        return { valid: false, message: 'Unable to validate coupon at this time.' };
+      }
 
-        const promos = promosRes.data;
-        if (!coupon && promos && promos.length > 0) {
-          const matchingPromo =
-            promos.find((p: any) => {
-              const t = (p.title || '').trim().toUpperCase();
-              const sub = (p.subtitle || '').toUpperCase();
-              const desc = (p.description || '').toUpperCase();
-              const matchesCode =
-                t === cleanCode ||
-                sub.includes(`USE: ${cleanCode}`) ||
-                sub.includes(`USE:${cleanCode}`) ||
-                desc.includes(`[CODE: ${cleanCode}]`) ||
-                desc.includes(`CODE: ${cleanCode}`);
-              return matchesCode && (!p.store_id || !storeId || p.store_id === storeId);
-            }) || promos.find((p: any) => (p.title || '').trim().toUpperCase() === cleanCode);
+      const coupons = couponsRes.data;
+      if (coupons && coupons.length > 0) {
+        const found = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
+        coupon = { ...found, source: 'coupons' };
+      }
 
-          if (matchingPromo) {
-            const sub = matchingPromo.subtitle || '';
-            const desc = matchingPromo.description || '';
-            let discountValue = 50;
-            let minOrder = 0;
-            let discountType: 'fixed' | 'percentage' = 'fixed';
-            let maxDiscount: number | null = null;
+      const promos = promosRes.data;
+      if (!coupon && promos && promos.length > 0) {
+        const matchingPromo =
+          promos.find((p: any) => {
+            const t = (p.title || '').trim().toUpperCase();
+            const sub = (p.subtitle || '').toUpperCase();
+            const desc = (p.description || '').toUpperCase();
+            const matchesCode =
+              t === cleanCode ||
+              sub.includes(`USE: ${cleanCode}`) ||
+              sub.includes(`USE:${cleanCode}`) ||
+              desc.includes(`[CODE: ${cleanCode}]`) ||
+              desc.includes(`CODE: ${cleanCode}`);
+            return matchesCode && (!p.store_id || !storeId || p.store_id === storeId);
+          }) || promos.find((p: any) => (p.title || '').trim().toUpperCase() === cleanCode);
 
-            const minMatch =
-              sub.match(/Add\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
-              sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
-              desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
-            if (minMatch) minOrder = Number(minMatch[1]);
+        if (matchingPromo) {
+          const sub = matchingPromo.subtitle || '';
+          const desc = matchingPromo.description || '';
+          let discountValue = 0;
+          let minOrder = 0;
+          let discountType: 'fixed' | 'percentage' = 'fixed';
+          let maxDiscount: number | null = null;
 
-            const discFixedMatch =
-              sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
-              desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
-            const discPercentMatch =
-              (matchingPromo.title || '').match(/(\d+)%/i) ||
-              sub.match(/(\d+)%\s+off/i) ||
-              desc.match(/(\d+)%\s+off/i);
+          const minMatch =
+            sub.match(/Add\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
+            sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
+            desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
+          if (minMatch) minOrder = Number(minMatch[1]);
 
-            if (discPercentMatch) {
-              discountType = 'percentage';
-              discountValue = Number(discPercentMatch[1]);
-              const maxMatch = desc.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i) || sub.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i);
-              if (maxMatch) maxDiscount = Number(maxMatch[1]);
-            } else if (discFixedMatch) {
-              discountType = 'fixed';
-              discountValue = Number(discFixedMatch[1]);
-            }
+          const discFixedMatch =
+            sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
+            desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
+          const discPercentMatch =
+            (matchingPromo.title || '').match(/(\d+)%/i) ||
+            sub.match(/(\d+)%\s+off/i) ||
+            desc.match(/(\d+)%\s+off/i);
 
+          if (discPercentMatch) {
+            discountType = 'percentage';
+            discountValue = Number(discPercentMatch[1]);
+            const maxMatch = desc.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i) || sub.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i);
+            if (maxMatch) maxDiscount = Number(maxMatch[1]);
+          } else if (discFixedMatch) {
+            discountType = 'fixed';
+            discountValue = Number(discFixedMatch[1]);
+          }
+
+          if (discountValue > 0) {
             coupon = {
               id: matchingPromo.id,
               code: cleanCode,
@@ -1061,86 +1174,6 @@ export const CatalogService = {
               source: 'promotions',
             };
           }
-        }
-      } catch {
-        // Fallback when network/tables unavailable
-      }
-
-      // Canonical fallback definitions when DB promotions/coupons table is empty
-      if (!coupon) {
-        const BUILTIN_PROMO_COUPONS: Record<string, Coupon> = {
-          INSTANT50: {
-            id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
-            code: 'INSTANT50',
-            store_id: '0abf6b68-f50f-4a08-9805-3819630b32b4',
-            domain: 'food',
-            discount_type: 'fixed',
-            discount_value: 50,
-            min_order_amount: 500,
-            is_active: true,
-            source: 'fallback',
-          },
-          WELCOME27: {
-            id: 'e1a34b22-8d76-47a1-9a10-b2190cd99101',
-            code: 'WELCOME27',
-            store_id: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
-            domain: 'food',
-            discount_type: 'percentage',
-            discount_value: 27,
-            max_discount_amount: 100,
-            min_order_amount: 199,
-            is_active: true,
-            source: 'fallback',
-          },
-          GROCERY25: {
-            id: 'b78f9901-231a-450e-88ff-c910283011a0',
-            code: 'GROCERY25',
-            store_id: 'a4a93103-d328-4da9-8530-010c1e003136',
-            domain: 'grocery',
-            discount_type: 'percentage',
-            discount_value: 25,
-            max_discount_amount: 100,
-            min_order_amount: 150,
-            is_active: true,
-            source: 'fallback',
-          },
-          QUICKORA50: {
-            id: 'f9018234-5511-4abc-9922-d01928374655',
-            code: 'QUICKORA50',
-            store_id: null,
-            domain: 'all',
-            discount_type: 'fixed',
-            discount_value: 50,
-            min_order_amount: 199,
-            is_active: true,
-            source: 'fallback',
-          },
-          FAST100: {
-            id: 'd1122334-4455-4677-8899-001122334455',
-            code: 'FAST100',
-            store_id: null,
-            domain: 'food',
-            discount_type: 'fixed',
-            discount_value: 100,
-            min_order_amount: 399,
-            is_active: true,
-            source: 'fallback',
-          },
-          QUICKORAFAST: {
-            id: 'd2233445-5566-4788-99aa-112233445566',
-            code: 'QUICKORAFAST',
-            store_id: null,
-            domain: 'food',
-            discount_type: 'fixed',
-            discount_value: 120,
-            min_order_amount: 499,
-            is_active: true,
-            source: 'fallback',
-          },
-        };
-
-        if (BUILTIN_PROMO_COUPONS[cleanCode]) {
-          coupon = BUILTIN_PROMO_COUPONS[cleanCode];
         }
       }
 
@@ -1169,8 +1202,8 @@ export const CatalogService = {
         };
       }
 
-      // 4. Check weekly (last 7 days) and monthly (last 30 days) usage limits per user
-      if (userId && userId !== 'guest') {
+      // 4. Enforce weekly (last 7 days) and monthly (last 30 days) usage limits per authenticated user (fail closed on DB errors)
+      if (resolvedUserId) {
         const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
         const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -1178,10 +1211,17 @@ export const CatalogService = {
           .from('coupon_redemptions')
           .select('id, redeemed_at')
           .eq('coupon_id', coupon.id)
-          .eq('user_id', userId)
+          .eq('user_id', resolvedUserId)
           .gte('redeemed_at', thirtyDaysAgo);
 
-        if (!rError && redemptions) {
+        if (rError && (rError as any).code !== 'PGRST205') {
+          return {
+            valid: false,
+            message: 'Unable to verify coupon usage limit right now. Please try again.',
+          };
+        }
+
+        if (redemptions) {
           const weeklyCount = redemptions.filter((r: any) => r.redeemed_at >= sevenDaysAgo).length;
           const monthlyCount = redemptions.length;
 
@@ -1200,16 +1240,18 @@ export const CatalogService = {
         }
       }
 
-      // 5. Calculate authoritative discount
+      // 5. Calculate authoritative discount clamped to subtotal
       let discount = 0;
       if (coupon.discount_type === 'percentage') {
-        discount = Math.round((subtotal * coupon.discount_value) / 100);
+        const pct = Math.min(100, Math.max(0, Number(coupon.discount_value) || 0));
+        discount = Math.round((subtotal * pct) / 100);
         if (coupon.max_discount_amount && discount > coupon.max_discount_amount) {
           discount = coupon.max_discount_amount;
         }
       } else {
-        discount = Math.min(coupon.discount_value, subtotal);
+        discount = Math.max(0, Number(coupon.discount_value) || 0);
       }
+      discount = Number(Math.min(discount, Math.max(0, subtotal)).toFixed(2));
 
       return {
         valid: true,
@@ -1241,21 +1283,22 @@ export const CatalogService = {
     customerName?: string;
     customerPhone: string;
     deliveryNotes?: string;
-    paymentMethod: 'cod' | 'razorpay' | 'upi';
+    paymentMethod: 'cod' | 'cashfree' | 'upi';
     appliedCouponId?: string;
+    appliedCouponCode?: string;
     distanceKm?: number;
     idempotencyKey?: string;
   }): Promise<Order> {
-    // 1. Authoritative user resolution
+    // 1. Authoritative user resolution (require active authenticated session)
     const { data: { session } } = await supabase.auth.getSession();
-    const effectiveUserId = session?.user?.id || payload.userId;
+    const effectiveUserId = session?.user?.id;
     if (!effectiveUserId) {
       throw new Error('You must be logged in to place an order.');
     }
 
-    const storeId = payload.storeId || payload.items[0]?.item?.storeId || 'default_store';
+    const storeId = payload.storeId || payload.items[0]?.item?.storeId || '';
     const storeName = payload.storeName || payload.items[0]?.storeName || 'Quickora Store';
-    const idempotencyKey = payload.idempotencyKey || 'ord_' + Math.random().toString(36).substring(2, 10);
+    const idempotencyKey = payload.idempotencyKey || generateSecureIdempotencyKey();
     const paymentRef = `${payload.paymentMethod === 'cod' ? 'COD' : 'UPI'}_${idempotencyKey.slice(0, 8)}`;
 
     // 2. Pre-order Inventory, Store & Cross-Store Cart Validation
@@ -1302,7 +1345,7 @@ export const CatalogService = {
 
     const { data: liveItems, error: itemsError } = await supabase
       .from('catalog_items')
-      .select('id, name, price, store_id, is_available')
+      .select('id, name, price, selling_price, store_id, is_available')
       .in('id', itemIds);
 
     if (itemsError) {
@@ -1336,34 +1379,108 @@ export const CatalogService = {
       throw new Error(`The following item(s) are currently out of stock: ${unavailableNames}`);
     }
 
-    // Authoritatively recompute subtotal and format items from live database prices
+    // Validate quantities and authoritatively recompute subtotal from live database prices
     let authoritativeSubtotal = 0;
     const formattedItems = payload.items.map(i => {
+      const qty = Number(i.quantity);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+        throw new Error(`Invalid quantity for "${i.item.name || 'item'}". Please adjust your cart.`);
+      }
       const live = liveItemMap.get(i.item.id);
-      const unitPrice = live?.price != null ? Number(live.price) : Number(i.item.price || 0);
-      authoritativeSubtotal += unitPrice * i.quantity;
+      const rawUnitPrice =
+        live?.selling_price != null
+          ? Number(live.selling_price)
+          : live?.price != null
+          ? Number(live.price)
+          : NaN;
+      if (!Number.isFinite(rawUnitPrice) || rawUnitPrice < 0) {
+        throw new Error(`Invalid item price for "${live?.name || i.item.name}". Please refresh the menu.`);
+      }
+      authoritativeSubtotal += rawUnitPrice * qty;
       return {
         id: i.item.id,
         name: live?.name || i.item.name,
-        quantity: i.quantity,
-        price: unitPrice,
+        quantity: qty,
+        price: rawUnitPrice,
         isVeg: i.item.isVeg,
         image_url: i.item.imageUrl,
       };
     });
+    authoritativeSubtotal = Number(authoritativeSubtotal.toFixed(2));
 
-    // Authoritatively calculate delivery distance and fee
+    // Authoritatively calculate delivery distance, live DB fee config, GST, and coupon discount
     const storeLat = storeData.latitude != null ? Number(storeData.latitude) : payload.storeLat;
     const storeLng = storeData.longitude != null ? Number(storeData.longitude) : payload.storeLng;
-    let authoritativeDistKm = payload.distanceKm ? Number(payload.distanceKm.toFixed(2)) : 1.5;
-    if (payload.deliveryLat != null && payload.deliveryLng != null && storeLat != null && storeLng != null) {
-      authoritativeDistKm = this.calculateDistance(payload.deliveryLat, payload.deliveryLng, storeLat, storeLng);
+    const hasDeliveryCoords =
+      typeof payload.deliveryLat === 'number' &&
+      typeof payload.deliveryLng === 'number' &&
+      Number.isFinite(payload.deliveryLat) &&
+      Number.isFinite(payload.deliveryLng);
+    const hasStoreCoords =
+      typeof storeLat === 'number' &&
+      typeof storeLng === 'number' &&
+      Number.isFinite(storeLat) &&
+      Number.isFinite(storeLng);
+
+    if (!hasDeliveryCoords) {
+      throw new Error('Valid delivery coordinates are required to place an order.');
     }
-    const feeInfo = this.calculateDeliveryFee(authoritativeDistKm);
+
+    if (!isInsideServiceZone(payload.deliveryLat!, payload.deliveryLng!)) {
+      throw new Error(`Delivery address is outside our ${ZONE_RADIUS_KM} km service zone.`);
+    }
+
+    let authoritativeDistKm: number;
+    if (hasStoreCoords) {
+      authoritativeDistKm = this.calculateDistance(payload.deliveryLat!, payload.deliveryLng!, storeLat!, storeLng!);
+      if (authoritativeDistKm > ZONE_RADIUS_KM) {
+        throw new Error(`Selected store only delivers within ${ZONE_RADIUS_KM} km of the store.`);
+      }
+    } else if (typeof payload.distanceKm === 'number' && Number.isFinite(payload.distanceKm) && payload.distanceKm >= 0 && payload.distanceKm <= ZONE_RADIUS_KM) {
+      authoritativeDistKm = Number(payload.distanceKm.toFixed(2));
+    } else {
+      throw new Error('Unable to verify delivery distance within our service zone.');
+    }
+
+    const liveFeeConfig = await this.fetchDeliveryFeeConfig(payload.domain, true);
+    const feeInfo = this.calculateDeliveryFee(authoritativeDistKm, liveFeeConfig);
     const authoritativeDeliveryFee = feeInfo.deliveryFee;
-    const authoritativeGst = payload.gst ? Number(payload.gst.toFixed(2)) : 0;
-    const authoritativeDiscount = payload.discount ? Number(payload.discount.toFixed(2)) : 0;
-    const authoritativeTotal = Number((authoritativeSubtotal + authoritativeDeliveryFee + authoritativeGst - authoritativeDiscount).toFixed(2));
+    const authoritativeGst = feeInfo.gstAmount;
+
+    let authoritativeDiscount = 0;
+    let verifiedCoupon: Coupon | null = null;
+    if (payload.appliedCouponCode || payload.appliedCouponId) {
+      let lookupCode = payload.appliedCouponCode?.trim().toUpperCase();
+      if (!lookupCode && payload.appliedCouponId) {
+        const { data: promoRow } = await supabase
+          .from('promotions')
+          .select('title, subtitle, description')
+          .eq('id', payload.appliedCouponId)
+          .eq('is_active', true)
+          .maybeSingle();
+        if (promoRow) {
+          lookupCode = (
+            promoRow.title?.match(/\[CODE:\s*([A-Z0-9_-]+)\]/i)?.[1] ||
+            promoRow.subtitle?.match(/(?:USE|CODE)\s*:\s*([A-Z0-9_-]+)/i)?.[1] ||
+            promoRow.description?.match(/(?:USE|CODE)\s*:\s*([A-Z0-9_-]+)/i)?.[1] ||
+            promoRow.title ||
+            ''
+          ).trim().toUpperCase();
+        }
+      }
+      if (!lookupCode) {
+        throw new Error('Applied coupon could not be verified. Please remove it and try again.');
+      }
+      const couponCheck = await this.validateCoupon(lookupCode, storeId, authoritativeSubtotal, effectiveUserId);
+      if (!couponCheck.valid || !couponCheck.coupon || couponCheck.discount === undefined) {
+        throw new Error(couponCheck.message || 'Applied coupon is invalid or expired.');
+      }
+      verifiedCoupon = couponCheck.coupon;
+      authoritativeDiscount = Number(Math.min(couponCheck.discount, authoritativeSubtotal).toFixed(2));
+    }
+
+    const discountedSubtotal = Math.max(0, authoritativeSubtotal - authoritativeDiscount);
+    const authoritativeTotal = Number((discountedSubtotal + authoritativeDeliveryFee + authoritativeGst).toFixed(2));
 
     // Note on Inventory Architecture:
     // In the existing PostgreSQL production schema, catalog_items contains only
@@ -1410,100 +1527,73 @@ export const CatalogService = {
       store_lng: payload.storeLng != null ? Number(payload.storeLng) : null,
       customer_name: payload.customerName || 'Customer',
       customer_phone: payload.customerPhone.replace(/\D/g, ''),
-      base_fee: 30,
-      delivery_fee_per_km: 14,
+      base_fee: Number(liveFeeConfig.base_fee ?? authoritativeDeliveryFee),
+      delivery_fee_per_km: Number(liveFeeConfig.fee_per_km ?? 14),
       distance_km: Number(authoritativeDistKm.toFixed(2)),
       payment_method: (payload.paymentMethod === 'cod' ? 'cod' : 'upi') as 'cod' | 'upi',
       payment_status: 'pending' as 'pending' | 'paid', // MUST be pending at creation time
       payment_ref: paymentRef,
       notes: payload.deliveryNotes?.trim() || null,
-      applied_offer_id: payload.appliedCouponId || null,
+      applied_offer_id: verifiedCoupon?.source === 'coupons' ? verifiedCoupon.id : null,
     };
 
-    try {
-      let { data, error } = await supabase
-        .from('orders')
-        .insert([insertRecord])
-        .select('*')
-        .single();
+    const { data, error } = await supabase
+      .from('orders')
+      .insert([insertRecord])
+      .select('*')
+      .single();
 
-      // If applied_offer_id causes a foreign-key violation (23503) because the coupon came from `promotions` or built-in offers,
-      // gracefully retry inserting the order without applied_offer_id while preserving offer_discount.
-      if (error && (error as any).code === '23503' && insertRecord.applied_offer_id) {
-        const retryRecord = { ...insertRecord, applied_offer_id: null };
-        const retryRes = await supabase
+    if (error) {
+      // Concurrency & Idempotency: Gracefully recover order if unique constraint uq_orders_user_payment_ref hit (23505)
+      if ((error as any).code === '23505') {
+        const { data: recoveredOrder } = await supabase
           .from('orders')
-          .insert([retryRecord])
           .select('*')
-          .single();
-        data = retryRes.data;
-        error = retryRes.error;
-      }
+          .eq('user_id', effectiveUserId)
+          .eq('payment_ref', paymentRef)
+          .maybeSingle();
 
-      if (error) {
-        // Concurrency & Idempotency: Gracefully recover order if unique constraint uq_orders_user_payment_ref hit (23505)
-        if ((error as any).code === '23505') {
-          const { data: recoveredOrder } = await supabase
-            .from('orders')
-            .select('*')
-            .eq('user_id', effectiveUserId)
-            .eq('payment_ref', paymentRef)
-            .maybeSingle();
-
-          if (recoveredOrder?.id) {
-            const recovered = {
-              ...recoveredOrder,
-              store_name: storeName,
-              discount: recoveredOrder.offer_discount ?? 0,
-            } as Order;
-            this.saveActiveOrderLocal(recovered);
-            return recovered;
-          }
+        if (recoveredOrder?.id) {
+          const recovered = {
+            ...recoveredOrder,
+            store_name: storeName,
+            discount: recoveredOrder.offer_discount ?? 0,
+          } as Order;
+          this.saveActiveOrderLocal(recovered);
+          return recovered;
         }
-        console.warn('[CatalogService] Order insertion error:', error);
-        throw new Error('We were unable to place your order right now. Please try again.');
       }
-
-      if (data) {
-        // Record coupon redemption if coupon was applied (idempotent)
-        if (payload.appliedCouponId && payload.discount) {
-          supabase
-            .from('coupon_redemptions')
-            .upsert([{
-              coupon_id: payload.appliedCouponId,
-              user_id: effectiveUserId,
-              order_id: data.id,
-              discount_applied: payload.discount,
-            }], { onConflict: 'order_id,coupon_id', ignoreDuplicates: true })
-            .then(() => { }, () => { });
-        }
-
-        const confirmedOrder: Order = {
-          ...(data as any),
-          store_name: storeName,
-          discount: data.offer_discount ?? payload.discount ?? 0,
-        };
-        this.saveActiveOrderLocal(confirmedOrder);
-        return confirmedOrder;
-      }
-    } catch (insertErr: any) {
-      if (insertErr.message?.includes('unable to place your order') || insertErr.message?.includes('logged in')) {
-        throw insertErr;
-      }
-      console.warn('[CatalogService] Database placement unreachable:', insertErr);
+      console.warn('[CatalogService] Order insertion error:', error);
+      throw new Error('We were unable to place your order right now. Please try again.');
     }
 
-    // Fail-safe offline mock order ONLY when network is completely offline/dev
-    const mockOrder: Order = {
-      id: idempotencyKey,
-      ...insertRecord,
-      discount: payload.discount || 0,
-      store_name: storeName,
-      created_at: new Date().toISOString(),
-    };
+    if (!data) {
+      throw new Error('We were unable to place your order right now. Please try again.');
+    }
 
-    this.saveActiveOrderLocal(mockOrder);
-    return mockOrder;
+    // Record coupon redemption if verified coupon was applied (idempotent)
+    if (verifiedCoupon && authoritativeDiscount > 0) {
+      const { error: redemptionError } = await supabase
+        .from('coupon_redemptions')
+        .upsert([{
+          coupon_id: verifiedCoupon.id,
+          user_id: effectiveUserId,
+          order_id: data.id,
+          discount_applied: authoritativeDiscount,
+        }], { onConflict: 'order_id,coupon_id', ignoreDuplicates: true });
+
+      if (redemptionError && (redemptionError as any).code !== 'PGRST205') {
+        console.warn('[CatalogService] Coupon redemption tracking notice:', redemptionError.message);
+      }
+    }
+
+    const confirmedOrder: Order = {
+      ...(data as any),
+      store_name: storeName,
+      discount: data.offer_discount ?? authoritativeDiscount,
+    };
+    this.saveActiveOrderLocal(confirmedOrder);
+    return confirmedOrder;
   },
 
   saveActiveOrderLocal(order: Order) {
@@ -1561,8 +1651,11 @@ export const CatalogService = {
                 .from('orders')
                 .update({ status: 'cancelled', notes: updatedNotes, updated_at: new Date().toISOString() })
                 .eq('id', ord.id)
+                .eq('user_id', userId)
                 .eq('status', 'pending')
-                .then(() => { }, () => { });
+                .then(({ error: autoErr }) => {
+                  if (autoErr) console.warn('[CatalogService] Auto-cancel update notice:', autoErr.message);
+                });
             }
           }
         }
@@ -1581,22 +1674,32 @@ export const CatalogService = {
   async cancelOrder(
     orderId: string,
     reason: string | null,
-    isPaid: boolean
+    _isPaid?: boolean
   ): Promise<{ success: boolean; refundInitiated?: boolean; error?: string }> {
     try {
+      const currentUserId = await resolveAuthUserId();
+      if (!currentUserId) {
+        return { success: false, error: 'Authentication required to cancel an order.' };
+      }
+
       const cancelNote = reason ? `Cancel Reason: ${reason}` : 'Cancel Reason: Cancelled by customer';
-      const { data: current } = await supabase
+      const { data: current, error: fetchErr } = await supabase
         .from('orders')
-        .select('notes, status')
+        .select('notes, status, payment_status')
         .eq('id', orderId)
+        .eq('user_id', currentUserId)
         .maybeSingle();
 
-      if (current && !['pending', 'confirmed'].includes(current.status)) {
+      if (fetchErr || !current) {
+        return { success: false, error: 'Order not found or you do not have permission to cancel it.' };
+      }
+
+      if (!['pending', 'confirmed'].includes(current.status)) {
         return { success: false, error: 'Cannot cancel an order that is already in preparation or out for delivery.' };
       }
 
-      const updatedNotes = current?.notes ? `${current.notes} | ${cancelNote}` : cancelNote;
-      const { error } = await supabase
+      const updatedNotes = current.notes ? `${current.notes} | ${cancelNote}` : cancelNote;
+      const { data: updatedRows, error } = await supabase
         .from('orders')
         .update({
           status: 'cancelled',
@@ -1604,15 +1707,21 @@ export const CatalogService = {
           updated_at: new Date().toISOString(),
         })
         .eq('id', orderId)
-        .in('status', ['pending', 'confirmed']);
+        .eq('user_id', currentUserId)
+        .in('status', ['pending', 'confirmed'])
+        .select('id');
 
       if (error) {
         return { success: false, error: error.message };
       }
+      if (!updatedRows || updatedRows.length === 0) {
+        return { success: false, error: 'Cannot cancel an order that is already in preparation or out for delivery.' };
+      }
 
-      // If online paid, trigger server-side refund
+      // Authoritative DB check for payment_status before triggering server-side refund
+      const isActuallyPaid = current.payment_status === 'paid';
       let refundInitiated = false;
-      if (isPaid) {
+      if (isActuallyPaid) {
         try {
           const { data: refundRes } = await supabase.functions.invoke('refund-order', {
             body: { orderId, reason },

@@ -14,9 +14,9 @@ import {
 } from 'lucide-react';
 import { InRideChatModal } from '../Chat/InRideChatModal';
 import { RideChatService } from '../../services/rideChatService';
-import { OlaMaps } from 'olamaps-web-sdk';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
+import { QuickoraMapSdk, mountQuickoraEnrichedLayersDeferred } from '../../utils/quickoraMapStyle';
 
 interface ActiveRideTrackerProps {
   ride: Ride;
@@ -78,18 +78,23 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [revealingOtp, setRevealingOtp] = useState(false);
 
-  // Persist OTP locally whenever available from DB
+  // Persist OTP locally while ride is active; purge once completed or cancelled
   useEffect(() => {
-    if (currentRide?.id && currentRide?.otp_code && typeof window !== 'undefined') {
+    if (!currentRide?.id || typeof window === 'undefined') return;
+    if (currentRide.status === 'completed' || currentRide.status === 'cancelled') {
+      RideService.clearCachedOtp(currentRide.id);
+      return;
+    }
+    if (currentRide.otp_code) {
       try {
         localStorage.setItem(`@ride_otp_${currentRide.id}`, String(currentRide.otp_code));
       } catch {}
     }
-  }, [currentRide?.id, currentRide?.otp_code]);
+  }, [currentRide?.id, currentRide?.otp_code, currentRide?.status]);
 
   // 1. Initial full fetch & Real-time Supabase Subscription
   useEffect(() => {
-    RideService.getRideById(initialRide.id).then(r => {
+    RideService.getRideById(initialRide.id, user?.id).then(r => {
       if (r) {
         setCurrentRide(r);
         if ((r as any).driver_lat != null && (r as any).driver_lng != null) {
@@ -110,7 +115,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
 
     // 15s Fallback Polling (also refreshes live driver coordinates from users table)
     const pollInterval = setInterval(() => {
-      RideService.getRideById(initialRide.id).then(r => {
+      RideService.getRideById(initialRide.id, user?.id).then(r => {
         if (r) {
           if ((r as any).driver_lat != null && (r as any).driver_lng != null) {
             setDriverLocation({ lat: Number((r as any).driver_lat), lng: Number((r as any).driver_lng) });
@@ -129,7 +134,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
       unsub();
       clearInterval(pollInterval);
     };
-  }, [initialRide.id]);
+  }, [initialRide.id, user?.id]);
 
   // 2. Trigger Rating Modal on Ride Completion
   useEffect(() => {
@@ -158,7 +163,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
         pickupMarkerRef.current = null;
         dropMarkerRef.current = null;
 
-        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
+        const olaMaps = new QuickoraMapSdk({ apiKey: OLA_API_KEY, mode: '2d' });
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
@@ -166,7 +171,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           container: trackerMapRef.current,
           center: [(pLng + dLng) / 2, (pLat + dLat) / 2],
           zoom: 13,
-          attributionControl: false,
+          attributionControl: { compact: true },
         });
 
         if (!isMounted) return;
@@ -174,6 +179,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
 
         map.on('load', async () => {
           if (!isMounted) return;
+          mountQuickoraEnrichedLayersDeferred(map);
 
           // Pickup marker
           const pEl = document.createElement('div');
@@ -327,10 +333,11 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
             ? 'பயணம் ஏற்கனவே தொடங்கிவிட்டதால் ரத்து செய்ய முடியாது.'
             : 'Ride cannot be cancelled once the trip is in progress.')
       );
-      const fresh = await RideService.getRideById(currentRide.id);
+      const fresh = await RideService.getRideById(currentRide.id, user?.id);
       if (fresh) setCurrentRide(prev => ({ ...prev, ...fresh }));
       return;
     }
+    RideService.clearCachedOtp(currentRide.id);
     setShowCancelModal(false);
     onCancelled();
   };
@@ -355,7 +362,7 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     if (revealingOtp || !currentRide?.id) return;
     setRevealingOtp(true);
     try {
-      const fresh = await RideService.getRideById(currentRide.id);
+      const fresh = await RideService.getRideById(currentRide.id, user?.id);
       if (fresh?.otp_code) {
         setCurrentRide(prev => ({ ...prev, otp_code: fresh.otp_code }));
         try {

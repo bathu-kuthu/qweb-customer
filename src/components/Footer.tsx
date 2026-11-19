@@ -11,7 +11,7 @@ export const Footer: React.FC = () => {
         </div>
         <div className="footer-security">
           <ShieldCheck size={18} color="#9E00B5" />
-          <span>PostgreSQL RLS Protected &amp; Razorpay 256-bit Encrypted Checkout</span>
+          <span>PostgreSQL RLS Protected &amp; Cashfree 256-bit Encrypted Checkout</span>
         </div>
         <div className="footer-copy">
           <span>&copy; {new Date().getFullYear()} Quickora. Built for speed and reliability.</span>

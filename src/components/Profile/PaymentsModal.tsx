@@ -22,7 +22,7 @@ export interface PaymentOrder {
   payment_method: string | null;
   payment_status: string | null;
   payment_ref: string | null;
-  razorpay_payment_id?: string | null;
+  cashfree_payment_id?: string | null;
   store_id?: string | null;
   customer_name?: string | null;
 }
@@ -60,7 +60,7 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({
       const { data, error } = await supabase
         .from('orders')
         .select(
-          'id, created_at, total, status, payment_method, payment_status, payment_ref, razorpay_payment_id, store_id, customer_name'
+          'id, created_at, total, status, payment_method, payment_status, payment_ref, store_id, customer_name'
         )
         .eq('user_id', user.id)
         .eq('payment_status', 'paid')
@@ -234,7 +234,7 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({
                 {payments.map(item => {
                   const isExpanded = expandedId === item.id;
                   const refNumber =
-                    item.razorpay_payment_id ||
+                    item.cashfree_payment_id ||
                     item.payment_ref ||
                     `ORD-${item.id.slice(0, 8).toUpperCase()}`;
 

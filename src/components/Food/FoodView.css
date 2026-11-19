@@ -628,6 +628,7 @@
 
 /* Restaurant Card Architecture */
 .food-card {
+  min-width: 0;
   border-radius: 20px;
   background-color: #FFFFFF;
   border: 1px solid rgba(214, 192, 211, 0.45);
@@ -877,7 +878,7 @@
 /* ── Floating Fast Cart HUD ── */
 .food-cart-hud-floating {
   position: fixed;
-  bottom: 84px; /* Above bottom nav */
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px)); /* Above unified bottom nav + safe area */
   right: 16px;
   z-index: 45;
   background-color: #1B1B20;
@@ -1086,6 +1087,12 @@
   align-items: center;
   justify-content: center;
   box-shadow: 0 2px 8px rgba(174, 245, 0, 0.45);
+}
+
+@media (min-width: 641px) {
+  .food-cart-hud-floating {
+    bottom: 24px;
+  }
 }
 
 @media (min-width: 768px) {

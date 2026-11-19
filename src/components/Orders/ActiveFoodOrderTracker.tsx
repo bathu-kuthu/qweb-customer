@@ -57,6 +57,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState<string>('Changed my mind');
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const [prevInitialOrder, setPrevInitialOrder] = useState<Order>(initialOrder);
   if (initialOrder !== prevInitialOrder) {
@@ -119,6 +120,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
 
   const handleConfirmCancel = async () => {
     setCancelling(true);
+    setActionNotice(null);
     try {
       const res = await CatalogService.cancelOrder(order.id, cancelReason, isPaid);
       if (res.success) {
@@ -132,10 +134,12 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
         setShowCancelModal(false);
         if (onOrderUpdated) onOrderUpdated(updated);
       } else {
-        alert(res.error || 'Failed to cancel order.');
+        setShowCancelModal(false);
+        setActionNotice(res.error || 'Failed to cancel order.');
       }
-    } catch (e: any) {
-      alert(e?.message || 'Error cancelling order.');
+    } catch {
+      setShowCancelModal(false);
+      setActionNotice('Unable to cancel order right now. Please try again.');
     } finally {
       setCancelling(false);
     }
@@ -156,6 +160,34 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
       </div>
 
       <div className="tracker-scrollable-body">
+        {actionNotice && (
+          <div
+            role="status"
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '12px',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#B91C1C',
+              fontSize: '13px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <span>{actionNotice}</span>
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              style={{ background: 'none', border: 'none', color: '#B91C1C', fontWeight: 800, cursor: 'pointer' }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {/* ── Status Hero Header matching Android statusHeaderWrap ── */}
         <div className="tracker-status-hero-card">
           {isCancelled ? (
@@ -366,7 +398,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
             ) : (
               <button
                 className="tracker-driver-call-btn"
-                onClick={() => alert('Driver contact is not available yet.')}
+                onClick={() => setActionNotice(lang === 'ta' ? 'ஓட்டுநர் தொடர்பு எண் இன்னும் கிடைக்கவில்லை.' : 'Driver contact is not available yet.')}
                 title="Driver contact pending"
               >
                 <Phone size={18} color="#FFFFFF" />
@@ -456,7 +488,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
           <div className="tracker-payment-metadata">
             <div className="meta-row">
               <span className="meta-label">Payment Method</span>
-              <span className="meta-val">{order.payment_method === 'cod' ? 'Cash on Delivery' : 'UPI / Razorpay'}</span>
+              <span className="meta-val">{order.payment_method === 'cod' ? 'Cash on Delivery' : 'UPI / Cashfree'}</span>
             </div>
             <div className="meta-row">
               <span className="meta-label">Payment Status</span>

@@ -53,7 +53,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({ isOpen, onClose }) => {
       } else if (lower.includes('coupon') || lower.includes('promo')) {
         reply = 'You can apply coupon code QUICKORA50 at checkout to get ₹50 off on orders above ₹199!';
       } else if (lower.includes('refund') || lower.includes('payment')) {
-        reply = 'Refunds for online Razorpay transactions are processed back to your original source account within 24 to 48 hours.';
+        reply = 'Refunds for online Cashfree transactions are processed back to your original source account within 24 to 48 hours.';
       }
 
       const botReply: ChatMessage = {

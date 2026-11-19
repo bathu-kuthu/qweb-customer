@@ -978,6 +978,12 @@
   white-space: nowrap;
 }
 
+@media (max-width: 640px) {
+  .grocery-cart-hud-floating {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .grocery-cart-hud-floating:hover {
   transform: translateX(-50%) translateY(-2px);
   box-shadow: 0 14px 36px rgba(158, 0, 181, 0.35);

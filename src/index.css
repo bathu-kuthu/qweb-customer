@@ -258,6 +258,15 @@ body {
   max-width: 100vw;
   overflow-x: hidden;
   min-width: 0;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .main-viewport {
+    padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 
@@ -4055,9 +4064,10 @@ body {
   position: relative;
   width: 100%;
   max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
   background: #FFFFFF;
   border-radius: 24px;
-  overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
   animation: slideUpModal 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -4135,12 +4145,19 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
+}
+
+.dish-modal-header > div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .dish-modal-title {
   font-size: 20px;
   font-weight: 800;
   color: #0F172A;
+  overflow-wrap: break-word;
 }
 
 .dish-modal-sub {
@@ -4157,6 +4174,7 @@ body {
 
 .dish-modal-price {
   text-align: right;
+  flex-shrink: 0;
 }
 
 .dish-modal-price .price-curr {
@@ -6356,27 +6374,29 @@ body {
 
 /* ─── RESTAURANT MENU PAGE (Android DishesScreen) ─── */
 .store-menu-container {
-  max-width: 960px;
+  width: 100%;
+  max-width: 1120px;
   margin: 0 auto;
   min-height: calc(100vh - 80px);
   background-color: #F8F9FA;
   position: relative;
   padding-bottom: 120px;
+  overflow-x: clip;
 }
 
-/* Floating Top Bar */
+/* Floating Top Bar — anchored inside banner header so it never overlaps sticky navbar */
 .menu-floating-header {
-  position: fixed;
-  top: 76px;
+  position: absolute;
+  top: 12px;
   left: 0;
   right: 0;
-  max-width: 960px;
+  max-width: 1120px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  z-index: 50;
+  padding: 8px 16px;
+  z-index: 25;
   pointer-events: none;
 }
 
@@ -6520,7 +6540,7 @@ body {
 /* Category Navigation Bar */
 .menu-filter-nav-strip {
   position: sticky;
-  top: 70px;
+  top: 58px;
   z-index: 20;
   background-color: #FFFFFF;
   display: flex;
@@ -6532,6 +6552,8 @@ body {
   border-top: 1px solid #F0F2F5;
   border-bottom: 1px solid #F0F2F5;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  width: 100%;
+  min-width: 0;
 }
 
 .menu-category-pills-scroll {
@@ -6540,6 +6562,9 @@ body {
   gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
 }
 
 .menu-category-pills-scroll::-webkit-scrollbar {
@@ -6633,16 +6658,20 @@ body {
   padding: 0 16px;
   border: 1px solid #F0F2F5;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  width: 100%;
+  min-width: 0;
 }
 
 .dish-card-item {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   padding: 18px 0;
   border-bottom: 1px solid #EAEAEA;
   cursor: pointer;
+  width: 100%;
+  min-width: 0;
 }
 
 .dish-card-item:last-child {
@@ -6650,9 +6679,11 @@ body {
 }
 
 .dish-info-column {
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .dish-veg-badge-wrap {
@@ -6711,11 +6742,15 @@ body {
   font-size: 16px;
   color: #111827;
   margin: 0;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .dish-price-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
 }
@@ -6736,6 +6771,7 @@ body {
 .dish-meta-indicators {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 6px;
 }
@@ -6778,6 +6814,7 @@ body {
   flex-direction: column;
   align-items: center;
   position: relative;
+  flex: 0 0 auto;
   flex-shrink: 0;
 }
 
@@ -6788,6 +6825,7 @@ body {
   overflow: hidden;
   background-color: #F8F9FA;
   position: relative;
+  flex-shrink: 0;
 }
 
 .dish-img {
@@ -6985,7 +7023,40 @@ body {
   border: 1px solid #F0F2F5;
 }
 
-/* Responsive adjustments */
+/* Responsive adjustments for Restaurant Menu (Mobile, Tablet & Web) */
+@media (min-width: 768px) {
+  .menu-dishes-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 16px;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .dish-card-item {
+    background-color: #FFFFFF;
+    border: 1px solid #F0F2F5;
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .dish-card-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(158, 0, 181, 0.08);
+  }
+  .dish-card-item:last-child {
+    border-bottom: 1px solid #F0F2F5;
+  }
+}
+
+@media (max-width: 899px) {
+  .menu-filter-nav-strip {
+    top: 96px;
+  }
+}
+
 @media (max-width: 640px) {
   .all-stores-container {
     padding: 12px 14px 40px;
@@ -6993,20 +7064,62 @@ body {
   .stores-cards-list {
     grid-template-columns: 1fr;
   }
-  .menu-floating-header {
-    top: 60px;
+  .menu-parallax-header {
+    height: 190px;
+  }
+  .menu-info-card {
+    padding: 16px 14px;
+    border-radius: 20px;
   }
   .menu-res-name {
     font-size: 20px;
+    overflow-wrap: break-word;
+  }
+  .menu-offer-strip {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .menu-offer-strip-txt {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu-filter-nav-strip {
+    top: 92px;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .menu-dishes-body {
+    padding: 12px;
+    gap: 18px;
+  }
+  .menu-dishes-list {
+    padding: 0 12px;
+    border-radius: 16px;
+  }
+  .dish-card-item {
+    gap: 12px;
+    padding: 14px 0;
+  }
+  .dish-item-name {
+    font-size: 15px;
   }
   .dish-img-container {
-    width: 100px;
-    height: 95px;
+    width: 96px;
+    height: 92px;
+    border-radius: 12px;
   }
   .dish-add-button,
   .dish-qty-stepper-row {
-    width: 80px;
+    width: 82px;
     height: 32px;
+  }
+  .dish-modal-sheet {
+    max-height: 92vh;
+    border-radius: 20px 20px 0 0;
+  }
+  .dish-modal-body {
+    padding: 18px 16px;
   }
 }
 
@@ -7028,7 +7141,7 @@ body {
 /* Top Header */
 .grocery-top-header {
   position: sticky;
-  top: 70px;
+  top: 58px;
   z-index: 30;
   background-color: #FFFFFF;
   border-bottom: 1px solid #F0F2F5;
@@ -7044,10 +7157,12 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
 }
 
 .grocery-header-title-box {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -7059,6 +7174,9 @@ body {
   color: #111827;
   margin: 0;
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .grocery-header-meta {
@@ -7068,6 +7186,14 @@ body {
   font-family: 'Satoshi-Medium', sans-serif;
   font-size: 11px;
   color: #6B7280;
+  min-width: 0;
+}
+
+.grocery-meta-addr {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .grocery-dot-sep {
@@ -7574,12 +7700,16 @@ body {
   }
 
   /* Horizontal Category Scroll Rail on Mobile (Swiggy / Zepto / Blinkit style) */
+  .grocery-top-header {
+    top: 92px;
+  }
+
   .grocery-left-sidebar {
     width: 100%;
     height: auto;
     max-height: none;
-    position: sticky;
-    top: 50px;
+    position: relative;
+    top: auto;
     z-index: 20;
     flex-direction: row;
     overflow-x: auto;

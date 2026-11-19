@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo } from '../types';
+import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo, DeliveryFeeConfig } from '../types';
 import { CatalogService } from '../services/catalogService';
+import { useAuth } from './AuthContext';
 
 export interface CartConflictInfo {
   isOpen: boolean;
@@ -99,6 +100,8 @@ const CartContext = createContext<CartContextType>({
 });
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const [liveFeeConfig, setLiveFeeConfig] = useState<Partial<DeliveryFeeConfig> | undefined>(undefined);
   const [items, setItems] = useState<CartItem[]>(() => {
     try {
       const raw = localStorage.getItem('quickora_web_cart');
@@ -283,7 +286,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return prev
         .map(i => {
           if (i.item.id === itemId) {
-            const nextQty = i.quantity + delta;
+            const nextQty = Math.min(99, i.quantity + Math.trunc(delta));
             return nextQty > 0 ? { ...i, quantity: nextQty } : null;
           }
           return i;
@@ -322,17 +325,28 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return 1.8; // canonical default within town
   }, [store, deliveryLocation]);
 
-  // Delivery Fee calculation (Android FeeConfigService formula)
+  // Fetch live delivery fee config from DB for preview accuracy
+  useEffect(() => {
+    let cancelled = false;
+    CatalogService.fetchDeliveryFeeConfig(store?.domain || 'food', false).then(cfg => {
+      if (!cancelled) setLiveFeeConfig(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [store?.domain]);
+
+  // Delivery Fee calculation (live DB fee config)
   const { deliveryFee, gstAmount } = useMemo(() => {
     if (items.length === 0) {
       return { deliveryFee: 0, gstAmount: 0 };
     }
-    const feeRes = CatalogService.calculateDeliveryFee(distanceKm);
+    const feeRes = CatalogService.calculateDeliveryFee(distanceKm, liveFeeConfig);
     return {
       deliveryFee: feeRes.deliveryFee,
       gstAmount: feeRes.gstAmount,
     };
-  }, [distanceKm, items.length]);
+  }, [distanceKm, items.length, liveFeeConfig]);
 
   // Dynamic Discount calculation (recomputes cleanly when item quantities change)
   const discount = useMemo(() => {
@@ -359,14 +373,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const isTotalValid = total > 0 && Number.isFinite(total);
 
-  // Coupon validation & application
+  // Coupon validation & application (bound to authenticated user)
   const applyCoupon = useCallback(
     async (code: string): Promise<{ success: boolean; message?: string }> => {
       const cleanCode = code.trim().toUpperCase();
       const res = await CatalogService.validateCoupon(
         cleanCode,
         store?.id,
-        subtotal
+        subtotal,
+        user?.id
       );
 
       if (res.valid && res.coupon && res.discount !== undefined) {
@@ -390,7 +405,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { success: false, message: res.message || 'Invalid coupon code.' };
     },
-    [store, subtotal]
+    [store, subtotal, user?.id]
   );
 
   // Stage a promotion code from Home/Offers/Store banner so it auto-applies once cart is ready
@@ -445,13 +460,29 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('quickora_web_staged_coupon');
   }, []);
 
+  // Re-verify any persisted appliedCoupon against DB when items/store/user changes
+  useEffect(() => {
+    if (!appliedCoupon?.code || items.length === 0) return;
+    let cancelled = false;
+    CatalogService.validateCoupon(appliedCoupon.code, store?.id, subtotal, user?.id).then(res => {
+      if (cancelled) return;
+      if (!res.valid && !res.message?.toLowerCase().includes('minimum order')) {
+        setAppliedCoupon(null);
+        localStorage.removeItem('quickora_web_applied_coupon');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedCoupon?.code, items.length, store?.id, subtotal, user?.id]);
+
   // Automatically validate & apply staged coupon as items are added or subtotal increases
   useEffect(() => {
     if (!stagedCoupon || items.length === 0) return;
     if (appliedCoupon?.code === stagedCoupon) return;
 
     let cancelled = false;
-    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal).then(res => {
+    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
       if (cancelled) return;
       if (res.valid && res.coupon && res.discount !== undefined) {
         const applied: AppliedCoupon = {
@@ -475,7 +506,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       cancelled = true;
     };
-  }, [stagedCoupon, items.length, subtotal, store?.id, appliedCoupon?.code]);
+  }, [stagedCoupon, items.length, subtotal, store?.id, appliedCoupon?.code, user?.id]);
 
   return (
     <CartContext.Provider

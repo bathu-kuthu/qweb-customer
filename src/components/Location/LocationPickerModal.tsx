@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { OlaMaps } from 'olamaps-web-sdk';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   X,
@@ -30,6 +29,11 @@ import {
   distanceFromZoneCenter,
 } from '../../utils/serviceZone';
 import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
+import {
+  QuickoraMapSdk,
+  mountQuickoraEnrichedLayersDeferred,
+  syncQuickoraPoiLabelsOnMap,
+} from '../../utils/quickoraMapStyle';
 import { useLocalPois, filterPois } from '../../services/poiService';
 import { Poi } from '../../types';
 import './LocationPickerModal.css';
@@ -117,13 +121,21 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reverseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const prevIsOpenRef = useRef(false);
+  const backdropMouseDownRef = useRef(false);
+  const isMapLoadedRef = useRef(false);
+  const localPoisRef = useRef(localPois);
+  localPoisRef.current = localPois;
+  const selectedAddressIdRef = useRef(deliveryLocation?.addressId);
+  selectedAddressIdRef.current = deliveryLocation?.addressId;
 
   const inZone = isInsideServiceZone(mapLat, mapLng);
   const distFromCenter = distanceFromZoneCenter(mapLat, mapLng);
 
   // 1. Fetch saved addresses from `food_addresses` table on open
+  const userId = user?.id;
   const loadSavedAddresses = useCallback(async () => {
-    if (!user) {
+    if (!userId) {
       setSavedAddresses([]);
       setLoadingAddresses(false);
       return;
@@ -134,7 +146,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       setSavedAddresses(list);
 
       // If no deliveryLocation addressId is set yet, pre-select default address
-      if (!deliveryLocation?.addressId && list.length > 0) {
+      if (!selectedAddressIdRef.current && list.length > 0) {
         const def = list.find(a => a.is_default) || list[0];
         setSelectedAddressId(def.id);
       }
@@ -143,10 +155,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     } finally {
       setLoadingAddresses(false);
     }
-  }, [user, deliveryLocation?.addressId]);
+  }, [userId]);
 
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+    if (justOpened) {
       setMode('list');
       setEditAddressId(null);
       setHasMarkerMoved(false);
@@ -155,9 +169,18 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     }
   }, [isOpen, loadSavedAddresses]);
 
-  // 2. Initialize Real Ola Maps Web SDK (`olamaps-web-sdk`) when in 'map' mode
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isMapLoadedRef.current || !isOpen || mode !== 'map') return;
+    try {
+      syncQuickoraPoiLabelsOnMap(map, localPois, lang === 'ta');
+    } catch {}
+  }, [localPois, lang, isOpen, mode]);
+
+  // 2. Initialize Fast Vector MapLibre SDK when in 'map' mode
   useEffect(() => {
     if (!isOpen || mode !== 'map' || !mapContainerRef.current) {
+      isMapLoadedRef.current = false;
       if (mapInstanceRef.current) {
         try { mapInstanceRef.current.remove(); } catch {}
         mapInstanceRef.current = null;
@@ -175,19 +198,17 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       }
 
       try {
-        // Instantiate genuine OlaMaps SDK
-        const olaMaps = new OlaMaps({
+        const olaMaps = new QuickoraMapSdk({
           apiKey: OLA_API_KEY,
           mode: '2d',
         });
 
-        // Initialize map with Ola Maps Vector Tiles (or OSM raster fallback if API key unset)
         const map = await olaMaps.init({
           ...getOlaMapStyleConfig(),
           container: mapContainerRef.current,
           center: [mapLng, mapLat],
           zoom: 15,
-          attributionControl: false,
+          attributionControl: { compact: true },
         });
 
         if (!isMounted) return;
@@ -198,9 +219,10 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           map.addControl(olaMaps.addNavigationControls({ showCompass: false, showZoom: true }), 'top-right');
         } catch {}
 
-        // Add 10 KM Quickora service zone overlay
+        // Add subtle neutral 10 KM boundary line + deferred Overture houses + crisp POI labels
         map.on('load', () => {
           if (!isMounted) return;
+          isMapLoadedRef.current = true;
           try {
             const zonePolygon = buildZoneCircle(ZONE_CENTER.lng, ZONE_CENTER.lat, 10);
             map.addSource('quickora-zone-boundary', {
@@ -209,29 +231,27 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
             });
 
             map.addLayer({
-              id: 'quickora-zone-fill',
-              type: 'fill',
-              source: 'quickora-zone-boundary',
-              paint: {
-                'fill-color': '#9e00b5',
-                'fill-opacity': 0.05,
-              },
-            });
-
-            map.addLayer({
               id: 'quickora-zone-line',
               type: 'line',
               source: 'quickora-zone-boundary',
               paint: {
-                'line-color': '#9e00b5',
-                'line-width': 2,
-                'line-dasharray': [4, 3],
-                'line-opacity': 0.75,
+                'line-color': '#64748B',
+                'line-width': 1.5,
+                'line-dasharray': [4, 4],
+                'line-opacity': 0.55,
               },
             });
           } catch (e) {
             console.warn('[LocationPickerModal] Service zone layer note:', e);
           }
+
+          try {
+            mountQuickoraEnrichedLayersDeferred(map);
+          } catch {}
+
+          try {
+            syncQuickoraPoiLabelsOnMap(map, localPoisRef.current, lang === 'ta');
+          } catch {}
 
           // If editing an existing address, place a marker at its saved coordinates
           if (editAddressId) {
@@ -628,7 +648,18 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="location-picker-overlay" onClick={onClose}>
+    <div
+      className="location-picker-overlay"
+      onMouseDown={e => {
+        backdropMouseDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={e => {
+        if (backdropMouseDownRef.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        backdropMouseDownRef.current = false;
+      }}
+    >
       <div className="location-picker-modal" onClick={e => e.stopPropagation()}>
         {/* ── Modal Header ── */}
         <div className="location-modal-header">

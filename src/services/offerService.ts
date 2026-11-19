@@ -187,7 +187,7 @@ export const OfferService = {
   /**
    * Validates a coupon using the unified CatalogService validator
    */
-  async validateCoupon(code: string, storeId?: string, subtotal = 0, userId = 'guest') {
+  async validateCoupon(code: string, storeId?: string, subtotal = 0, userId?: string) {
     return CatalogService.validateCoupon(code, storeId, subtotal, userId);
   },
 };

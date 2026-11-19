@@ -17,6 +17,12 @@ import {
 import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 import { Poi, LocationPoint, Vehicle, Ride, FareState, DomainType } from '../../types';
 import { isInsideServiceZone, isLongDistanceDropAllowed, ZONE_CENTER, ZONE_RADIUS_KM } from '../../utils/serviceZone';
+import {
+  QuickoraMapSdk,
+  mountQuickoraEnrichedLayersDeferred,
+  syncQuickoraPoiLabelsOnMap,
+  buildNeutralZoneCircleGeoJson,
+} from '../../utils/quickoraMapStyle';
 import { ActiveRideTracker } from './ActiveRideTracker';
 import {
   ArrowUpDown,
@@ -43,7 +49,6 @@ import {
   Map as MapIcon,
   Check,
 } from 'lucide-react';
-import { OlaMaps } from 'olamaps-web-sdk';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './TransportView.css';
 
@@ -66,25 +71,6 @@ const QUICK_SPOTS = [
   { name: 'Koppampalayam', icon: '📍', lat: 11.376162, lng: 77.209192 },
   { name: 'Kavilipalayam', icon: '📍', lat: 11.383202, lng: 77.225543 },
 ];
-
-function buildZoneCircle(centerLng: number, centerLat: number, radiusKm: number) {
-  const points = 64;
-  const coords = [];
-  for (let i = 0; i <= points; i++) {
-    const angle = (i / points) * 2 * Math.PI;
-    const dLat = (radiusKm / 6371) * (180 / Math.PI);
-    const dLng = dLat / Math.cos((centerLat * Math.PI) / 180);
-    coords.push([centerLng + dLng * Math.cos(angle), centerLat + dLat * Math.sin(angle)]);
-  }
-  return {
-    type: 'Feature' as const,
-    geometry: {
-      type: 'Polygon' as const,
-      coordinates: [coords],
-    },
-    properties: {},
-  };
-}
 
 export const TransportView: React.FC<TransportViewProps> = ({
   openAuthModal,
@@ -193,29 +179,33 @@ export const TransportView: React.FC<TransportViewProps> = ({
             lat,
             lng,
           };
-          setPickupPoi(livePoi);
+          if (!mapSelectStateRef.current.isSelecting) {
+            setPickupPoi(livePoi);
 
-          if (olaMapInstanceRef.current) {
-            olaMapInstanceRef.current.flyTo({
-              center: [lng, lat],
-              zoom: 14.5,
-              speed: 1.2,
-            });
+            if (olaMapInstanceRef.current) {
+              olaMapInstanceRef.current.flyTo({
+                center: [lng, lat],
+                zoom: 14.5,
+                speed: 1.2,
+              });
+            }
           }
         } catch {
           resolvedGpsRef.current = { lat, lng, fallbackName: 'Current Location' };
-          setPickupPoi({
-            name: 'Current Location',
-            nameTa: 'தற்போதைய இடம்',
-            lat,
-            lng,
-          });
-          if (olaMapInstanceRef.current) {
-            olaMapInstanceRef.current.flyTo({
-              center: [lng, lat],
-              zoom: 14.5,
-              speed: 1.2,
+          if (!mapSelectStateRef.current.isSelecting) {
+            setPickupPoi({
+              name: 'Current Location',
+              nameTa: 'தற்போதைய இடம்',
+              lat,
+              lng,
             });
+            if (olaMapInstanceRef.current) {
+              olaMapInstanceRef.current.flyTo({
+                center: [lng, lat],
+                zoom: 14.5,
+                speed: 1.2,
+              });
+            }
           }
         }
       },
@@ -377,43 +367,19 @@ export const TransportView: React.FC<TransportViewProps> = ({
     calculateAllFares(pickupPoi, dropPoi, calcIdRef.current);
   }, [pickupPoi, dropPoi, calculateAllFares]);
 
-  // ── Live Sync: Update Local POIs on Ola Map whenever Supabase table adds/changes rows ──
+  // ── Live Sync: Update Local POIs on Map with crisp HarfBuzz Satoshi/Tamil sprites ──
   useEffect(() => {
     const map = olaMapInstanceRef.current;
     if (!map || !isMapLoadedRef.current) return;
 
     try {
-      const source = map.getSource('quickora-local-pois-source');
-      if (source) {
-        source.setData({
-          type: 'FeatureCollection',
-          features: pois.map(p => ({
-            type: 'Feature',
-            id: p.id || p.name,
-            geometry: {
-              type: 'Point',
-              coordinates: [p.lng, p.lat],
-            },
-            properties: {
-              id: p.id,
-              name: p.name,
-              nameTa: p.nameTa || p.name,
-              lat: p.lat,
-              lng: p.lng,
-            },
-          })),
-        });
-      }
-
-      if (map.getLayer('quickora-poi-labels')) {
-        map.setLayoutProperty('quickora-poi-labels', 'text-field', ['get', isTamil ? 'nameTa' : 'name']);
-      }
+      syncQuickoraPoiLabelsOnMap(map, pois, isTamil);
     } catch (err) {
       console.warn('[TransportView] Error updating local POIs source:', err);
     }
   }, [pois, isTamil]);
 
-  // ── Real Ola Maps Web SDK Integration ──
+  // ── Quickora Vector Map Integration ──
   useEffect(() => {
     if (!mapContainerRef.current) return;
     if (activeRide) return;
@@ -428,7 +394,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
           isMapLoadedRef.current = false;
         }
 
-        const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
+        const olaMaps = new QuickoraMapSdk({ apiKey: OLA_API_KEY, mode: '2d' });
         olaMapsSdkRef.current = olaMaps;
 
         const map = await olaMaps.init({
@@ -436,7 +402,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
           container: mapContainerRef.current,
           center: [ZONE_CENTER.lng, ZONE_CENTER.lat],
           zoom: 12.5,
-          attributionControl: false,
+          attributionControl: { compact: true },
         });
 
         if (!isMounted) return;
@@ -445,23 +411,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
         map.on('load', () => {
           if (!isMounted) return;
           isMapLoadedRef.current = true;
+          mountQuickoraEnrichedLayersDeferred(map);
 
-          // 1. Add 10 KM Quickora Service Zone Polygon
+          // 1. Add subtle neutral 10 KM boundary line (no pink/purple mask outside 10 km)
           try {
-            const zonePolygon = buildZoneCircle(ZONE_CENTER.lng, ZONE_CENTER.lat, ZONE_RADIUS_KM);
+            const zonePolygon = buildNeutralZoneCircleGeoJson(ZONE_CENTER.lng, ZONE_CENTER.lat, ZONE_RADIUS_KM);
             map.addSource('quickora-zone-polygon', {
               type: 'geojson',
               data: zonePolygon,
-            });
-
-            map.addLayer({
-              id: 'quickora-zone-fill',
-              type: 'fill',
-              source: 'quickora-zone-polygon',
-              paint: {
-                'fill-color': '#9E00B5',
-                'fill-opacity': 0.04,
-              },
             });
 
             map.addLayer({
@@ -469,10 +426,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
               type: 'line',
               source: 'quickora-zone-polygon',
               paint: {
-                'line-color': '#9E00B5',
+                'line-color': '#64748B',
                 'line-width': 1.5,
                 'line-dasharray': [4, 4],
-                'line-opacity': 0.6,
+                'line-opacity': 0.55,
               },
             });
           } catch (e) {
@@ -532,116 +489,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
             console.warn('[TransportView] Route layers init note:', e);
           }
 
-          // 3. Add Quickora Local POIs Source & Layers (74+ Places from Supabase public.local_pois)
-          try {
-            const poiFeatures = pois.map(p => ({
-              type: 'Feature' as const,
-              id: p.id || p.name,
-              geometry: {
-                type: 'Point' as const,
-                coordinates: [p.lng, p.lat],
-              },
-              properties: {
-                id: p.id,
-                name: p.name,
-                nameTa: p.nameTa || p.name,
-                lat: p.lat,
-                lng: p.lng,
-              },
-            }));
-
-            map.addSource('quickora-local-pois-source', {
-              type: 'geojson',
-              data: {
-                type: 'FeatureCollection',
-                features: poiFeatures,
-              },
-            });
-
-            // Layer A: POI Glow Outer Ring
-            map.addLayer({
-              id: 'quickora-poi-glow',
-              type: 'circle',
-              source: 'quickora-local-pois-source',
-              paint: {
-                'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 14, 8, 17, 12],
-                'circle-color': '#9E00B5',
-                'circle-opacity': 0.18,
-              },
-            });
-
-            // Layer B: POI Pin Dot (inner solid dot)
-            map.addLayer({
-              id: 'quickora-poi-dots',
-              type: 'circle',
-              source: 'quickora-local-pois-source',
-              paint: {
-                'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 14, 5.5, 17, 8],
-                'circle-color': '#9E00B5',
-                'circle-stroke-width': 1.8,
-                'circle-stroke-color': '#FFFFFF',
-              },
-            });
-
-            // Layer C: POI Text Label (Clean vector typography, zero overlap clutter)
-            map.addLayer({
-              id: 'quickora-poi-labels',
-              type: 'symbol',
-              source: 'quickora-local-pois-source',
-              layout: {
-                'text-field': ['get', isTamil ? 'nameTa' : 'name'],
-                'text-font': ['Noto Sans Bold', 'Gentona Semi Bold'],
-                'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11.5, 17, 13],
-                'text-offset': [0, 0.95],
-                'text-anchor': 'top',
-                'text-optional': true,
-                'text-padding': 4,
-                'symbol-placement': 'point',
-              },
-              paint: {
-                'text-color': '#0F172A',
-                'text-halo-color': '#FFFFFF',
-                'text-halo-width': 2.5,
-                'text-halo-blur': 0.5,
-              },
-            });
-
-            // Click handling for POI dots and labels
-            const onPoiClick = (e: any) => {
-              if (!e.features || !e.features.length) return;
-              const feat = e.features[0];
-              const coords = feat.geometry?.coordinates;
-              const props = feat.properties;
-              if (!coords || !props) return;
-
-              const clickedPoi: Poi = {
-                id: props.id,
-                name: props.name,
-                nameTa: props.nameTa || props.name,
-                lat: Number(props.lat) || coords[1],
-                lng: Number(props.lng) || coords[0],
-              };
-
-              if (mapSelectStateRef.current.isSelecting && mapSelectStateRef.current.target === 'pickup') {
-                setPickupPoi(clickedPoi);
-                setIsMapSelecting(false);
-              } else {
-                setDropPoi(clickedPoi);
-                if (mapSelectStateRef.current.isSelecting) setIsMapSelecting(false);
-              }
-            };
-
-            map.on('click', 'quickora-poi-dots', onPoiClick);
-            map.on('click', 'quickora-poi-labels', onPoiClick);
-
-            map.on('mouseenter', 'quickora-poi-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
-            map.on('mouseleave', 'quickora-poi-dots', () => { map.getCanvas().style.cursor = ''; });
-            map.on('mouseenter', 'quickora-poi-labels', () => { map.getCanvas().style.cursor = 'pointer'; });
-            map.on('mouseleave', 'quickora-poi-labels', () => { map.getCanvas().style.cursor = ''; });
-
-          } catch (e) {
-            console.warn('[TransportView] Local POIs layer note:', e);
-          }
+          // 3. Add Quickora Local POIs with crisp HarfBuzz Satoshi + Noto Sans Tamil labels (NO dots)
+          syncQuickoraPoiLabelsOnMap(map, pois, isTamil, clickedPoi => {
+            if (mapSelectStateRef.current.isSelecting && mapSelectStateRef.current.target === 'pickup') {
+              setPickupPoi(clickedPoi);
+              setIsMapSelecting(false);
+            } else {
+              setDropPoi(clickedPoi);
+              if (mapSelectStateRef.current.isSelecting) setIsMapSelecting(false);
+            }
+          });
 
           // 4. Create Custom HTML Markers for Active Route (Pickup & Drop)
           try {
@@ -1058,7 +915,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   const handleUseCurrentGpsLocation = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      setSearchModalOpen(false);
+      setStatusMessage(
+        isTamil
+          ? 'உங்கள் உலாவியில் இருப்பிட சேவை ஆதரிக்கப்படவில்லை.'
+          : 'Geolocation is not supported by your browser.'
+      );
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -1095,8 +957,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
           setSearchModalOpen(false);
         }
       },
-      err => {
-        alert('Could not access current location: ' + err.message);
+      () => {
+        setSearchModalOpen(false);
+        setStatusMessage(
+          isTamil
+            ? 'தற்போதைய இருப்பிடத்தை அணுக முடியவில்லை. இருப்பிட அனுமதியை சரிபார்க்கவும்.'
+            : 'Could not access your current location. Please check location permissions.'
+        );
       },
       { timeout: 8000 }
     );
@@ -1202,8 +1069,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
       }
     }
 
-    const currentFare = allFares[selectedVehicle.id]?.total || selectedVehicle.baseFee;
-    const currentDist = allFares[selectedVehicle.id]?.dist || 2.4;
+    const selectedFareEstimate = allFares[selectedVehicle.id];
+    if (!selectedFareEstimate || !Number.isFinite(selectedFareEstimate.total) || !Number.isFinite(selectedFareEstimate.dist)) {
+      setStatusMessage(
+        isTamil
+          ? 'கட்டணம் கணக்கிடப்படுகிறது, சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.'
+          : 'Calculating route fare. Please wait a moment and try again.'
+      );
+      return;
+    }
+    const currentDist = selectedFareEstimate.dist;
 
     // Strict Android parity: for taxi rides, sender_phone and receiver_phone are null!
     // For logistics, sender is cleaned to 10 digits or null, receiver is 10 digits.
@@ -1221,7 +1096,6 @@ export const TransportView: React.FC<TransportViewProps> = ({
         pickup: pickupPoint,
         drop: dropPoint,
         distanceKm: currentDist,
-        fare: currentFare,
         senderPhone: cleanSenderPhone || undefined,
         receiverPhone: cleanReceiverPhone || undefined,
         details: logisticsDetails || undefined,
@@ -1788,56 +1662,6 @@ export const TransportView: React.FC<TransportViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* ── Mobile Bottom Navigation Bar ── */}
-      <div className="transport-mobile-bottom-nav">
-        <button
-          type="button"
-          className="mobile-nav-item"
-          onClick={() => setDomain?.('home')}
-        >
-          <Home size={20} />
-          <span>Home</span>
-        </button>
-
-        <button
-          type="button"
-          className="mobile-nav-item active-rides"
-          onClick={() => setDomain?.('transport')}
-        >
-          <div className="active-rides-pill">
-            <Car size={18} />
-          </div>
-          <span>Rides</span>
-        </button>
-
-        <button
-          type="button"
-          className="mobile-nav-item"
-          onClick={() => setDomain?.('food')}
-        >
-          <UtensilsCrossed size={20} />
-          <span>Food</span>
-        </button>
-
-        <button
-          type="button"
-          className="mobile-nav-item"
-          onClick={() => setDomain?.('orders')}
-        >
-          <Clock size={20} />
-          <span>Orders</span>
-        </button>
-
-        <button
-          type="button"
-          className="mobile-nav-item"
-          onClick={user ? openProfile : openAuthModal}
-        >
-          <User size={20} />
-          <span>Profile</span>
-        </button>
-      </div>
     </div>
   );
 };

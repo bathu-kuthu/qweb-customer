@@ -56,8 +56,8 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   } = useCart();
   const { isStoreInWishlist, toggleStoreWishlist, isInWishlist, toggleWishlist } = useWishlist();
 
-  const [dishes, setDishes] = useState<CatalogItem[]>(() => CatalogService.getItemsByStore(store.id));
-  const [loading, setLoading] = useState(() => CatalogService.getItemsByStore(store.id).length === 0);
+  const [dishes, setDishes] = useState<CatalogItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [storePromo, setStorePromo] = useState<OfferItem | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
@@ -83,13 +83,12 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     };
   }, [store.id, store.category]);
 
-  // Extract coupon code from storePromo or store.offers
+  // Extract coupon code strictly from storePromo or store.offers (no hardcoded promo code fallback)
   const promoCode = useMemo(() => {
     if (storePromo?.code) return storePromo.code;
     const rawOffer = store.offers?.[0] || '';
     const match = rawOffer.match(/Code:\s*([A-Z0-9_-]+)/i);
-    if (match?.[1]) return match[1].toUpperCase();
-    return 'QUICKORA50';
+    return match?.[1] ? match[1].toUpperCase() : null;
   }, [storePromo, store.offers]);
 
   // Only treat appliedCoupon as belonging to this store if it is platform-wide or matches store.id
@@ -100,9 +99,10 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   }, [appliedCoupon, store.id]);
 
   const isPromoApplied = Boolean(storeApplicableCoupon);
-  const isPromoStaged = !isPromoApplied && stagedCoupon === promoCode;
+  const isPromoStaged = !isPromoApplied && Boolean(promoCode) && stagedCoupon === promoCode;
 
   const handleActivateStorePromo = async () => {
+    if (!promoCode) return;
     const res = await stageCoupon(promoCode, store.id);
     if (res.success && !res.staged) {
       setPromoFeedback(
@@ -124,23 +124,17 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     setTimeout(() => setPromoFeedback(null), 3200);
   };
 
-  // Fetch real catalog items for this store
+  // Fetch live catalog items strictly for this store (no static demo catalog fallback)
   const loadStoreItems = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const items = await CatalogService.fetchLiveItems(store.id);
-      if (items && items.length > 0) {
-        setDishes(items);
-      } else {
-        // Only fall back to static catalog items for known static/demo stores
-        const isStaticDemoStore = Boolean(CatalogService.getStoreById(store.id));
-        const fallback = isStaticDemoStore ? CatalogService.getItemsByStore(store.id) : [];
-        setDishes(fallback);
-      }
+      setDishes(items || []);
     } catch (err) {
       console.error('[StoreMenuView] Error loading menu items:', err);
       setError('Unable to load menu right now.');
+      setDishes([]);
     } finally {
       setLoading(false);
     }
@@ -292,13 +286,13 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
               className="menu-offer-strip"
               style={{
                 margin: '10px 16px 4px',
-                cursor: 'pointer',
+                cursor: promoCode ? 'pointer' : 'default',
                 justifyContent: 'space-between',
               }}
-              onClick={handleActivateStorePromo}
-              role="button"
-              tabIndex={0}
-              onKeyDown={e => e.key === 'Enter' && handleActivateStorePromo()}
+              onClick={promoCode ? handleActivateStorePromo : undefined}
+              role={promoCode ? 'button' : undefined}
+              tabIndex={promoCode ? 0 : undefined}
+              onKeyDown={e => promoCode && e.key === 'Enter' && handleActivateStorePromo()}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                 <Tag size={14} color="#9E00B5" />
@@ -312,36 +306,38 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                           : 'Add items to apply'
                       }`
                     : storePromo
-                    ? `${storePromo.discountTxt} • Code: ${storePromo.code}`
+                    ? `${storePromo.discountTxt}${storePromo.code ? ` • Code: ${storePromo.code}` : ''}`
                     : store.offers?.[0]}
                 </span>
               </div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  padding: '3px 10px',
-                  borderRadius: '9999px',
-                  background: isPromoApplied || isPromoStaged ? '#16A34A' : '#9E00B5',
-                  color: '#FFFFFF',
-                  flexShrink: 0,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                {isPromoApplied ? (
-                  <>
-                    <Check size={12} /> APPLIED
-                  </>
-                ) : isPromoStaged ? (
-                  <>
-                    <Check size={12} /> ACTIVE
-                  </>
-                ) : (
-                  'APPLY'
-                )}
-              </span>
+              {promoCode && (
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    padding: '3px 10px',
+                    borderRadius: '9999px',
+                    background: isPromoApplied || isPromoStaged ? '#16A34A' : '#9E00B5',
+                    color: '#FFFFFF',
+                    flexShrink: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  {isPromoApplied ? (
+                    <>
+                      <Check size={12} /> APPLIED
+                    </>
+                  ) : isPromoStaged ? (
+                    <>
+                      <Check size={12} /> ACTIVE
+                    </>
+                  ) : (
+                    'APPLY'
+                  )}
+                </span>
+              )}
             </div>
           )}
           {promoFeedback && (
@@ -657,14 +653,15 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             )}
           </div>
 
-          {/* Active Promo / Offer Strip Banner (Interactive) */}
+          {/* Active Promo / Offer Strip Banner (Interactive — rendered only when live offer exists) */}
+          {(storePromo || stagedCoupon || storeApplicableCoupon || (store.offers && store.offers.length > 0)) && (
           <div
             className="menu-offer-strip"
-            style={{ cursor: 'pointer', justifyContent: 'space-between' }}
+            style={{ cursor: promoCode ? 'pointer' : 'default', justifyContent: 'space-between' }}
             onClick={handleActivateStorePromo}
-            role="button"
-            tabIndex={0}
-            onKeyDown={e => e.key === 'Enter' && handleActivateStorePromo()}
+            role={promoCode ? 'button' : undefined}
+            tabIndex={promoCode ? 0 : undefined}
+            onKeyDown={e => promoCode && e.key === 'Enter' && handleActivateStorePromo()}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
               <Percent size={14} color="#9E00B5" />
@@ -678,39 +675,40 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                         : ' — Auto-applies on cart!'
                     }`
                   : storePromo
-                  ? `${storePromo.discountTxt} — ${storePromo.subtitle} • Code: ${storePromo.code}`
-                  : store.offers && store.offers.length > 0
-                  ? store.offers[0]
-                  : 'FLAT ₹50 OFF on orders above ₹199 • Code: QUICKORA50'}
+                  ? `${storePromo.discountTxt} — ${storePromo.subtitle}${storePromo.code ? ` • Code: ${storePromo.code}` : ''}`
+                  : store.offers?.[0]}
               </span>
             </div>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 800,
-                padding: '3px 10px',
-                borderRadius: '9999px',
-                background: isPromoApplied || isPromoStaged ? '#16A34A' : '#9E00B5',
-                color: '#FFFFFF',
-                flexShrink: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              {isPromoApplied ? (
-                <>
-                  <Check size={12} /> APPLIED
-                </>
-              ) : isPromoStaged ? (
-                <>
-                  <Check size={12} /> ACTIVE
-                </>
-              ) : (
-                'APPLY'
-              )}
-            </span>
+            {promoCode && (
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  padding: '3px 10px',
+                  borderRadius: '9999px',
+                  background: isPromoApplied || isPromoStaged ? '#16A34A' : '#9E00B5',
+                  color: '#FFFFFF',
+                  flexShrink: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                {isPromoApplied ? (
+                  <>
+                    <Check size={12} /> APPLIED
+                  </>
+                ) : isPromoStaged ? (
+                  <>
+                    <Check size={12} /> ACTIVE
+                  </>
+                ) : (
+                  'APPLY'
+                )}
+              </span>
+            )}
           </div>
+          )}
           {promoFeedback && (
             <div
               style={{

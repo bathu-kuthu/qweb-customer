@@ -308,12 +308,12 @@ export interface Order {
   notes?: string | null;
   cancel_reason?: string | null;
   is_reviewed?: boolean;
-  payment_method: 'cod' | 'razorpay' | 'upi';
+  payment_method: 'cod' | 'cashfree' | 'upi';
   payment_status?: 'pending' | 'paid' | 'failed' | 'refunded';
   payment_ref?: string;
-  razorpay_order_id?: string | null;
-  razorpay_payment_id?: string | null;
-  razorpay_signature?: string | null;
+  cashfree_order_id?: string | null;
+  cashfree_payment_id?: string | null;
+  cashfree_signature?: string | null;
   applied_offer_id?: string | null;
   created_at: string;
   driver_id?: string | null;

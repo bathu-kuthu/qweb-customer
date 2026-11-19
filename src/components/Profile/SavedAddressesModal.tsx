@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AddressService, FoodAddress } from '../../services/addressService';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { OlaMaps } from 'olamaps-web-sdk';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { QuickoraMapSdk, mountQuickoraEnrichedLayersDeferred } from '../../utils/quickoraMapStyle';
 import { useCart } from '../../context/CartContext';
 import {
   X,
@@ -167,13 +167,13 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
         mapInstanceRef.current = null;
       }
 
-      const olaMaps = new OlaMaps({ apiKey: OLA_API_KEY, mode: '2d' });
+      const olaMaps = new QuickoraMapSdk({ apiKey: OLA_API_KEY, mode: '2d' });
       olaMaps.init({
         ...getOlaMapStyleConfig(),
         container: mapContainerRef.current,
         center: [mapLng, mapLat],
         zoom: 15,
-        attributionControl: false,
+        attributionControl: { compact: true },
       }).then((map: any) => {
         if (!mapContainerRef.current) return;
         try {
@@ -181,8 +181,9 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
         } catch { }
 
         map.on('load', () => {
+          mountQuickoraEnrichedLayersDeferred(map);
           try {
-            // 10km Service Zone Circle GeoJSON
+            // 10km Service Zone Circle GeoJSON (neutral dashed boundary, no pink fill)
             const points = 64;
             const coords = [];
             for (let i = 0; i <= points; i++) {
@@ -196,16 +197,10 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
               data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [coords] }, properties: {} },
             });
             map.addLayer({
-              id: 'zone-fill',
-              type: 'fill',
-              source: 'zone',
-              paint: { 'fill-color': '#9E00B5', 'fill-opacity': 0.05 },
-            });
-            map.addLayer({
               id: 'zone-border',
               type: 'line',
               source: 'zone',
-              paint: { 'line-color': '#9E00B5', 'line-width': 1.5, 'line-dasharray': [4, 4], 'line-opacity': 0.7 },
+              paint: { 'line-color': '#64748B', 'line-width': 1.5, 'line-dasharray': [4, 4], 'line-opacity': 0.55 },
             });
           } catch { }
         });

@@ -24,6 +24,7 @@ import { TermsModal } from './components/Terms/TermsModal';
 import { OffersModal } from './components/Offers/OffersModal';
 import { LocationPickerModal } from './components/Location/LocationPickerModal';
 import { Footer } from './components/Footer';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { CatalogService } from './services/catalogService';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
@@ -292,6 +293,30 @@ export function AppContent() {
       />
 
       <Footer />
+
+      <MobileBottomNav
+        currentDomain={domain}
+        isViewingActiveOrder={isViewingActiveOrder}
+        activeOrder={activeOrder}
+        offersModalOpen={offersModalOpen}
+        onNavigateHome={() => {
+          setDomain('home');
+          setActiveStoreForMenu(null);
+          setIsViewingActiveOrder(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenOffers={() => handleOpenOffers('all')}
+        onNavigateOrders={() => {
+          if (activeOrder && !isViewingActiveOrder) {
+            setIsViewingActiveOrder(true);
+          } else {
+            setIsViewingActiveOrder(false);
+            setActiveStoreForMenu(null);
+            setDomain('orders');
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
     </div>
   );
 }

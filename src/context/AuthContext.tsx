@@ -170,6 +170,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 2. Real-time Auth State Subscription
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED') {
+        setLoading(false);
+        return;
+      }
       if (session?.user) {
         fetchProfile(
           session.user.id,

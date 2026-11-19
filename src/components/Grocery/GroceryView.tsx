@@ -82,11 +82,12 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
 
   // Live Data States
   const [stores, setStores] = useState<Store[]>([]);
-  const [groceryItems, setGroceryItems] = useState<CatalogItem[]>(() => CatalogService.getItemsByDomain('grocery'));
+  const [groceryItems, setGroceryItems] = useState<CatalogItem[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const promoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -118,50 +119,65 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     return () => clearTimeout(handler);
   }, [searchQuery]);
 
-  // Load live grocery stores strictly from Supabase / CatalogService
+  // Load live grocery stores strictly from Supabase / CatalogService (fail closed on error)
   const loadGroceryStores = useCallback(async () => {
-    setLoading(true);
-    try {
-      const userLat = deliveryLocation?.lat ?? 11.3530;
-      const userLng = deliveryLocation?.lng ?? 77.1610;
+    const hasCoords =
+      typeof deliveryLocation?.lat === 'number' &&
+      typeof deliveryLocation?.lng === 'number' &&
+      Number.isFinite(deliveryLocation.lat) &&
+      Number.isFinite(deliveryLocation.lng);
 
-      const [fetchedStores, fetchedPromos, fetchedItems] = await Promise.all([
+    if (!hasCoords) {
+      setStores([]);
+      setGroceryItems([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const userLat = deliveryLocation.lat;
+      const userLng = deliveryLocation.lng;
+
+      const [fetchedStores, fetchedPromos, fetchedItems, groceryFeeConfig] = await Promise.all([
         CatalogService.fetchLiveStores('grocery', userLat, userLng),
         CatalogService.fetchLivePromotions('grocery'),
         CatalogService.fetchLiveItems(undefined, 'grocery'),
+        CatalogService.fetchDeliveryFeeConfig('grocery', false),
       ]);
 
-      // Calculate accurate real-time distance and delivery fee for each store
+      // Calculate accurate real-time distance and delivery fee using live 'grocery' config
       const mapped = (fetchedStores || []).map((s) => {
-        let dist = s.distanceKm ?? 1.2;
-        if (s.latitude && s.longitude) {
-          dist = CatalogService.calculateDistance(userLat, userLng, Number(s.latitude), Number(s.longitude));
+        if (s.latitude == null || s.longitude == null) {
+          return { ...s, distanceKm: undefined };
         }
-        const feeInfo = CatalogService.calculateDeliveryFee(dist);
-        const hasFreeDeliveryOffer = s.offers?.some(o => /^free\s+delivery$/i.test(o.trim()));
+        const dist = CatalogService.calculateDistance(userLat, userLng, Number(s.latitude), Number(s.longitude));
+        const feeInfo = CatalogService.calculateDeliveryFee(dist, groceryFeeConfig);
         return {
           ...s,
           distanceKm: dist,
-          deliveryFee: s.deliveryFee === 0 || hasFreeDeliveryOffer ? 0 : feeInfo.deliveryFee,
+          deliveryFee: feeInfo.deliveryFee,
           deliveryTime: feeInfo.deliveryTime || s.deliveryTime || '15-20 mins',
         };
       });
 
       setStores(mapped);
       setPromotions(fetchedPromos || []);
-      if (fetchedItems && fetchedItems.length > 0) {
-        setGroceryItems(fetchedItems);
-      }
-    } catch (err) {
-      console.warn('[GroceryView] Error loading live grocery stores, using local fallback:', err);
-      const fallbackStores = CatalogService.getStores('grocery');
-      setStores(fallbackStores);
-      setPromotions(CatalogService.getPromotions('grocery'));
-      setGroceryItems(CatalogService.getItemsByDomain('grocery'));
+      setGroceryItems(fetchedItems || []);
+    } catch {
+      setLoadError(
+        lang === 'ta'
+          ? 'மளிகைக் கடைகளை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+          : 'Unable to load grocery stores right now. Please try again.'
+      );
+      setStores([]);
+      setPromotions([]);
+      setGroceryItems([]);
     } finally {
       setLoading(false);
     }
-  }, [deliveryLocation]);
+  }, [deliveryLocation, lang]);
 
   useEffect(() => {
     loadGroceryStores();
@@ -196,17 +212,23 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     setTimeout(() => setCopiedCode(null), 2500);
   };
 
-  // Filtered stores: strictly store-level filtering using authoritative Quickora service zone
+  // Filtered stores: strictly store-level filtering using authoritative Quickora service zone (fail-closed)
   const eligibleStores = useMemo(() => {
-    const isUserInZone = deliveryLocation?.lat && deliveryLocation?.lng
-      ? isInsideServiceZone(deliveryLocation.lat, deliveryLocation.lng)
-      : true;
+    const hasCoords =
+      typeof deliveryLocation?.lat === 'number' &&
+      typeof deliveryLocation?.lng === 'number' &&
+      Number.isFinite(deliveryLocation.lat) &&
+      Number.isFinite(deliveryLocation.lng);
+
+    if (!hasCoords || !isInsideServiceZone(deliveryLocation.lat, deliveryLocation.lng)) {
+      return [];
+    }
 
     return stores.filter((store) => {
-      // 1. Delivery location eligibility: within authoritative 10 km service zone
-      const dist = store.distanceKm ?? 1.5;
-      const isEligibleLocation = isUserInZone && dist <= ZONE_RADIUS_KM;
-      return isEligibleLocation;
+      if (typeof store.distanceKm !== 'number' || !Number.isFinite(store.distanceKm)) {
+        return false;
+      }
+      return store.distanceKm <= ZONE_RADIUS_KM;
     });
   }, [stores, deliveryLocation]);
 
@@ -538,6 +560,23 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="grocery-empty-state">
+              <div className="grocery-empty-icon-box">
+                <AlertCircle size={48} className="text-[#9E00B5]" />
+              </div>
+              <h3 className="grocery-empty-title">
+                {lang === 'ta' ? 'இணைப்புச் சிக்கல்' : 'Unable to Load Stores'}
+              </h3>
+              <p className="grocery-empty-sub">{loadError}</p>
+              <button
+                type="button"
+                className="grocery-reset-btn"
+                onClick={() => loadGroceryStores()}
+              >
+                {lang === 'ta' ? 'மீண்டும் முயற்சிக்கவும்' : 'Retry'}
+              </button>
             </div>
           ) : filteredStores.length === 0 ? (
             <div className="grocery-empty-state">
