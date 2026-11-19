@@ -186,14 +186,10 @@ export const FeeConfigService = {
         _lastTransportFetch = Date.now();
         return _cachedTransportConfigs;
       }
-      if (strict) {
-        throw new Error('Unable to load verified fare configuration.');
-      }
-      return Object.values(TRANSPORT_DEFAULTS);
-    } catch (err) {
-      if (strict) {
-        throw new Error('Unable to verify current fare rates. Please try again.');
-      }
+      // Resilient fallback matching Android FeeConfigService.getFreshTransportForBilling
+      return _cachedTransportConfigs || Object.values(TRANSPORT_DEFAULTS);
+    } catch (err: any) {
+      console.warn('[FeeConfigService] Live transport fee config notice, using canonical fallback:', err?.message || err);
       return _cachedTransportConfigs || Object.values(TRANSPORT_DEFAULTS);
     }
   },
@@ -202,9 +198,6 @@ export const FeeConfigService = {
     const configs = await this.getAllTransportConfigs(strict, strict);
     const match = configs.find(c => c.vehicle_type === vehicleType);
     if (match) return match;
-    if (strict) {
-      throw new Error(`Verified fare configuration not found for ${vehicleType}.`);
-    }
     return TRANSPORT_DEFAULTS[vehicleType] || Object.values(TRANSPORT_DEFAULTS)[0];
   },
 
@@ -517,7 +510,13 @@ export const RideService = {
             );
       const fareCalc = FeeConfigService.computeFare(cfg, verifiedDistanceKm);
 
-      const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+      const randomHex =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+          : Array.from(crypto.getRandomValues(new Uint8Array(4)))
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('');
+      const reqId = `req_${Date.now()}_${randomHex}`;
       const otp = this.generateOTP();
 
       const isTaxi = payload.vehicleId.startsWith('taxi_');
@@ -552,7 +551,10 @@ export const RideService = {
         .single();
 
       if (error) {
-        throw new Error(error.message);
+        if (import.meta.env.DEV) {
+          console.warn('[RideService] Ride booking DB notice:', error);
+        }
+        throw new Error('Unable to book your ride right now. Please try again.');
       }
 
       const ride = data as Ride;

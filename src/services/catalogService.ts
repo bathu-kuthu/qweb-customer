@@ -821,14 +821,10 @@ export const CatalogService = {
         if (matched) return matched;
       }
 
-      if (strict) {
-        throw new Error('Unable to load verified delivery fee configuration.');
-      }
+      // Resilient canonical fallback matching Android FeeConfigService.getFreshDeliveryForBilling
       return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
     } catch (err: any) {
-      if (strict && err?.code !== 'PGRST205') {
-        throw new Error('Unable to verify delivery fee rates. Please try again.');
-      }
+      console.warn('[CatalogService] Live delivery fee config notice, using canonical fallback:', err?.message || err);
       return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
     }
   },
@@ -1508,7 +1504,7 @@ export const CatalogService = {
       return recovered;
     }
 
-    // 4. Strictly validate columns against public.orders schema
+    // 4. Strictly validate columns against public.orders schema (matching Android CatalogService.placeOrder)
     const insertRecord = {
       user_id: effectiveUserId,
       store_id: storeId,
@@ -1517,7 +1513,6 @@ export const CatalogService = {
       subtotal: Number(authoritativeSubtotal.toFixed(2)),
       delivery_fee: Number(authoritativeDeliveryFee.toFixed(2)),
       gst: authoritativeGst,
-      offer_discount: authoritativeDiscount,
       total: authoritativeTotal,
       status: (payload.paymentMethod === 'cod' ? 'confirmed' : 'pending') as OrderStatus,
       delivery_address: payload.deliveryAddress,
@@ -1534,7 +1529,6 @@ export const CatalogService = {
       payment_status: 'pending' as 'pending' | 'paid', // MUST be pending at creation time
       payment_ref: paymentRef,
       notes: payload.deliveryNotes?.trim() || null,
-      applied_offer_id: verifiedCoupon?.source === 'coupons' ? verifiedCoupon.id : null,
     };
 
     const { data, error } = await supabase

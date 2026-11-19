@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { X, Mail, ShieldCheck, ArrowRight, CheckCircle2, RotateCcw } from 'lucide-react';
+import { X, Mail, ShieldCheck, ArrowRight, CheckCircle2, RotateCcw, Lock } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -8,9 +8,10 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { user, sendEmailOtp, verifyEmailOtp, signInWithGoogle, updateProfile } = useAuth();
-  const [step, setStep] = useState<'email' | 'otp' | 'profile'>('email');
+  const { user, sendEmailOtp, verifyEmailOtp, signInWithPassword, signInWithGoogle, updateProfile } = useAuth();
+  const [step, setStep] = useState<'email' | 'otp' | 'password' | 'profile'>('email');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(8).fill(''));
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -137,6 +138,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password');
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    const res = await signInWithPassword(cleanEmail, password);
+    setLoading(false);
+    if (res.success) {
+      setPassword('');
+      onClose();
+    } else {
+      setError(res.error || 'Invalid email or password.');
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -165,6 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           <h2>{step === 'profile' ? 'Complete Profile' : 'Secure Login & Sign Up'}</h2>
           <p>
             {step === 'email' && 'Sign in using your Google account or email 8-digit OTP'}
+            {step === 'password' && 'Sign in with your email address and password'}
             {step === 'otp' && `Enter the 8-digit verification code sent to ${email}`}
             {step === 'profile' && 'Add your name & mobile number for delivery notifications'}
           </p>
@@ -212,7 +237,68 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 <ArrowRight size={16} />
               </button>
             </form>
+
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setError(null);
+                  setStep('password');
+                }}
+              >
+                Have a password? Sign in with Email &amp; Password
+              </button>
+            </div>
           </div>
+        )}
+
+        {step === 'password' && (
+          <form onSubmit={handlePasswordLogin} className="auth-form">
+            <label>Email Address</label>
+            <div className="input-group">
+              <Mail size={18} className="input-icon" />
+              <input
+                type="email"
+                placeholder="name@example.com"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+
+            <label style={{ marginTop: '12px' }}>Password</label>
+            <div className="input-group">
+              <Lock size={18} className="input-icon" />
+              <input
+                type="password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <button className="submit-btn primary" disabled={loading} type="submit" style={{ marginTop: '14px' }}>
+              {loading ? 'Signing in...' : 'Sign In'}
+              <ArrowRight size={16} />
+            </button>
+
+            <div className="auth-footer-links" style={{ marginTop: '12px' }}>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setError(null);
+                  setPassword('');
+                  setStep('email');
+                }}
+              >
+                ← Back to Google / Email OTP
+              </button>
+            </div>
+          </form>
         )}
 
         {step === 'otp' && (

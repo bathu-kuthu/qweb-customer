@@ -8,6 +8,7 @@ interface AuthContextType {
   loading: boolean;
   sendEmailOtp: (email: string) => Promise<{ success: boolean; error?: string }>;
   verifyEmailOtp: (email: string, token: string) => Promise<{ success: boolean; error?: string }>;
+  signInWithPassword: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signInWithGoogle: () => Promise<void>;
   updateProfile: (
     updatesOrName: string | { name?: string; email?: string; phone?: string; avatar?: string },
@@ -22,6 +23,7 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
   sendEmailOtp: async () => ({ success: false }),
   verifyEmailOtp: async () => ({ success: false }),
+  signInWithPassword: async () => ({ success: false }),
   signInWithGoogle: async () => {},
   updateProfile: async () => false,
   refreshProfile: async () => {},
@@ -197,19 +199,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => subscription.unsubscribe();
   }, []);
 
-  const checkEmailAuthProvider = async (email: string): Promise<{ isGoogleLinked: boolean; name?: string | null }> => {
+  const checkEmailAuthProvider = async (email: string): Promise<{ isGoogleLinked: boolean }> => {
     const trimmed = email.trim().toLowerCase();
     try {
       const { data: status, error: rpcError } = await supabase.rpc('check_email_auth_provider', {
         lookup_email: trimmed,
       });
       if (!rpcError && status === 'USE_GOOGLE') {
-        const { data: u } = await supabase.from('users').select('name').eq('email', trimmed).maybeSingle();
-        return { isGoogleLinked: true, name: u?.name || null };
-      }
-      const { data: existingUser } = await supabase.from('users').select('google_id, name').eq('email', trimmed).maybeSingle();
-      if (existingUser?.google_id) {
-        return { isGoogleLinked: true, name: existingUser.name || null };
+        return { isGoogleLinked: true };
       }
       return { isGoogleLinked: false };
     } catch {
@@ -220,12 +217,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sendEmailOtp = async (email: string) => {
     const cleanEmail = email.trim().toLowerCase();
     try {
-      // Check if user was registered via Google
+      // Check if user was registered via Google (without exposing user profile fields)
       const check = await checkEmailAuthProvider(cleanEmail);
       if (check.isGoogleLinked) {
         return {
           success: false,
-          error: `This account (${check.name || cleanEmail}) is registered via Google. Please use 'Continue with Google' above.`,
+          error: "This email is linked to Google Sign-In. Please use 'Continue with Google' above.",
         };
       }
 
@@ -235,10 +232,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           shouldCreateUser: true,
         }
       });
-      if (error) return { success: false, error: error.message };
+      if (error) {
+        return {
+          success: false,
+          error: 'Unable to send verification code right now. Please try again shortly.',
+        };
+      }
       return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'Network error sending code' };
+    } catch {
+      return { success: false, error: 'Network error sending verification code.' };
     }
   };
 
@@ -258,13 +260,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (error || !data.user) {
-        return { success: false, error: error?.message || 'Invalid or expired 8-digit code. Please try again.' };
+        return { success: false, error: 'Invalid or expired 8-digit code. Please try again.' };
       }
 
       await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
       return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'Verification error' };
+    } catch {
+      return { success: false, error: 'Verification error. Please try again.' };
+    }
+  };
+
+  const signInWithPassword = async (email: string, password: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      return { success: false, error: 'Please enter both email and password.' };
+    }
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+
+      if (error || !data.user) {
+        return { success: false, error: 'Invalid email or password.' };
+      }
+
+      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Sign-in error. Please try again.' };
     }
   };
 
@@ -344,6 +368,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         sendEmailOtp,
         verifyEmailOtp,
+        signInWithPassword,
         signInWithGoogle,
         updateProfile,
         refreshProfile,

@@ -1034,8 +1034,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <CreditCard size={20} color={paymentMethod === 'cashfree' ? '#9E00B5' : '#64748B'} />
                     </div>
                     <div className="checkout-pay-info">
-                      <span className="checkout-pay-title">UPI (GPay / PhonePe / Paytm)</span>
-                      <span className="checkout-pay-sub">Pay instantly using any UPI app</span>
+                      <span className="checkout-pay-title">Cashfree UPI &amp; Cards (GPay / PhonePe / Paytm)</span>
+                      <span className="checkout-pay-sub">Pay instantly via Cashfree Payments Gateway</span>
                     </div>
                     <div className={'checkout-radio-circle ' + (paymentMethod === 'cashfree' ? 'selected' : '')}>
                       {paymentMethod === 'cashfree' && <div className="checkout-radio-dot" />}
@@ -1139,7 +1139,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <div className="checkout-place-left">
                       <span className="checkout-place-total">₹{total.toFixed(2)}</span>
                       <span className="checkout-place-sub">
-                        {paymentMethod === 'cashfree' ? 'PAY VIA UPI' : 'CASH ON DELIVERY'}
+                        {paymentMethod === 'cashfree' ? 'PAY VIA CASHFREE' : 'CASH ON DELIVERY'}
                       </span>
                     </div>
                     <div className="checkout-place-right">

@@ -27,7 +27,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[Quickora ErrorBoundary caught error]:', error, errorInfo);
+    if (import.meta.env.DEV) {
+      console.error('[Quickora ErrorBoundary caught error]:', error, errorInfo);
+    }
     this.setState({ errorInfo });
   }
 
@@ -97,10 +99,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               lineHeight: 1.5,
               marginBottom: '20px',
             }}>
-              {error?.message || 'An unexpected rendering error occurred. Please try again.'}
+              {import.meta.env.DEV && error?.message
+                ? error.message
+                : 'An unexpected rendering error occurred. Please reload or try again.'}
             </p>
 
-            {error?.stack && (
+            {import.meta.env.DEV && error?.stack && (
               <details style={{
                 textAlign: 'left',
                 background: '#F1F5F9',
@@ -113,7 +117,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 maxHeight: '140px',
               }}>
                 <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#9E00B5' }}>
-                  Technical Details
+                  Technical Details (Dev Only)
                 </summary>
                 <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>
                   {error.stack}

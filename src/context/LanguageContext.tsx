@@ -22,6 +22,7 @@ const webExtraTranslations: Record<string, Record<Language, string>> = {
   'nav.orders': { en: 'My Activity', ta: 'என் ஆர்டர்கள்' },
   'nav.login': { en: 'Sign In', ta: 'உள்நுழைக' },
   'nav.cart': { en: 'Cart', ta: 'கார்ட்' },
+  'cart.cod': { en: 'Cash on Delivery', ta: 'டெலிவரியில் பணம் செலுத்துக' },
   'profile.addresses': { en: 'Saved Addresses', ta: 'சேமிக்கப்பட்ட முகவரிகள்' },
   'profile.addresses_sub': { en: 'Home, Work, Other', ta: 'வீடு, அலுவலகம், பிற' },
   'chat.placeholder': { en: 'Type a message...', ta: 'செய்தியை உள்ளிடுக...' },
