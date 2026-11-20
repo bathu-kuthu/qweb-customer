@@ -1272,6 +1272,7 @@ export const CatalogService = {
     discount?: number;
     total: number;
     deliveryAddress: string;
+    deliveryAddressId?: string;
     deliveryLat?: number;
     deliveryLng?: number;
     storeLat?: number;
@@ -1290,6 +1291,28 @@ export const CatalogService = {
     const effectiveUserId = session?.user?.id;
     if (!effectiveUserId) {
       throw new Error('You must be logged in to place an order.');
+    }
+
+    // 1b. Require a real saved address record with valid map coordinates
+    const hasCoords =
+      typeof payload.deliveryLat === 'number' &&
+      Number.isFinite(payload.deliveryLat) &&
+      typeof payload.deliveryLng === 'number' &&
+      Number.isFinite(payload.deliveryLng);
+
+    if (!payload.deliveryAddressId || !payload.deliveryAddress?.trim() || !hasCoords) {
+      throw new Error('Please select a saved delivery address pinned on the map before placing an order.');
+    }
+
+    const { data: verifiedAddr, error: addrCheckErr } = await supabase
+      .from('food_addresses')
+      .select('id, user_id')
+      .eq('id', payload.deliveryAddressId)
+      .eq('user_id', effectiveUserId)
+      .maybeSingle();
+
+    if (addrCheckErr || !verifiedAddr) {
+      throw new Error('Selected delivery address was not found in your saved addresses. Please select or add an address on the map.');
     }
 
     const storeId = payload.storeId || payload.items[0]?.item?.storeId || '';

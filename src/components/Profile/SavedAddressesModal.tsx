@@ -90,6 +90,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 }) => {
   const { user } = useAuth();
   const { lang, t } = useLanguage();
+  const { refreshSavedAddresses } = useCart();
   const localPois = useLocalPois();
 
   const [mode, setMode] = useState<'list' | 'map' | 'form'>('list');
@@ -382,6 +383,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
       }
 
       await fetchAddresses();
+      await refreshSavedAddresses();
 
       if (onSelectAddress) {
         onSelectAddress(savedAddr);
@@ -409,6 +411,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
     try {
       await AddressService.remove(id);
       await fetchAddresses();
+      await refreshSavedAddresses();
     } catch (err: any) {
       alert(err?.message || 'Failed to delete address.');
     }
@@ -419,6 +422,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
     try {
       await AddressService.setDefault(id);
       await fetchAddresses();
+      await refreshSavedAddresses();
     } catch (err: any) {
       alert(err?.message || 'Failed to set default address.');
     }

@@ -529,10 +529,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
       if (!pickupMarkerRef.current) {
         const pEl = document.createElement('div');
         pEl.className = 'ola-pill-marker-container';
-        pEl.innerHTML = `
-          <div class="ola-marker-pill-badge pickup-pill-color">● ${labelText}</div>
-          <div class="ola-marker-pin-dot pickup-dot-color"></div>
-        `;
+        const badge = document.createElement('div');
+        badge.className = 'ola-marker-pill-badge pickup-pill-color';
+        badge.textContent = `● ${labelText}`;
+        const dot = document.createElement('div');
+        dot.className = 'ola-marker-pin-dot pickup-dot-color';
+        pEl.appendChild(badge);
+        pEl.appendChild(dot);
         pickupMarkerRef.current = sdk.addMarker({ element: pEl, anchor: 'bottom' })
           .setLngLat([pickupPoi.lng, pickupPoi.lat])
           .addTo(map);
@@ -553,10 +556,13 @@ export const TransportView: React.FC<TransportViewProps> = ({
       if (!dropMarkerRef.current) {
         const dEl = document.createElement('div');
         dEl.className = 'ola-pill-marker-container';
-        dEl.innerHTML = `
-          <div class="ola-marker-pill-badge drop-pill-color">● ${dropLabel}</div>
-          <div class="ola-marker-pin-dot drop-dot-color"></div>
-        `;
+        const badge = document.createElement('div');
+        badge.className = 'ola-marker-pill-badge drop-pill-color';
+        badge.textContent = `● ${dropLabel}`;
+        const dot = document.createElement('div');
+        dot.className = 'ola-marker-pin-dot drop-dot-color';
+        dEl.appendChild(badge);
+        dEl.appendChild(dot);
         dropMarkerRef.current = sdk.addMarker({ element: dEl, anchor: 'bottom' })
           .setLngLat([dropPoi.lng, dropPoi.lat])
           .addTo(map);

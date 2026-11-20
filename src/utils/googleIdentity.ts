@@ -41,6 +41,8 @@ export const GOOGLE_WEB_CLIENT_ID = (
 ).trim();
 
 let gisScriptPromise: Promise<boolean> | null = null;
+let gisInitialized = false;
+let activeCredentialHandler: ((credential: string) => void | Promise<void>) | null = null;
 
 export function loadGoogleIdentityScript(): Promise<boolean> {
   if (typeof window === 'undefined' || !GOOGLE_WEB_CLIENT_ID) {
@@ -102,16 +104,20 @@ export async function mountGoogleSignInButton(
   }
 
   container.innerHTML = '';
-  idApi.initialize({
-    client_id: GOOGLE_WEB_CLIENT_ID,
-    callback: (response) => {
-      if (response?.credential) {
-        options.onCredential(response.credential);
-      }
-    },
-    auto_select: false,
-    cancel_on_tap_outside: true,
-  });
+  activeCredentialHandler = options.onCredential;
+  if (!gisInitialized) {
+    idApi.initialize({
+      client_id: GOOGLE_WEB_CLIENT_ID,
+      callback: (response) => {
+        if (response?.credential) {
+          activeCredentialHandler?.(response.credential);
+        }
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true,
+    });
+    gisInitialized = true;
+  }
 
   const targetWidth = options.width || Math.min(360, Math.max(260, container.clientWidth || 320));
   idApi.renderButton(container, {

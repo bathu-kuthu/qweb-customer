@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useCart } from '../../context/CartContext';
+import { useCart, formatFoodAddress } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { CatalogService } from '../../services/catalogService';
-import { AddressService, FoodAddress } from '../../services/addressService';
 import { supabase } from '../../config/supabase';
 import { Order } from '../../types';
 import {
@@ -52,6 +51,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     store,
     deliveryLocation,
     setDeliveryLocation,
+    savedAddresses,
+    loadingAddresses,
+    refreshSavedAddresses,
     customerPhone,
     setCustomerPhone,
     appliedCoupon,
@@ -117,68 +119,55 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [phoneInput, setPhoneInput] = useState(customerPhone || (user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : ''));
   const [phoneTouched, setPhoneTouched] = useState(false);
 
-  const [selectedAddrTag, setSelectedAddrTag] = useState<'Home' | 'Work' | 'Other'>((deliveryLocation.label as any) || 'Home');
-  const [addressInput, setAddressInput] = useState(deliveryLocation.address || 'Plot 24, Gandhi Nagar, Punjai Puliyampatti');
-
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'cashfree'>('cod');
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
-  // Sync universal delivery location from CartContext
-  useEffect(() => {
-    if (deliveryLocation?.address) {
-      setAddressInput(deliveryLocation.address);
-      if (deliveryLocation.label) {
-        const norm = deliveryLocation.label.charAt(0).toUpperCase() + deliveryLocation.label.slice(1).toLowerCase();
-        if (['Home', 'Work', 'Other'].includes(norm)) {
-          setSelectedAddrTag(norm as any);
-        }
-      }
-    }
-  }, [deliveryLocation]);
-
-  const [savedAddresses, setSavedAddresses] = useState<FoodAddress[]>([]);
-
-  // Load real saved addresses from AddressService on cart open
+  // Fetch authoritative saved addresses from food_addresses when Cart opens
   useEffect(() => {
     if (user?.id && isOpen) {
-      AddressService.list().then((list) => {
-        setSavedAddresses(list);
-        if (list.length > 0) {
-          const isFallbackAddress =
-            !deliveryLocation.address ||
-            deliveryLocation.address === 'Plot 24, Gandhi Nagar, Punjai Puliyampatti';
-          if (isFallbackAddress) {
-            const def = list.find((a) => a.is_default) || list[0];
-            const formatted = `${def.door_flat}, ${def.street}${def.landmark ? `, ${def.landmark}` : ''}, ${def.city}`;
-            setAddressInput(formatted);
-            const tagNorm = def.label
-              ? (def.label.charAt(0).toUpperCase() + def.label.slice(1).toLowerCase())
-              : 'Home';
-            if (['Home', 'Work', 'Other'].includes(tagNorm)) {
-              setSelectedAddrTag(tagNorm as any);
-            }
-            setDeliveryLocation({
-              lat: def.lat,
-              lng: def.lng,
-              address: formatted,
-              label: def.label || 'Home',
-            });
-          }
-        }
-      });
+      refreshSavedAddresses();
     }
-  }, [user?.id, isOpen, deliveryLocation.address, setDeliveryLocation]);
+  }, [user?.id, isOpen, refreshSavedAddresses]);
+
+  useEffect(() => {
+    if (!phoneInput && customerPhone) {
+      setPhoneInput(customerPhone);
+    }
+  }, [customerPhone, phoneInput]);
 
   if (!isOpen) return null;
+
+  const selectedSavedAddress =
+    savedAddresses.find((a) => a.id === deliveryLocation?.addressId) || null;
+  const hasValidSavedAddress = Boolean(
+    user?.id &&
+      selectedSavedAddress &&
+      Number.isFinite(selectedSavedAddress.lat) &&
+      Number.isFinite(selectedSavedAddress.lng)
+  );
+  const formattedSavedAddress = selectedSavedAddress
+    ? formatFoodAddress(selectedSavedAddress)
+    : '';
+  const activeTagNormalized: 'Home' | 'Work' | 'Other' = (() => {
+    const raw = (selectedSavedAddress?.label || deliveryLocation?.label || 'Home').toLowerCase();
+    if (raw === 'work') return 'Work';
+    if (raw === 'other') return 'Other';
+    return 'Home';
+  })();
 
   const cleanPhone = phoneInput.replace(/\D/g, '');
   const isPhoneValid = cleanPhone.length === 10;
   const storeMinOrder = store?.minOrder || 0;
   const isMinOrderSatisfied = storeMinOrder === 0 || subtotal >= storeMinOrder;
-  const canProceedToCheckout = items.length > 0 && isPhoneValid && isMinOrderSatisfied && isTotalValid;
+  const canProceedToCheckout =
+    items.length > 0 &&
+    isPhoneValid &&
+    isMinOrderSatisfied &&
+    isTotalValid &&
+    (!user || hasValidSavedAddress);
 
   const handleApplyCoupon = async (code: string) => {
     setCouponError(null);
@@ -205,34 +194,24 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
 
-  const handleAddressChange = (addr: string) => {
-    setAddressInput(addr);
-    setDeliveryLocation({
-      ...deliveryLocation,
-      address: addr,
-      label: selectedAddrTag,
-    });
-  };
-
   const handleSelectAddrTag = (tag: 'Home' | 'Work' | 'Other') => {
-    setSelectedAddrTag(tag);
+    if (!user) {
+      openAuthModal();
+      return;
+    }
     const match = savedAddresses.find(
       (a) => a.label?.toLowerCase() === tag.toLowerCase()
     );
     if (match) {
-      const formatted = `${match.door_flat}, ${match.street}${match.landmark ? `, ${match.landmark}` : ''}, ${match.city}`;
-      setAddressInput(formatted);
       setDeliveryLocation({
         lat: match.lat,
         lng: match.lng,
-        address: formatted,
+        address: formatFoodAddress(match),
         label: tag,
+        addressId: match.id,
       });
     } else {
-      setDeliveryLocation({
-        ...deliveryLocation,
-        label: tag,
-      });
+      setIsLocationModalOpen(true);
     }
   };
 
@@ -243,6 +222,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
     if (!isPhoneValid) {
       setPhoneTouched(true);
+      return;
+    }
+    if (!hasValidSavedAddress || !selectedSavedAddress) {
+      setIsLocationModalOpen(true);
       return;
     }
     if (!isMinOrderSatisfied) return;
@@ -282,6 +265,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     if (items.length === 0) return;
+    if (!hasValidSavedAddress || !selectedSavedAddress) {
+      setOrderError(
+        lang === 'ta'
+          ? 'வரைபடத்தில் சேமிக்கப்பட்ட டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும்.'
+          : 'Please select a saved delivery address pinned on the map before placing an order.'
+      );
+      setIsLocationModalOpen(true);
+      return;
+    }
     setOrderError(null);
 
     // ── UPI / Online Path via Authoritative Cashfree Edge Functions ────────
@@ -300,12 +292,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           gst: gstAmount,
           discount,
           total,
-          deliveryAddress: `${selectedAddrTag}: ${addressInput}`,
-          deliveryLat: deliveryLocation.lat,
-          deliveryLng: deliveryLocation.lng,
+          deliveryAddress: `${activeTagNormalized}: ${formattedSavedAddress}`,
+          deliveryAddressId: selectedSavedAddress.id,
+          deliveryLat: selectedSavedAddress.lat,
+          deliveryLng: selectedSavedAddress.lng,
           storeLat: store?.latitude,
           storeLng: store?.longitude,
-          customerName: user.name || user.email || 'Customer',
+          customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
           customerPhone: cleanPhone,
           deliveryNotes,
           paymentMethod: 'upi',
@@ -433,12 +426,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         gst: gstAmount,
         discount,
         total,
-        deliveryAddress: `${selectedAddrTag}: ${addressInput}`,
-        deliveryLat: deliveryLocation.lat,
-        deliveryLng: deliveryLocation.lng,
+        deliveryAddress: `${activeTagNormalized}: ${formattedSavedAddress}`,
+        deliveryAddressId: selectedSavedAddress.id,
+        deliveryLat: selectedSavedAddress.lat,
+        deliveryLng: selectedSavedAddress.lng,
         storeLat: store?.latitude,
         storeLng: store?.longitude,
-        customerName: user.name || user.email || 'Customer',
+        customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
         customerPhone: cleanPhone,
         deliveryNotes,
         paymentMethod: 'cod',
@@ -851,28 +845,140 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </button>
                   </div>
                   <div className="cart-address-tags-row">
-                    {(['Home', 'Work', 'Other'] as const).map(tag => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className={'cart-addr-tag ' + (selectedAddrTag === tag ? 'active' : '')}
-                        onClick={() => handleSelectAddrTag(tag)}
-                      >
-                        {tag}
-                      </button>
-                    ))}
+                    {(['Home', 'Work', 'Other'] as const).map(tag => {
+                      const hasTagSaved = savedAddresses.some(
+                        (a) => a.label?.toLowerCase() === tag.toLowerCase()
+                      );
+                      const isTagActive = hasValidSavedAddress && activeTagNormalized === tag;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={'cart-addr-tag ' + (isTagActive ? 'active' : '')}
+                          onClick={() => handleSelectAddrTag(tag)}
+                          title={
+                            hasTagSaved
+                              ? `Use saved ${tag} address`
+                              : `Add ${tag} address on map`
+                          }
+                        >
+                          {tag}
+                          {!hasTagSaved ? ' +' : ''}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <div className="cart-location-input-wrap">
-                    <MapPin size={18} color="#9E00B5" />
-                    <input
-                      type="text"
-                      className="cart-location-input"
-                      value={addressInput}
-                      onChange={e => handleAddressChange(e.target.value)}
-                      placeholder="Door / Flat No, Street, Landmark, Area"
-                    />
-                  </div>
+                  {loadingAddresses && user ? (
+                    <div
+                      className="cart-location-input-wrap"
+                      style={{ justifyContent: 'flex-start', height: 'auto', padding: '12px 14px' }}
+                    >
+                      <MapPin size={18} color="#9E00B5" />
+                      <span style={{ fontSize: '13px', color: '#64748B' }}>
+                        {lang === 'ta' ? 'சேமிக்கப்பட்ட முகவரிகளை ஏற்றுகிறது...' : 'Loading saved addresses...'}
+                      </span>
+                    </div>
+                  ) : hasValidSavedAddress && selectedSavedAddress ? (
+                    <div
+                      onClick={() => setIsLocationModalOpen(true)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === 'Enter' && setIsLocationModalOpen(true)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        backgroundColor: '#FAF5FF',
+                        border: '1.5px solid rgba(158, 0, 181, 0.25)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <MapPin size={18} color="#9E00B5" style={{ marginTop: '2px', flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '3px' }}>
+                          <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                            {selectedSavedAddress.name}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              color: '#15803D',
+                              background: '#DCFCE7',
+                              padding: '1px 7px',
+                              borderRadius: '9999px',
+                            }}
+                          >
+                            {lang === 'ta' ? 'வரைபட முகவரி' : 'Pinned on Map'}
+                          </span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '13px', color: '#334155', lineHeight: 1.4 }}>
+                          {formattedSavedAddress}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} color="#9E00B5" style={{ marginTop: '2px', flexShrink: 0 }} />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        backgroundColor: '#FFFBEB',
+                        border: '1px dashed #F59E0B',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                        <AlertTriangle size={16} color="#D97706" style={{ marginTop: '2px', flexShrink: 0 }} />
+                        <span style={{ fontSize: '12.5px', color: '#92400E', lineHeight: 1.4 }}>
+                          {!user
+                            ? lang === 'ta'
+                              ? 'உள்நுழைந்து வரைபடத்தில் டெலிவரி முகவரியை சேமித்த பிறகே ஆர்டர் செய்ய முடியும்.'
+                              : 'Sign in and pin your delivery address on the map to place an order.'
+                            : lang === 'ta'
+                            ? 'சேமிக்கப்பட்ட டெலிவரி முகவரி இல்லை. ஆர்டர் செய்ய வரைபடத்தில் உங்கள் இடத்தைத் தேர்ந்தெடுத்து சேமிக்கவும்.'
+                            : 'No saved delivery address selected. Pin your location on the map and save your address to continue.'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user) openAuthModal();
+                          else setIsLocationModalOpen(true);
+                        }}
+                        style={{
+                          alignSelf: 'flex-start',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 14px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          backgroundColor: '#9E00B5',
+                          color: '#FFFFFF',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <MapPin size={14} />
+                        <span>
+                          {!user
+                            ? lang === 'ta'
+                              ? 'உள்நுழைந்து முகவரி சேர்'
+                              : 'Sign In & Select Address'
+                            : lang === 'ta'
+                            ? 'வரைபடத்தில் முகவரி தேர்ந்தெடுக்கவும்'
+                            : 'Pick & Save Address on Map'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Modern Receipt Card matching Android receiptCard */}
@@ -935,6 +1041,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             {/* Sticky Floating Checkout Button matching Android checkoutBtn */}
             {items.length > 0 && (
               <div className="cart-footer-bar">
+                {user && !hasValidSavedAddress && (
+                  <p
+                    style={{
+                      margin: '0 0 8px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#B45309',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {lang === 'ta'
+                      ? 'தொடர மேலே வரைபடத்தில் டெலிவரி முகவரியைத் தேர்ந்தெடுத்து சேமிக்கவும்.'
+                      : 'Please pick and save your delivery address on the map above to checkout.'}
+                  </p>
+                )}
                 <button
                   className={'cart-proceed-btn ' + (!canProceedToCheckout ? 'disabled' : '')}
                   disabled={!canProceedToCheckout}
@@ -983,8 +1104,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <MapPin size={22} color="#9E00B5" />
                   </div>
                   <div className="checkout-location-info">
-                    <span className="checkout-location-tag">{selectedAddrTag}</span>
-                    <p className="checkout-location-txt">{addressInput}</p>
+                    <span className="checkout-location-tag">
+                      {activeTagNormalized}
+                      {selectedSavedAddress?.name ? ` • ${selectedSavedAddress.name}` : ''}
+                    </span>
+                    <p className="checkout-location-txt">
+                      {hasValidSavedAddress
+                        ? formattedSavedAddress
+                        : lang === 'ta'
+                        ? 'சரியான டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும்'
+                        : 'Select a saved map address'}
+                    </p>
                     <span className="checkout-location-phone">Phone: +91 {cleanPhone}</span>
                   </div>
                   <button
@@ -1129,7 +1259,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               )}
               <button
                 className="checkout-place-btn"
-                disabled={placing}
+                disabled={placing || !hasValidSavedAddress}
                 onClick={handlePlaceOrder}
               >
                 {placing ? (

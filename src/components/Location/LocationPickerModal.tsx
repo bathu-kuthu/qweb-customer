@@ -71,7 +71,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   onClose,
   openAuthModal,
 }) => {
-  const { deliveryLocation, setDeliveryLocation } = useCart();
+  const { deliveryLocation, setDeliveryLocation, customerPhone, refreshSavedAddresses } = useCart();
   const { user } = useAuth();
   const { lang } = useLanguage();
   const localPois = useLocalPois();
@@ -490,7 +490,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     setPreviewAddress(deliveryLocation?.address || 'Punjai Puliyampatti, Tamil Nadu');
 
     setFormName(user?.name || '');
-    setFormPhone(user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
+    const fallbackPhone = user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : (customerPhone || '');
+    setFormPhone(fallbackPhone);
     setFormDoor('');
     setFormStreet('');
     setFormLandmark('');
@@ -538,8 +539,6 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           street: formStreet || previewAddress.split(',')[0]?.trim(),
         });
 
-        await loadSavedAddresses();
-
         const formatted = `${updated.door_flat ? updated.door_flat + ', ' : ''}${updated.street}, ${updated.city}`;
         const finalLocation = {
           lat: updated.lat,
@@ -550,6 +549,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         };
 
         setDeliveryLocation(finalLocation);
+        await loadSavedAddresses();
+        await refreshSavedAddresses();
         try {
           localStorage.setItem('quickora_web_delivery_location', JSON.stringify(finalLocation));
         } catch {}
@@ -617,8 +618,6 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         label: formLabel,
       });
 
-      await loadSavedAddresses();
-
       const formatted = `${newAddr.door_flat}, ${newAddr.street}${
         newAddr.landmark ? `, ${newAddr.landmark}` : ''
       }, ${newAddr.city}`;
@@ -633,6 +632,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
       // Set universal delivery address
       setDeliveryLocation(finalLocation);
+      await loadSavedAddresses();
+      await refreshSavedAddresses();
       try {
         localStorage.setItem('quickora_web_delivery_location', JSON.stringify(finalLocation));
       } catch {}

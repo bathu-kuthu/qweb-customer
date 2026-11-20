@@ -306,7 +306,12 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     }
   };
 
-  const currentAddress = deliveryLocation?.address || 'Plot 24, Gandhi Nagar, Punjai Puliyampatti';
+  const hasSelectedAddress = Boolean(deliveryLocation?.addressId && deliveryLocation?.address?.trim());
+  const currentAddress = hasSelectedAddress
+    ? deliveryLocation.address
+    : lang === 'ta'
+    ? 'டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும்'
+    : 'Select delivery address';
   const activePromo = promotions[safePromoIndex] || promotions[0];
 
   // If a store menu is actively opened internally, render StoreMenuView with back handler

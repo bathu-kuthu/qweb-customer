@@ -1,7 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo, DeliveryFeeConfig } from '../types';
 import { CatalogService } from '../services/catalogService';
+import { AddressService, FoodAddress } from '../services/addressService';
 import { useAuth } from './AuthContext';
+
+export function formatFoodAddress(addr: FoodAddress): string {
+  return `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}${
+    addr.landmark ? `, ${addr.landmark}` : ''
+  }, ${addr.city}`;
+}
 
 export interface CartConflictInfo {
   isOpen: boolean;
@@ -18,6 +25,9 @@ interface CartContextType {
   store: CartStoreInfo | null;
   deliveryLocation: DeliveryLocation;
   setDeliveryLocation: (loc: DeliveryLocation) => void;
+  savedAddresses: FoodAddress[];
+  loadingAddresses: boolean;
+  refreshSavedAddresses: () => Promise<FoodAddress[]>;
   customerPhone: string;
   setCustomerPhone: (phone: string) => void;
   appliedCoupon: AppliedCoupon | null;
@@ -57,18 +67,21 @@ interface CartContextType {
   cancelReplaceCart: () => void;
 }
 
-const DEFAULT_LOCATION: DeliveryLocation = {
+const UNSELECTED_LOCATION: DeliveryLocation = {
   lat: 11.3530,
   lng: 77.1610,
-  address: 'Plot 24, Gandhi Nagar, Punjai Puliyampatti',
-  label: 'Home',
+  address: '',
+  label: '',
 };
 
 const CartContext = createContext<CartContextType>({
   items: [],
   store: null,
-  deliveryLocation: DEFAULT_LOCATION,
+  deliveryLocation: UNSELECTED_LOCATION,
   setDeliveryLocation: () => {},
+  savedAddresses: [],
+  loadingAddresses: false,
+  refreshSavedAddresses: async () => [],
   customerPhone: '',
   setCustomerPhone: () => {},
   appliedCoupon: null,
@@ -123,11 +136,27 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [deliveryLocation, setDeliveryLocation] = useState<DeliveryLocation>(() => {
     try {
       const raw = localStorage.getItem('quickora_web_delivery_location');
-      return raw ? JSON.parse(raw) : DEFAULT_LOCATION;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          parsed &&
+          parsed.addressId &&
+          typeof parsed.address === 'string' &&
+          parsed.address.trim().length > 0 &&
+          parsed.address !== 'Plot 24, Gandhi Nagar, Punjai Puliyampatti' &&
+          Number.isFinite(parsed.lat) &&
+          Number.isFinite(parsed.lng)
+        ) {
+          return parsed;
+        }
+      }
+      return UNSELECTED_LOCATION;
     } catch {
-      return DEFAULT_LOCATION;
+      return UNSELECTED_LOCATION;
     }
   });
+  const [savedAddresses, setSavedAddresses] = useState<FoodAddress[]>([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
 
   const [customerPhone, setCustomerPhoneState] = useState<string>(() => {
     try {
@@ -176,14 +205,73 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [store]);
 
   useEffect(() => {
-    localStorage.setItem('quickora_web_delivery_location', JSON.stringify(deliveryLocation));
+    try {
+      if (deliveryLocation?.addressId && deliveryLocation?.address?.trim()) {
+        localStorage.setItem('quickora_web_delivery_location', JSON.stringify(deliveryLocation));
+      } else {
+        localStorage.removeItem('quickora_web_delivery_location');
+      }
+    } catch {}
   }, [deliveryLocation]);
 
-  const setCustomerPhone = (phone: string) => {
+  const setCustomerPhone = useCallback((phone: string) => {
     const digits = phone.replace(/\D/g, '').slice(0, 10);
     setCustomerPhoneState(digits);
-    localStorage.setItem('quickora_web_customer_phone', digits);
-  };
+    try {
+      localStorage.setItem('quickora_web_customer_phone', digits);
+    } catch {}
+  }, []);
+
+  const refreshSavedAddresses = useCallback(async (): Promise<FoodAddress[]> => {
+    if (!user?.id) {
+      setSavedAddresses([]);
+      setDeliveryLocation(UNSELECTED_LOCATION);
+      return [];
+    }
+    setLoadingAddresses(true);
+    try {
+      const list = await AddressService.list(true);
+      setSavedAddresses(list);
+      if (list.length === 0) {
+        setDeliveryLocation(UNSELECTED_LOCATION);
+        return [];
+      }
+      setDeliveryLocation((prev) => {
+        const matched = prev?.addressId ? list.find((a) => a.id === prev.addressId) : undefined;
+        const chosen = matched || list.find((a) => a.is_default) || list[0];
+        const formatted = formatFoodAddress(chosen);
+        return {
+          lat: chosen.lat,
+          lng: chosen.lng,
+          address: formatted,
+          label: chosen.label || 'Home',
+          addressId: chosen.id,
+        };
+      });
+      const firstPhoneSource = list.find((a) => a.is_default) || list[0];
+      if (!customerPhone && firstPhoneSource?.phone) {
+        const clean = firstPhoneSource.phone.replace(/\D/g, '').slice(-10);
+        if (clean.length === 10) setCustomerPhone(clean);
+      }
+      return list;
+    } catch {
+      return [];
+    } finally {
+      setLoadingAddresses(false);
+    }
+  }, [user?.id, customerPhone, setCustomerPhone]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setSavedAddresses([]);
+      setDeliveryLocation(UNSELECTED_LOCATION);
+      try {
+        localStorage.removeItem('quickora_web_delivery_location');
+      } catch {}
+      return;
+    }
+    refreshSavedAddresses();
+  }, [user?.id, refreshSavedAddresses]);
 
   const addItem = (
     item: CatalogItem,
@@ -515,6 +603,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         store,
         deliveryLocation,
         setDeliveryLocation,
+        savedAddresses,
+        loadingAddresses,
+        refreshSavedAddresses,
         customerPhone,
         setCustomerPhone,
         appliedCoupon,
