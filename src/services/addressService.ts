@@ -211,12 +211,16 @@ export const AddressService = {
         .single();
 
       clearTimeout(timer);
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (import.meta.env.DEV) console.warn('[AddressService] create error:', error.message);
+        throw new Error('Failed to save address. Please try again.');
+      }
       this.clearCache(user.id);
       return data as FoodAddress;
     } catch (err: any) {
       clearTimeout(timer);
-      throw new Error(err?.message || 'Failed to save address. Please try again.');
+      if (import.meta.env.DEV) console.warn('[AddressService] create exception:', err?.message);
+      throw new Error('Failed to save address. Please try again.');
     }
   },
 
@@ -325,12 +329,16 @@ export const AddressService = {
         .single();
 
       clearTimeout(timer);
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (import.meta.env.DEV) console.warn('[AddressService] update error:', error.message);
+        throw new Error('Failed to update address. Please try again.');
+      }
       this.clearCache(user.id);
       return data as FoodAddress;
     } catch (err: any) {
       clearTimeout(timer);
-      throw new Error(err?.message || 'Failed to update address. Please try again.');
+      if (import.meta.env.DEV) console.warn('[AddressService] update exception:', err?.message);
+      throw new Error('Failed to update address. Please try again.');
     }
   },
 
@@ -357,11 +365,15 @@ export const AddressService = {
         .abortSignal(controller.signal);
 
       clearTimeout(timer);
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (import.meta.env.DEV) console.warn('[AddressService] remove error:', error.message);
+        throw new Error('Failed to delete address. Please try again.');
+      }
       this.clearCache(user.id);
     } catch (err: any) {
       clearTimeout(timer);
-      throw new Error(err?.message || 'Failed to delete address.');
+      if (import.meta.env.DEV) console.warn('[AddressService] remove exception:', err?.message);
+      throw new Error('Failed to delete address. Please try again.');
     }
   },
 
@@ -394,11 +406,15 @@ export const AddressService = {
         .abortSignal(controller.signal);
 
       clearTimeout(timer);
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (import.meta.env.DEV) console.warn('[AddressService] setDefault error:', error.message);
+        throw new Error('Failed to set default address. Please try again.');
+      }
       this.clearCache(user.id);
     } catch (err: any) {
       clearTimeout(timer);
-      throw new Error(err?.message || 'Failed to set default address.');
+      if (import.meta.env.DEV) console.warn('[AddressService] setDefault exception:', err?.message);
+      throw new Error('Failed to set default address. Please try again.');
     }
   },
 };

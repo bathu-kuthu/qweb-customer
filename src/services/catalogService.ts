@@ -1706,7 +1706,8 @@ export const CatalogService = {
         .select('id');
 
       if (error) {
-        return { success: false, error: error.message };
+        if (import.meta.env.DEV) console.warn('[CatalogService] cancelOrder error:', error.message);
+        return { success: false, error: 'Failed to cancel order. Please try again.' };
       }
       if (!updatedRows || updatedRows.length === 0) {
         return { success: false, error: 'Cannot cancel an order that is already in preparation or out for delivery.' };
@@ -1730,7 +1731,8 @@ export const CatalogService = {
 
       return { success: true, refundInitiated };
     } catch (e: any) {
-      return { success: false, error: e?.message || 'Failed to cancel order' };
+      if (import.meta.env.DEV) console.warn('[CatalogService] cancelOrder exception:', e?.message);
+      return { success: false, error: 'Failed to cancel order. Please try again.' };
     }
   },
 

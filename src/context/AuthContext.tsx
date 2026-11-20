@@ -10,6 +10,7 @@ interface AuthContextType {
   verifyEmailOtp: (email: string, token: string) => Promise<{ success: boolean; error?: string }>;
   signInWithPassword: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleIdToken: (idToken: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (
     updatesOrName: string | { name?: string; email?: string; phone?: string; avatar?: string },
     phone?: string
@@ -25,6 +26,7 @@ const AuthContext = createContext<AuthContextType>({
   verifyEmailOtp: async () => ({ success: false }),
   signInWithPassword: async () => ({ success: false }),
   signInWithGoogle: async () => {},
+  signInWithGoogleIdToken: async () => ({ success: false }),
   updateProfile: async () => false,
   refreshProfile: async () => {},
   signOut: async () => {},
@@ -306,8 +308,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       if (error) throw error;
     } catch (err: any) {
-      console.error('[Google OAuth Error]', err);
-      alert('Google Sign-In failed: ' + (err.message || 'Please check your connection'));
+      if (import.meta.env.DEV) console.error('[Google OAuth Error]', err);
+      alert('Google Sign-In failed. Please check your connection and try again.');
+    }
+  };
+
+  const signInWithGoogleIdToken = async (idToken: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: idToken,
+      });
+
+      if (error || !data?.user) {
+        return { success: false, error: 'Google sign-in could not be completed. Please try again.' };
+      }
+
+      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Google sign-in failed. Please check your connection.' };
     }
   };
 
@@ -370,6 +390,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyEmailOtp,
         signInWithPassword,
         signInWithGoogle,
+        signInWithGoogleIdToken,
         updateProfile,
         refreshProfile,
         signOut,

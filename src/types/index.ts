@@ -130,8 +130,8 @@ export interface Store {
   rating: number;
   ratingCount?: number;
   deliveryTimeMins: number;
-  distanceKm: number;
-  minOrder: number;
+  distanceKm?: number;
+  minOrder?: number;
   cuisine: string;
   cuisineTa?: string;
   description?: string;

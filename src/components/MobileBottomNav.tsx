@@ -24,7 +24,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onNavigateOrders,
 }) => {
   const { lang } = useLanguage();
-  const { totalItems, isCartOpen, setCartOpen } = useCart();
+  const { totalItems, isOpen: isCartOpen, setIsOpen: setCartOpen } = useCart();
 
   const isHomeActive = currentDomain === 'home' && !isViewingActiveOrder && !isCartOpen && !offersModalOpen;
   const isCartActive = isCartOpen;

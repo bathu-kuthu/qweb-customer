@@ -415,7 +415,7 @@ export const RideService = {
     if (!rideId || typeof window === 'undefined' || !window.localStorage) return;
     try {
       window.localStorage.removeItem(`@ride_otp_${rideId}`);
-    } catch {}
+    } catch { }
   },
 
   async createRide(payload: {
@@ -503,19 +503,19 @@ export const RideService = {
         routeInfo && Number.isFinite(routeInfo.distanceKm) && routeInfo.distanceKm >= 0
           ? routeInfo.distanceKm
           : calculateDistanceKm(
-              payload.pickup.latitude,
-              payload.pickup.longitude,
-              payload.drop.latitude,
-              payload.drop.longitude
-            );
+            payload.pickup.latitude,
+            payload.pickup.longitude,
+            payload.drop.latitude,
+            payload.drop.longitude
+          );
       const fareCalc = FeeConfigService.computeFare(cfg, verifiedDistanceKm);
 
       const randomHex =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
           : Array.from(crypto.getRandomValues(new Uint8Array(4)))
-              .map(b => b.toString(16).padStart(2, '0'))
-              .join('');
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('');
       const reqId = `req_${Date.now()}_${randomHex}`;
       const otp = this.generateOTP();
 
@@ -564,7 +564,7 @@ export const RideService = {
         if (typeof window !== 'undefined' && window.localStorage && otp) {
           window.localStorage.setItem(`@ride_otp_${ride.id}`, otp);
         }
-      } catch {}
+      } catch { }
 
       return ride;
     })();
@@ -612,7 +612,7 @@ export const RideService = {
             (ride as any).driver_lng = Number((driverData as any).current_lng);
           }
         }
-      } catch {}
+      } catch { }
     }
 
     return ride;
@@ -651,7 +651,7 @@ export const RideService = {
             (ride as any).driver_lng = Number((driverData as any).current_lng);
           }
         }
-      } catch {}
+      } catch { }
     }
 
     return ride;
@@ -677,7 +677,8 @@ export const RideService = {
       .select('id');
 
     if (error) {
-      return { success: false, error: error.message };
+      if (import.meta.env.DEV) console.warn('[RideService] cancelRide error:', error.message);
+      return { success: false, error: 'Unable to cancel ride right now. Please try again.' };
     }
     if (!data || data.length === 0) {
       return {
@@ -789,7 +790,7 @@ export const RideService = {
                     onLocationUpdate?.({ lat, lng });
                   }
                 }
-              } catch {}
+              } catch { }
             }
             onUpdate(updated);
           }

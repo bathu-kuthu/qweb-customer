@@ -1782,3 +1782,833 @@
   }
 }
 
+
+/* ==========================================================================
+   FULL-PAGE MAP-FIRST 3-STEP RIDE BOOKING FLOW (.qride-*)
+   ========================================================================== */
+
+.qride-fullscreen-shell {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 68px);
+  min-height: 540px;
+  overflow: hidden;
+  background-color: #e2e8f0;
+  font-family: 'Satoshi', var(--font-sans);
+}
+
+.qride-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── Top Overlay: Search Bar & Zone Pill ── */
+.qride-top-overlay {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.qride-top-overlay > * {
+  pointer-events: auto;
+}
+
+.qride-search-container {
+  width: 100%;
+  max-width: 540px;
+  position: relative;
+}
+
+.qride-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 6px 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.qride-search-bar:focus-within {
+  border-color: #9e00b5;
+}
+
+.qride-search-back-btn,
+.qride-search-clear {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: none;
+  background: #f1f5f9;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.qride-search-icon {
+  color: #9e00b5;
+  flex-shrink: 0;
+}
+
+.qride-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  background: transparent;
+  padding: 6px 2px;
+}
+
+.qride-search-dropdown {
+  margin-top: 8px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.qride-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.04em;
+}
+
+.qride-dropdown-header button {
+  background: #f1f5f9;
+  border: none;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.qride-dropdown-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.qride-dropdown-section {
+  padding: 4px 6px;
+}
+
+.qride-dropdown-sublabel {
+  padding: 8px 10px 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+}
+
+.qride-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.qride-dropdown-item:hover {
+  background: #fbf0fd;
+}
+
+.qride-item-pin {
+  color: #9e00b5;
+  flex-shrink: 0;
+}
+
+.qride-item-pin.local {
+  color: #16a34a;
+}
+
+.qride-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qride-item-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.qride-item-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qride-zone-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qride-zone-pill,
+.qride-route-chip,
+.qride-gps-notice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid #e2e8f0;
+  padding: 7px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.qride-route-chip {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.qride-gps-notice-pill {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+  font-size: 11.5px;
+}
+
+/* ── Map Controls Cluster ── */
+.qride-map-controls {
+  position: absolute;
+  right: 14px;
+  bottom: 245px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: bottom 0.25s ease;
+}
+
+.qride-map-controls.raised {
+  bottom: 375px;
+}
+
+/* ── Center Crosshair Pin (On Same Map!) ── */
+.qride-center-pin-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.qride-pin-badge {
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+}
+
+.qride-pin-badge.pickup {
+  background: #16a34a;
+}
+
+.qride-pin-badge.drop {
+  background: #9e00b5;
+}
+
+.qride-pin-head {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+}
+
+.qride-pin-head.pickup {
+  background: #16a34a;
+}
+
+.qride-pin-head.drop {
+  background: #9e00b5;
+}
+
+.qride-pin-inner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.qride-pin-stem {
+  width: 3px;
+  height: 12px;
+  background: #0f172a;
+}
+
+.qride-pin-shadow {
+  width: 14px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.3);
+}
+
+/* ── Bottom Guided Sheet ── */
+.qride-bottom-sheet {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 14px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.qride-bottom-sheet > * {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 540px;
+}
+
+.qride-inline-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.qride-landing-card,
+.qride-step-card,
+.qride-vehicles-sheet {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-sizing: border-box;
+}
+
+.qride-step-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9e00b5;
+  letter-spacing: 0.06em;
+}
+
+.qride-landing-title {
+  margin: 4px 0 4px;
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.qride-landing-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.qride-step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.qride-step-pill {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.qride-step-pill.pickup {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.qride-step-pill.drop {
+  background: #fbf0fd;
+  color: #7c008e;
+}
+
+.qride-locating-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9e00b5;
+}
+
+.qride-pickup-summary-mini {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #334155;
+}
+
+.qride-mini-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.qride-mini-dot.green {
+  background: #16a34a;
+}
+
+.qride-mini-dot.purple {
+  background: #9e00b5;
+}
+
+.qride-mini-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qride-selected-addr-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.qride-selected-addr-box.drop {
+  background: #fbf0fd;
+  border-color: rgba(158, 0, 181, 0.22);
+}
+
+.qride-addr-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qride-addr-label {
+  font-size: 10px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.04em;
+}
+
+.qride-addr-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qride-quick-options-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.qride-option-chip {
+  flex: 1;
+  min-width: 104px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.qride-option-chip:hover {
+  border-color: #9e00b5;
+  color: #9e00b5;
+}
+
+.qride-option-chip.active {
+  background: #fbf0fd;
+  border-color: #9e00b5;
+  color: #7c008e;
+}
+
+.qride-dual-actions-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.qride-primary-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #9e00b5 0%, #7c008e 100%);
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(158, 0, 181, 0.28);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.qride-primary-btn.flex-1 {
+  width: auto;
+  flex: 1;
+}
+
+.qride-primary-btn.confirm {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  box-shadow: 0 6px 18px rgba(22, 163, 74, 0.28);
+}
+
+.qride-primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.qride-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ── Step 3 Vehicles Sheet ── */
+.qride-vehicles-sheet {
+  max-height: 54vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qride-route-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.qride-route-endpoints {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qride-endpoint-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.qride-endpoint-line > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qride-inline-edit-link {
+  border: none;
+  background: #fbf0fd;
+  color: #9e00b5;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.qride-route-badge {
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.qride-cat-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.qride-cat-tab {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.qride-cat-tab.active {
+  background: #fbf0fd;
+  border-color: #9e00b5;
+  color: #7c008e;
+}
+
+.qride-vehicle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.qride-vehicle-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.qride-vehicle-row.selected {
+  border-color: #9e00b5;
+  background: #fbf0fd;
+}
+
+.qride-vehicle-row.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.qride-vehicle-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.qride-vehicle-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  color: #9e00b5;
+}
+
+.qride-vehicle-thumb img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.qride-vehicle-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qride-vehicle-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qride-vehicle-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.qride-vehicle-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.qride-vehicle-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.qride-vehicle-price-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.qride-vehicle-price {
+  font-size: 16px;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.qride-vehicle-price-note {
+  font-size: 10px;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.qride-logistics-box {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.qride-logistics-box input {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.qride-logistics-box input:focus {
+  border-color: #9e00b5;
+}
+
+.qride-confirm-footer {
+  padding-top: 2px;
+}
+
+.qride-tap-vehicle-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px;
+  border-radius: 12px;
+  background: #fbf0fd;
+  border: 1px dashed rgba(158, 0, 181, 0.35);
+  color: #7c008e;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .qride-fullscreen-shell {
+    height: calc(100vh - 60px);
+  }
+
+  .qride-logistics-box {
+    grid-template-columns: 1fr;
+  }
+
+  .qride-option-chip {
+    min-width: 0;
+    font-size: 11.5px;
+    padding: 8px 6px;
+  }
+}
