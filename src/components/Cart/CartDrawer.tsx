@@ -35,6 +35,9 @@ declare global {
   }
 }
 
+// Toggle to true when Cashfree PG live credentials & approval are ready
+const CASHFREE_ENABLED = false;
+
 interface CartDrawerProps {
   openAuthModal: () => void;
   onOrderPlaced?: (order: Order) => void;
@@ -121,6 +124,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'cashfree'>('cod');
+  const [cashfreeUnavailableNotice, setCashfreeUnavailableNotice] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
@@ -278,6 +282,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
     // ── UPI / Online Path via Authoritative Cashfree Edge Functions ────────
     if (paymentMethod === 'cashfree') {
+      if (!CASHFREE_ENABLED) {
+        setPaymentMethod('cod');
+        setCashfreeUnavailableNotice(true);
+        return;
+      }
       setPlacing(true);
       try {
         // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
@@ -1157,25 +1166,96 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="checkout-payment-container">
                   {/* UPI / Online Option */}
                   <div
-                    className={'checkout-pay-option ' + (paymentMethod === 'cashfree' ? 'active' : '')}
-                    onClick={() => setPaymentMethod('cashfree')}
+                    className={'checkout-pay-option ' + (CASHFREE_ENABLED && paymentMethod === 'cashfree' ? 'active' : '')}
+                    aria-disabled={!CASHFREE_ENABLED}
+                    onClick={() => {
+                      if (!CASHFREE_ENABLED) {
+                        setPaymentMethod('cod');
+                        setCashfreeUnavailableNotice(true);
+                        return;
+                      }
+                      setCashfreeUnavailableNotice(false);
+                      setPaymentMethod('cashfree');
+                    }}
+                    style={
+                      !CASHFREE_ENABLED
+                        ? {
+                            opacity: 0.62,
+                            cursor: 'not-allowed',
+                            backgroundColor: '#F8FAFC',
+                            borderColor: '#E2E8F0',
+                          }
+                        : undefined
+                    }
                   >
                     <div className="checkout-pay-icon-box">
-                      <CreditCard size={20} color={paymentMethod === 'cashfree' ? '#9E00B5' : '#64748B'} />
+                      <CreditCard size={20} color={CASHFREE_ENABLED && paymentMethod === 'cashfree' ? '#9E00B5' : '#94A3B8'} />
                     </div>
                     <div className="checkout-pay-info">
-                      <span className="checkout-pay-title">Cashfree UPI &amp; Cards (GPay / PhonePe / Paytm)</span>
-                      <span className="checkout-pay-sub">Pay instantly via Cashfree Payments Gateway</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span className="checkout-pay-title" style={!CASHFREE_ENABLED ? { color: '#64748B' } : undefined}>
+                          Cashfree UPI &amp; Cards (GPay / PhonePe / Paytm)
+                        </span>
+                        {!CASHFREE_ENABLED && (
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              color: '#B45309',
+                              backgroundColor: '#FEF3C7',
+                              padding: '2px 7px',
+                              borderRadius: '9999px',
+                            }}
+                          >
+                            {lang === 'ta' ? 'தற்போது இல்லை' : 'UNAVAILABLE'}
+                          </span>
+                        )}
+                      </div>
+                      <span className="checkout-pay-sub">
+                        {!CASHFREE_ENABLED
+                          ? lang === 'ta'
+                            ? 'தற்போது கிடைக்கவில்லை — டெலிவரியில் பணம் செலுத்தவும்'
+                            : 'Currently unavailable — please use Cash on Delivery'
+                          : 'Pay instantly via Cashfree Payments Gateway'}
+                      </span>
                     </div>
-                    <div className={'checkout-radio-circle ' + (paymentMethod === 'cashfree' ? 'selected' : '')}>
-                      {paymentMethod === 'cashfree' && <div className="checkout-radio-dot" />}
+                    <div className={'checkout-radio-circle ' + (CASHFREE_ENABLED && paymentMethod === 'cashfree' ? 'selected' : '')}>
+                      {CASHFREE_ENABLED && paymentMethod === 'cashfree' && <div className="checkout-radio-dot" />}
                     </div>
                   </div>
+
+                  {cashfreeUnavailableNotice && !CASHFREE_ENABLED && (
+                    <div
+                      role="status"
+                      style={{
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        backgroundColor: '#FFFBEB',
+                        border: '1px solid #FDE68A',
+                        color: '#92400E',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                      }}
+                    >
+                      <AlertTriangle size={14} color="#D97706" style={{ flexShrink: 0 }} />
+                      <span>
+                        {lang === 'ta'
+                          ? 'ஆன்லைன் கட்டணம் தற்போது கிடைக்கவில்லை. தயவுசெய்து டெலிவரியில் பணம் செலுத்தவும் (Cash on Delivery).'
+                          : 'Online payment is currently unavailable. Please use Cash on Delivery.'}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Cash on Delivery Option */}
                   <div
                     className={'checkout-pay-option ' + (paymentMethod === 'cod' ? 'active' : '')}
-                    onClick={() => setPaymentMethod('cod')}
+                    onClick={() => {
+                      setCashfreeUnavailableNotice(false);
+                      setPaymentMethod('cod');
+                    }}
                   >
                     <div className="checkout-pay-icon-box">
                       <Banknote size={20} color={paymentMethod === 'cod' ? '#9E00B5' : '#64748B'} />
