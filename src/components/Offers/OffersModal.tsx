@@ -276,17 +276,33 @@ export const OffersModal: React.FC<OffersModalProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className={`offer-voucher-card ${isFood ? 'food-theme' : 'grocery-theme'}`}
+                    className={`offer-voucher-card ${isFood ? 'food-theme' : 'grocery-theme'} ${
+                      item.imageUrl ? 'has-bg-image' : ''
+                    }`}
                   >
+                    {item.imageUrl && (
+                      <>
+                        <img
+                          src={item.imageUrl}
+                          alt={item.title}
+                          className="offer-card-bg-img"
+                          loading="lazy"
+                        />
+                        <div className="offer-card-bg-scrim" aria-hidden="true" />
+                      </>
+                    )}
                     <div className="offer-card-main">
                       <div className="offer-text-col">
                         <div className="offer-top-badge-row">
                           <span className="offer-discount-badge">{item.discountTxt}</span>
+                          {item.storeName && (
+                            <span className="offer-store-pill">{item.storeName}</span>
+                          )}
                           {item.minOrderAmount > 0 && (
                             <span className="offer-min-order-badge">
                               {lang === 'ta'
                                 ? `குறைந்தபட்ச ஆர்டர் ₹${item.minOrderAmount}`
-                                : `Min Order ₹${item.minOrderAmount}`}
+                                : `Min ₹${item.minOrderAmount}`}
                             </span>
                           )}
                         </div>
@@ -297,46 +313,50 @@ export const OffersModal: React.FC<OffersModalProps> = ({
                           <p className="offer-desc">{item.description}</p>
                         )}
 
-                        {/* Code box & action row matching Android promoCard */}
+                        {/* Code box & action row */}
                         <div className="offer-actions-row">
-                          <div
-                            className="offer-code-pill"
-                            onClick={() => handleCopyCode(item.code)}
-                            title={lang === 'ta' ? 'நகலெடுக்க தட்டவும்' : 'Tap to copy'}
-                          >
-                            <span className="offer-code-text">{item.code}</span>
-                            <button
-                              className="offer-copy-btn"
-                              aria-label="Copy code"
-                              onClick={e => {
-                                e.stopPropagation();
-                                handleCopyCode(item.code);
-                              }}
+                          {item.code ? (
+                            <div
+                              className="offer-code-pill"
+                              onClick={() => handleCopyCode(item.code)}
+                              title={lang === 'ta' ? 'நகலெடுக்க தட்டவும்' : 'Tap to copy'}
                             >
-                              {isCopied ? (
-                                <Check size={14} color="#16A34A" />
-                              ) : (
-                                <Copy size={14} color="#9E00B5" />
-                              )}
-                            </button>
-                          </div>
+                              <span className="offer-code-text">{item.code}</span>
+                              <button
+                                className="offer-copy-btn"
+                                aria-label="Copy code"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  handleCopyCode(item.code);
+                                }}
+                              >
+                                {isCopied ? (
+                                  <Check size={14} color="#16A34A" />
+                                ) : (
+                                  <Copy size={14} color="#9E00B5" />
+                                )}
+                              </button>
+                            </div>
+                          ) : null}
 
-                          <button
-                            className={`offer-apply-btn ${isAlreadyApplied || isStaged ? 'applied' : ''}`}
-                            onClick={() => handleApplyCoupon(item)}
-                          >
-                            {isAlreadyApplied
-                              ? lang === 'ta'
-                                ? 'பயன்படுத்தப்பட்டது ✓'
-                                : 'Applied ✓'
-                              : isStaged
-                              ? lang === 'ta'
-                                ? 'செயலில் ✓'
-                                : 'Activated ✓'
-                              : lang === 'ta'
-                              ? 'பயன்படுத்து'
-                              : 'Apply'}
-                          </button>
+                          {item.code ? (
+                            <button
+                              className={`offer-apply-btn ${isAlreadyApplied || isStaged ? 'applied' : ''}`}
+                              onClick={() => handleApplyCoupon(item)}
+                            >
+                              {isAlreadyApplied
+                                ? lang === 'ta'
+                                  ? 'பயன்படுத்தப்பட்டது ✓'
+                                  : 'Applied ✓'
+                                : isStaged
+                                ? lang === 'ta'
+                                  ? 'செயலில் ✓'
+                                  : 'Activated ✓'
+                                : lang === 'ta'
+                                ? 'பயன்படுத்து'
+                                : 'Apply'}
+                            </button>
+                          ) : null}
 
                           {item.storeId && onSelectStore && (
                             <button
@@ -348,24 +368,6 @@ export const OffersModal: React.FC<OffersModalProps> = ({
                             </button>
                           )}
                         </div>
-                      </div>
-
-                      {/* Right Visual / Badge matching Android promoImg & promoFallback */}
-                      <div className="offer-visual-col">
-                        {item.imageUrl ? (
-                          <img
-                            src={item.imageUrl}
-                            alt={item.title}
-                            className="offer-img"
-                            onError={e => {
-                              (e.target as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <div className="offer-icon-fallback">
-                            <Tag size={36} color="#9E00B5" />
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>

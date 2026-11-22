@@ -265,6 +265,35 @@
   background: linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%);
   padding: 28px 36px;
   box-sizing: border-box;
+  min-height: 196px;
+}
+
+.hero-banner-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.hero-banner-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(108deg, rgba(42, 0, 58, 0.90) 0%, rgba(124, 0, 142, 0.78) 54%, rgba(15, 23, 42, 0.56) 100%);
+  z-index: 1;
+}
+
+.hero-discount-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #AEF500;
+  color: #131F00;
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  letter-spacing: 0.04em;
 }
 
 .hero-banner-left {
@@ -1171,4 +1200,183 @@
 
 .bottom-nav-link-btn.active .bottom-nav-label-txt {
   font-weight: 700;
+}
+
+/* Loading skeleton cards for Home stores while Supabase resolves */
+.home-store-skeleton-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.home-skeleton-img {
+  height: 150px;
+  background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 50%, #F1F5F9 75%);
+  background-size: 200% 100%;
+  animation: homeShimmer 1.4s infinite linear;
+}
+
+.home-skeleton-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-skeleton-line {
+  height: 12px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 50%, #F1F5F9 75%);
+  background-size: 200% 100%;
+  animation: homeShimmer 1.4s infinite linear;
+}
+
+.home-skeleton-line.w-70 {
+  width: 70%;
+  height: 14px;
+}
+
+.home-skeleton-line.w-45 {
+  width: 45%;
+}
+
+.home-skeleton-line.w-90 {
+  width: 90%;
+}
+
+@keyframes homeShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Promotional Ads & Offers Visual Cards Grid */
+.home-promos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.home-promo-ad-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  min-height: 168px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  cursor: pointer;
+  background: linear-gradient(135deg, #7C008E 0%, #9E00B5 100%);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.home-promo-ad-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(158, 0, 181, 0.24);
+}
+
+.home-promo-ad-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.home-promo-ad-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.25) 0%, rgba(42, 0, 58, 0.86) 55%, rgba(15, 23, 42, 0.94) 100%);
+  z-index: 1;
+}
+
+.home-promo-ad-content {
+  position: relative;
+  z-index: 2;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.home-promo-ad-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.home-promo-ad-badge {
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: #AEF500;
+  color: #131F00;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.home-promo-ad-store {
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.home-promo-ad-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #FFFFFF;
+}
+
+.home-promo-ad-sub {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.86);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.home-promo-ad-footer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-promo-ad-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #AEF500;
+  letter-spacing: 0.04em;
+}
+
+.home-promo-ad-cta {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #FFFFFF;
 }

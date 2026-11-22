@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { CatalogService, CategoryItem } from '../../services/catalogService';
+import { OfferService, OfferItem } from '../../services/offerService';
 import { Store, DomainType } from '../../types';
 import { StoreMenuView } from './StoreMenuView';
 import './FoodView.css';
@@ -119,16 +120,19 @@ export const FoodView: React.FC<FoodViewProps> = ({
     { id: 'desserts', name: 'Desserts & Bakes', nameTa: 'இனிப்புகள்', icon: '🍰', domain: 'food' },
   ]);
 
-  const [stores, setStores] = useState<Store[]>(() => CatalogService.getStores('food'));
-  const [loading, setLoading] = useState<boolean>(false);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [foodPromos, setFoodPromos] = useState<OfferItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = async () => {
+    setLoading(true);
     setError(null);
     try {
-      const [fetchedCats, fetchedStores] = await Promise.all([
+      const [fetchedCats, fetchedStores, fetchedPromos] = await Promise.all([
         CatalogService.fetchLiveCategories('food'),
         CatalogService.fetchLiveStores('food'),
+        OfferService.getActiveOffers('food'),
       ]);
 
       if (fetchedCats && fetchedCats.length > 0) {
@@ -137,13 +141,12 @@ export const FoodView: React.FC<FoodViewProps> = ({
           ...fetchedCats,
         ]);
       }
-      if (fetchedStores && fetchedStores.length > 0) {
-        setStores(fetchedStores);
-      }
+      setStores(fetchedStores || []);
+      setFoodPromos(fetchedPromos || []);
     } catch (err: any) {
       console.error('[FoodView] Error loading stores:', err);
       setError('Unable to load restaurants right now. Please check your connection.');
-      setStores(CatalogService.getStores('food'));
+      setStores([]);
     } finally {
       setLoading(false);
     }
@@ -392,44 +395,73 @@ export const FoodView: React.FC<FoodViewProps> = ({
           </div>
         </section>
 
-        {/* ── Promotional Micro-Banner ── */}
-        <section className="food-promo-banner" aria-label="Express Corridor Flash Deal">
-          <div className="food-promo-left">
-            <div className="food-promo-tags-row">
-              <span className="food-flash-deal-tag">Flash Deal</span>
-              <span className="food-timer-tag">Ends in 28m</span>
-            </div>
-            <h2 className="food-promo-title">Up to ₹120 OFF</h2>
-            <p className="food-promo-desc">
-              Couriers active in your sub-district. Zero thermal drop guaranteed.
-            </p>
-            <button
-              type="button"
-              className="food-code-copy-btn"
-              onClick={() => handleCopyPromoCode('QUICKORAFAST')}
-              title="Click to copy coupon code"
-            >
-              {copiedPromo ? (
+        {/* ── Live Promotional Ad Banner (Shown when live restaurant ads/offers exist) ── */}
+        {foodPromos.length > 0 && (() => {
+          const activeFoodPromo = foodPromos[0];
+          const promoStore = activeFoodPromo.storeId
+            ? stores.find(s => s.id === activeFoodPromo.storeId)
+            : undefined;
+          return (
+            <section className="food-promo-banner" aria-label="Featured Food Promotion">
+              {activeFoodPromo.imageUrl && (
                 <>
-                  <Check size={14} />
-                  <span>COPIED TO CLIPBOARD!</span>
-                </>
-              ) : (
-                <>
-                  <Copy size={14} />
-                  <span>USE CODE: QUICKORAFAST</span>
+                  <img
+                    src={activeFoodPromo.imageUrl}
+                    alt={activeFoodPromo.title}
+                    className="food-promo-bg-img"
+                  />
+                  <div className="food-promo-bg-scrim" aria-hidden="true" />
                 </>
               )}
-            </button>
-          </div>
+              <div className="food-promo-left">
+                <div className="food-promo-tags-row">
+                  <span className="food-flash-deal-tag">
+                    {activeFoodPromo.discountTxt || 'SPECIAL OFFER'}
+                  </span>
+                  {(activeFoodPromo.storeName || promoStore?.name) && (
+                    <span className="food-timer-tag">
+                      {activeFoodPromo.storeName || promoStore?.name}
+                    </span>
+                  )}
+                </div>
+                <h2 className="food-promo-title">{activeFoodPromo.title}</h2>
+                <p className="food-promo-desc">{activeFoodPromo.subtitle || activeFoodPromo.description}</p>
+                {activeFoodPromo.code && (
+                  <button
+                    type="button"
+                    className="food-code-copy-btn"
+                    onClick={() => handleCopyPromoCode(activeFoodPromo.code)}
+                    title="Click to copy & activate coupon code"
+                  >
+                    {copiedPromo ? (
+                      <>
+                        <Check size={14} />
+                        <span>COPIED &amp; ACTIVATED!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} />
+                        <span>USE CODE: {activeFoodPromo.code}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
 
-          <div className="food-promo-right">
-            <div className="food-bolt-box">
-              <Zap size={28} />
-            </div>
-          </div>
-          <div className="food-promo-glow" />
-        </section>
+              {promoStore && (
+                <div className="food-promo-right">
+                  <button
+                    type="button"
+                    className="food-promo-visit-btn"
+                    onClick={() => handleSelectStore(promoStore)}
+                  >
+                    Order Now →
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* ── Section Title & Sort Dropdown ── */}
         <div className="food-section-header-row">

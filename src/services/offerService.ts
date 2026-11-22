@@ -11,176 +11,312 @@ export interface OfferItem {
   minOrderAmount: number;
   maxDiscountAmount?: number | null;
   storeId?: string | null;
+  storeName?: string | null;
+  storeImageUrl?: string | null;
   categoryName?: string | null;
   imageUrl?: string | null;
   domain: 'food' | 'grocery' | 'all';
   isActive: boolean;
   validTill?: string | null;
+  itemType?: 'promotion_ad' | 'store_offer';
+  discountType?: 'percentage' | 'fixed' | 'bogo';
+  discountValue?: number;
 }
 
-/**
- * Canonical fallback promotions ensuring high-availability promotional flows
- * even when live database rows are empty or after database resets.
- */
-export const DEFAULT_PROMOTIONS: OfferItem[] = [
-  {
-    id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
-    code: 'INSTANT50',
-    title: 'INSTANT50',
-    subtitle: 'Add ₹500 worth food order and get ₹50 instant Discount.',
-    description: 'Minimum order amount of ₹500 applies. Fast delivery guaranteed.',
-    discountTxt: '₹50 FLAT OFF',
-    minOrderAmount: 500,
-    storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4', // QFood Special Restaurant
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
-    domain: 'food',
-    isActive: true,
-  },
-  {
-    id: 'e1a34b22-8d76-47a1-9a10-b2190cd99101',
-    code: 'WELCOME27',
-    title: 'WELCOME27',
-    subtitle: '27% OFF on South Indian meals & Biryani specials.',
-    description: 'Welcome to Quickora! Enjoy 27% off up to ₹100 on orders above ₹199.',
-    discountTxt: '27% OFF',
-    minOrderAmount: 199,
-    maxDiscountAmount: 100,
-    storeId: 'e821165b-6c98-4cc1-b90b-96f6536bced2', // Amman Mess
-    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=800&auto=format&fit=crop&q=80',
-    domain: 'food',
-    isActive: true,
-  },
-  {
-    id: 'b78f9901-231a-450e-88ff-c910283011a0',
-    code: 'GROCERY25',
-    title: 'GROCERY25',
-    subtitle: 'Flash Deal — 25% OFF on fresh vegetables & daily maligai.',
-    description: 'Get fresh dairy, pantry staples and farm vegetables in 15 mins.',
-    discountTxt: '25% OFF',
-    minOrderAmount: 150,
-    maxDiscountAmount: 100,
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136', // Bathu Maligai & Super Store
-    imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
-    domain: 'grocery',
-    isActive: true,
-  },
-  {
-    id: 'f9018234-5511-4abc-9922-d01928374655',
-    code: 'QUICKORA50',
-    title: 'QUICKORA50',
-    subtitle: 'Save Big — Flat ₹50 instant savings across all stores.',
-    description: 'Applicable on orders above ₹199 across food and grocery stores.',
-    discountTxt: '₹50 FLAT OFF',
-    minOrderAmount: 199,
-    storeId: null, // Valid for all stores
-    imageUrl: 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=800&auto=format&fit=crop&q=80',
-    domain: 'all',
-    isActive: true,
-  },
-];
+export const DEFAULT_PROMOTIONS: OfferItem[] = [];
+
+const DEFAULT_FOOD_BG =
+  'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200&auto=format&fit=crop&q=80';
+const DEFAULT_GROCERY_BG =
+  'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80';
+
+function sanitizeHttpsUrl(url?: string | null): string | null {
+  const clean = (url || '').trim();
+  return /^https:\/\//i.test(clean) ? clean : null;
+}
 
 export const OfferService = {
   /**
-   * Fetches active promotions & offers matching Android OfferService and CatalogService.getPromotions
+   * Fetches active promotional ads (public.promotions) and store offers (public.offers + offer_targets)
+   * with linked restaurant branding and background images.
    */
   async getActiveOffers(domain: 'food' | 'grocery' | 'all' = 'all'): Promise<OfferItem[]> {
     try {
-      // 1. Fetch live promotions from Supabase promotions table
-      let query = supabase
+      const nowMs = Date.now();
+
+      // 1. Query active promotions (Ad Banners)
+      let promoQuery = supabase
         .from('promotions')
         .select('*')
         .eq('is_active', true)
-        .order('sort_order', { ascending: true });
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false });
 
       if (domain !== 'all') {
-        query = query.or(`store_type.eq.${domain},store_type.eq.all`);
+        promoQuery = promoQuery.or(`store_type.eq.${domain},store_type.eq.all`);
       }
 
-      const { data: promoData, error: promoError } = await query;
-      if (promoError) {
-        console.warn('[OfferService] Fetch promotions error:', promoError.message);
+      // 2. Query active structured offers (silently tolerated if anon policy restricts access)
+      let offersQuery = supabase
+        .from('offers')
+        .select('*')
+        .eq('is_active', true)
+        .order('priority', { ascending: false })
+        .order('created_at', { ascending: false });
+
+      if (domain !== 'all') {
+        offersQuery = offersQuery.or(`domain.eq.${domain},domain.eq.all`);
+      }
+
+      const [promoRes, offersRes] = await Promise.all([promoQuery, offersQuery]);
+
+      if (promoRes.error) {
+        console.warn('[OfferService] Fetch promotions notice:', promoRes.error.message);
+      }
+
+      const validPromos = (promoRes.data || []).filter((p: any) => {
+        if (p.valid_until) {
+          const endMs = new Date(p.valid_until).getTime();
+          if (!isNaN(endMs) && endMs < nowMs) return false;
+        }
+        return true;
+      });
+
+      const validRawOffers =
+        !offersRes.error && offersRes.data
+          ? offersRes.data.filter((o: any) => {
+              if (o.start_at) {
+                const startMs = new Date(o.start_at).getTime();
+                if (!isNaN(startMs) && startMs > nowMs) return false;
+              }
+              if (o.end_at) {
+                const endMs = new Date(o.end_at).getTime();
+                if (!isNaN(endMs) && endMs < nowMs) return false;
+              }
+              return true;
+            })
+          : [];
+
+      // 3. Resolve offer_targets for live offers
+      const offerStoreMap = new Map<string, string>();
+      if (validRawOffers.length > 0) {
+        const offerIds = validRawOffers.map((o: any) => o.id).filter(Boolean);
+        const { data: targetsData } = await supabase
+          .from('offer_targets')
+          .select('offer_id, store_id')
+          .in('offer_id', offerIds);
+
+        (targetsData || []).forEach((t: any) => {
+          if (t.offer_id && t.store_id && !offerStoreMap.has(t.offer_id)) {
+            offerStoreMap.set(t.offer_id, t.store_id);
+          }
+        });
+      }
+
+      // 4. Fetch referenced store names and cover images cleanly
+      const storeIds = new Set<string>();
+      validPromos.forEach((p: any) => {
+        if (p.store_id) storeIds.add(p.store_id);
+      });
+      offerStoreMap.forEach((sId) => storeIds.add(sId));
+
+      const storeLookup = new Map<
+        string,
+        { id: string; name: string; image_url: string | null; is_active: boolean; store_type: string }
+      >();
+
+      if (storeIds.size > 0) {
+        const { data: storesData } = await supabase
+          .from('stores')
+          .select('id, name, image_url, is_active, store_type')
+          .in('id', Array.from(storeIds));
+
+        (storesData || []).forEach((s: any) => {
+          storeLookup.set(s.id, s);
+        });
       }
 
       const items: OfferItem[] = [];
+      const seenCodes = new Set<string>();
 
-      if (promoData && promoData.length > 0) {
-        for (const p of promoData) {
-          const title = (p.title || '').trim();
-          const sub = (p.subtitle || '').trim();
-          const desc = (p.description || '').trim();
-          let discountTxt = 'SPECIAL OFFER';
-          let minOrder = 0;
+      // 5. Map promotional ad banners
+      for (const p of validPromos) {
+        const linkedStore = p.store_id ? storeLookup.get(p.store_id) : undefined;
+        if (p.store_id && linkedStore && linkedStore.is_active === false) {
+          continue;
+        }
 
-          // Parse min order amount
+        const title = (p.title || '').trim();
+        const sub = (p.subtitle || '').trim();
+        const desc = (p.description || '').trim();
+
+        let minOrder = p.min_order_amount != null ? Number(p.min_order_amount) : 0;
+        if (!minOrder) {
           const minMatch =
             sub.match(/Add\s+(\d+)/i) ||
             sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
+            sub.match(/above\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
             desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
           if (minMatch) minOrder = Number(minMatch[1]);
+        }
 
-          // Parse discount value
-          const discFixedMatch =
-            sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
-            desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
-          const discPercentMatch =
-            title.match(/(\d+)%/i) ||
-            sub.match(/(\d+)%\s+off/i) ||
-            desc.match(/(\d+)%\s+off/i);
+        let discountType: 'percentage' | 'fixed' | undefined =
+          p.discount_type === 'percentage' || p.discount_type === 'fixed' ? p.discount_type : undefined;
+        let discountValue: number | undefined =
+          p.discount_value != null && Number(p.discount_value) > 0 ? Number(p.discount_value) : undefined;
 
+        const discFixedMatch =
+          sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
+          desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
+          title.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:flat|off)/i);
+        const discPercentMatch =
+          title.match(/(\d+)%/i) ||
+          sub.match(/(\d+)%\s*off/i) ||
+          desc.match(/(\d+)%\s*off/i);
+
+        if (!discountType && !discountValue) {
           if (discPercentMatch) {
-            discountTxt = `${discPercentMatch[1]}% OFF`;
+            discountType = 'percentage';
+            discountValue = Number(discPercentMatch[1]);
           } else if (discFixedMatch) {
-            discountTxt = `₹${discFixedMatch[1]} FLAT OFF`;
+            discountType = 'fixed';
+            discountValue = Number(discFixedMatch[1]);
           }
+        }
 
-          // Extract code
-          let code = title.toUpperCase();
+        let discountTxt = 'PROMO AD';
+        if (discountType === 'percentage' && discountValue) {
+          discountTxt = `${discountValue}% OFF`;
+        } else if (discountType === 'fixed' && discountValue) {
+          discountTxt = `₹${discountValue} FLAT OFF`;
+        } else if (discPercentMatch) {
+          discountTxt = `${discPercentMatch[1]}% OFF`;
+        } else if (discFixedMatch) {
+          discountTxt = `₹${discFixedMatch[1]} FLAT OFF`;
+        }
+
+        let code = p.promo_code ? String(p.promo_code).trim().toUpperCase() : '';
+        if (!code) {
           const codeMatch =
             desc.match(/\[CODE:\s*([A-Z0-9_-]+)\]/i) ||
-            sub.match(/USE:\s*([A-Z0-9_-]+)/i) ||
+            sub.match(/(?:USE|CODE)\s*:\s*([A-Z0-9_-]+)/i) ||
             desc.match(/CODE:\s*([A-Z0-9_-]+)/i);
-
-          if (codeMatch && codeMatch[1]) {
+          if (codeMatch?.[1]) {
             code = codeMatch[1].toUpperCase();
-          } else if (title.includes('%') || title.length > 20 || title.includes(' ')) {
-            code = discPercentMatch ? `OFF${discPercentMatch[1]}` : 'SAVEBIG';
+          } else if (discountValue && /^[A-Z0-9_-]{3,20}$/.test(title.toUpperCase())) {
+            code = title.toUpperCase();
           }
-
-          items.push({
-            id: p.id,
-            code,
-            title: p.title || 'Special Promotion',
-            subtitle: p.subtitle || discountTxt,
-            description:
-              p.description ||
-              (minOrder > 0
-                ? `Minimum order amount of ₹${minOrder} applies.`
-                : 'Valid on eligible orders.'),
-            discountTxt,
-            minOrderAmount: minOrder,
-            storeId: p.store_id || null,
-            categoryName: p.category_name || null,
-            imageUrl: p.image_url && p.image_url.startsWith('http') ? p.image_url : null,
-            domain: (p.store_type as any) || 'food',
-            isActive: Boolean(p.is_active),
-            validTill: null,
-          });
         }
+
+        const cleanSubtitle = sub.replace(/\s*•?\s*USE:\s*[A-Z0-9_-]+/gi, '').trim();
+        const cleanDesc = desc.replace(/\[CODE:\s*[A-Z0-9_-]+\]\s*/gi, '').trim();
+
+        const itemDomain: 'food' | 'grocery' | 'all' =
+          p.store_type === 'grocery' ? 'grocery' : p.store_type === 'all' ? 'all' : 'food';
+
+        const bgImage =
+          sanitizeHttpsUrl(p.image_url) ||
+          sanitizeHttpsUrl(linkedStore?.image_url) ||
+          (itemDomain === 'grocery' ? DEFAULT_GROCERY_BG : DEFAULT_FOOD_BG);
+
+        if (code) seenCodes.add(code);
+
+        items.push({
+          id: p.id,
+          code,
+          title: title || 'Special Promotion',
+          subtitle: cleanSubtitle || discountTxt,
+          description:
+            cleanDesc ||
+            (minOrder > 0 ? `Valid on orders above ₹${minOrder}.` : 'Limited-time restaurant spotlight offer.'),
+          discountTxt,
+          minOrderAmount: minOrder,
+          maxDiscountAmount: p.max_discount_amount != null ? Number(p.max_discount_amount) : null,
+          storeId: p.store_id || null,
+          storeName: linkedStore?.name || null,
+          storeImageUrl: sanitizeHttpsUrl(linkedStore?.image_url),
+          categoryName: p.category_name || null,
+          imageUrl: bgImage,
+          domain: itemDomain,
+          isActive: Boolean(p.is_active),
+          validTill: p.valid_until || null,
+          itemType: 'promotion_ad',
+          discountType,
+          discountValue,
+        });
       }
 
-      if (items.length > 0) {
-        return items;
+      // 6. Map structured Store Offers (public.offers)
+      for (const o of validRawOffers) {
+        const storeId = offerStoreMap.get(o.id) || null;
+        const linkedStore = storeId ? storeLookup.get(storeId) : undefined;
+        if (storeId && linkedStore && linkedStore.is_active === false) {
+          continue;
+        }
+
+        const rawDesc = (o.description || '').trim();
+        const codeMatch =
+          rawDesc.match(/\[CODE:\s*([A-Z0-9_-]+)\]/i) ||
+          (o.name || '').match(/\[([A-Z0-9_-]+)\]/) ||
+          (o.name || '').match(/\(([A-Z0-9_-]+)\)$/);
+        const code = (codeMatch?.[1] || codeMatch?.[2] || '').toUpperCase();
+
+        if (code && seenCodes.has(code)) continue;
+        if (code) seenCodes.add(code);
+
+        const displayTitle = (o.name || 'Store Offer')
+          .replace(/\s*\[[A-Z0-9_-]+\]/gi, '')
+          .replace(/\s*\([A-Z0-9_-]+\)$/gi, '')
+          .trim();
+
+        const cleanDesc = rawDesc.replace(/\[CODE:\s*[A-Z0-9_-]+\]\s*/gi, '').trim();
+        const isPct = o.offer_type === 'percentage_discount';
+        const isFixed = o.offer_type === 'fixed_discount';
+        const isBogo = o.offer_type === 'bogo';
+
+        const discountTxt = isPct
+          ? `${o.discount_value}% OFF`
+          : isFixed
+          ? `₹${o.discount_value} FLAT OFF`
+          : isBogo
+          ? `BUY ${o.buy_quantity || 1} GET ${o.get_quantity || 1}`
+          : 'SPECIAL OFFER';
+
+        const itemDomain: 'food' | 'grocery' | 'all' =
+          o.domain === 'grocery' ? 'grocery' : o.domain === 'all' ? 'all' : 'food';
+
+        items.push({
+          id: o.id,
+          code,
+          title: displayTitle,
+          subtitle:
+            Number(o.min_order_amount) > 0
+              ? `${discountTxt} • Min order ₹${Number(o.min_order_amount)}`
+              : discountTxt,
+          description: cleanDesc || 'Exclusive store discount automatically verified at checkout.',
+          discountTxt,
+          minOrderAmount: Number(o.min_order_amount) || 0,
+          maxDiscountAmount: o.max_discount_amount != null ? Number(o.max_discount_amount) : null,
+          storeId,
+          storeName: linkedStore?.name || null,
+          storeImageUrl: sanitizeHttpsUrl(linkedStore?.image_url),
+          categoryName: null,
+          imageUrl:
+            sanitizeHttpsUrl(linkedStore?.image_url) ||
+            (itemDomain === 'grocery' ? DEFAULT_GROCERY_BG : DEFAULT_FOOD_BG),
+          domain: itemDomain,
+          isActive: true,
+          validTill: o.end_at || null,
+          itemType: 'store_offer',
+          discountType: isPct ? 'percentage' : isFixed ? 'fixed' : 'bogo',
+          discountValue: Number(o.discount_value) || 0,
+        });
       }
 
-      // 2. High-availability fallback to canonical active promotions
-      return domain === 'all'
-        ? DEFAULT_PROMOTIONS
-        : DEFAULT_PROMOTIONS.filter(p => p.domain === domain || p.domain === 'all');
+      return items;
     } catch (err: any) {
-      console.warn('[OfferService] Failed to load offers, using fallback:', err?.message || err);
-      return domain === 'all'
-        ? DEFAULT_PROMOTIONS
-        : DEFAULT_PROMOTIONS.filter(p => p.domain === domain || p.domain === 'all');
+      console.warn('[OfferService] Failed to load live offers:', err?.message || err);
+      return [];
     }
   },
 

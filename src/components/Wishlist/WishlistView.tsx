@@ -3,7 +3,6 @@ import { supabase } from '../../config/supabase';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { SAMPLE_STORES, SAMPLE_CATALOG_ITEMS } from '../../services/catalogService';
 import { Store, CatalogItem } from '../../types';
 import {
   Heart,
@@ -88,13 +87,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
         }));
 
-        // Supplement with any local sample stores matching remaining IDs
-        const foundStoreIds = new Set(liveStores.map(s => s.id));
-        const fallbackStores = SAMPLE_STORES.filter(
-          s => storeWishlistIds.has(s.id) && !foundStoreIds.has(s.id)
-        );
-
-        setStores([...liveStores, ...fallbackStores]);
+        setStores(liveStores);
       } else {
         setStores([]);
       }
@@ -140,13 +133,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           isAvailable: d.is_available !== false,
         }));
 
-        // Supplement with any local sample items matching remaining IDs
-        const foundItemIds = new Set(liveItems.map(i => i.id));
-        const fallbackItems = SAMPLE_CATALOG_ITEMS.filter(
-          i => wishlistIds.has(i.id) && !foundItemIds.has(i.id)
-        );
-
-        setItems([...liveItems, ...fallbackItems]);
+        setItems(liveItems);
       } else {
         setItems([]);
       }

@@ -1,15 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { X, Mail, ShieldCheck, ArrowRight, CheckCircle2, RotateCcw, Lock } from 'lucide-react';
-import { GOOGLE_WEB_CLIENT_ID, mountGoogleSignInButton } from '../utils/googleIdentity';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isGate?: boolean;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { user, sendEmailOtp, verifyEmailOtp, signInWithPassword, signInWithGoogle, signInWithGoogleIdToken, updateProfile } = useAuth();
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = false }) => {
+  const { user, sendEmailOtp, verifyEmailOtp, signInWithPassword, signInWithGoogle, updateProfile } = useAuth();
   const [step, setStep] = useState<'email' | 'otp' | 'password' | 'profile'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,8 +19,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(60);
-  const [gisReady, setGisReady] = useState(false);
-  const googleBtnRef = useRef<HTMLDivElement | null>(null);
 
   // References for the 8 OTP input boxes
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -44,41 +42,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       }, 100);
     }
   }, [step]);
-
-  useEffect(() => {
-    if (!isOpen || step !== 'email' || !GOOGLE_WEB_CLIENT_ID || !googleBtnRef.current) {
-      setGisReady(false);
-      return;
-    }
-
-    let cancelled = false;
-    mountGoogleSignInButton(googleBtnRef.current, {
-      onCredential: async (credential) => {
-        if (cancelled) return;
-        setError(null);
-        setLoading(true);
-        const res = await signInWithGoogleIdToken(credential);
-        if (cancelled) return;
-        setLoading(false);
-        if (res.success) {
-          onClose();
-        } else {
-          setError(res.error || 'Google Sign-In failed. Please try again.');
-        }
-      },
-      onUnavailable: () => {
-        if (!cancelled) setGisReady(false);
-      },
-    }).then((mounted) => {
-      if (!cancelled && mounted) {
-        setGisReady(true);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, step, signInWithGoogleIdToken, onClose]);
 
   if (!isOpen) return null;
 
@@ -216,68 +179,81 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card auth-modal" onClick={e => e.stopPropagation()}>
-        <button className="modal-close-btn" onClick={onClose} aria-label="Close">
-          <X size={20} />
-        </button>
+    <div
+      className={`modal-backdrop ${isGate ? 'auth-gate-backdrop' : ''}`}
+      onClick={isGate ? undefined : onClose}
+    >
+      <div
+        className={`modal-card auth-modal ${isGate ? 'auth-gate-card' : ''}`}
+        onClick={e => e.stopPropagation()}
+      >
+        {!isGate && (
+          <button className="modal-close-btn" onClick={onClose} aria-label="Close">
+            <X size={20} />
+          </button>
+        )}
 
         <div className="auth-header">
           <div className="auth-brand-badge">⚡ Quickora</div>
-          <h2>{step === 'profile' ? 'Complete Profile' : 'Secure Login & Sign Up'}</h2>
+          <h2>
+            {step === 'profile'
+              ? 'Complete Your Profile'
+              : isGate
+              ? 'Welcome to Quickora'
+              : 'Sign in to Quickora'}
+          </h2>
           <p>
-            {step === 'email' && 'Sign in using your Google account or email 8-digit OTP'}
-            {step === 'password' && 'Sign in with your email address and password'}
-            {step === 'otp' && `Enter the 8-digit verification code sent to ${email}`}
-            {step === 'profile' && 'Add your name & mobile number for delivery notifications'}
+            {step === 'email' &&
+              (isGate
+                ? 'Fresh food, groceries & instant local rides. Sign in in just 1 click to explore.'
+                : 'Sign in with your Google account or instant email code')}
+            {step === 'password' && 'Enter your registered email and password to continue'}
+            {step === 'otp' && `Enter the 8-digit login code we sent to ${email}`}
+            {step === 'profile' && 'Add your name & mobile number for delivery updates'}
           </p>
         </div>
+
+        {isGate && step === 'email' && (
+          <div className="auth-gate-perks" aria-label="Quickora services">
+            <span className="auth-gate-perk-pill">🍔 Food &amp; Groceries</span>
+            <span className="auth-gate-perk-pill">🚕 Instant Rides</span>
+            <span className="auth-gate-perk-pill">📍 Live Map Tracking</span>
+          </div>
+        )}
 
         {error && <div className="alert-banner error">{error}</div>}
 
         {step === 'email' && (
           <div className="auth-body">
-            {/* Google Identity Services Direct Sign-In (stays on origin; fallback to OAuth redirect if unavailable) */}
-            {GOOGLE_WEB_CLIENT_ID ? (
-              <div
-                ref={googleBtnRef}
-                style={{
-                  display: gisReady ? 'flex' : 'none',
-                  justifyContent: 'center',
-                  width: '100%',
-                  minHeight: '44px',
-                  marginBottom: '6px',
-                }}
-              />
-            ) : null}
-
-            {!gisReady && (
-              <button
-                className="google-auth-btn"
-                onClick={signInWithGoogle}
-                type="button"
-              >
-                <svg width="20" height="20" viewBox="0 0 48 48">
-                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-                </svg>
-                <span>Continue with Google</span>
-              </button>
-            )}
+            <button
+              className="google-auth-btn"
+              onClick={signInWithGoogle}
+              type="button"
+              disabled={loading}
+            >
+              <svg width="20" height="20" viewBox="0 0 48 48">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+              </svg>
+              <span>{isGate ? 'Continue with Google (1-Click Sign In)' : 'Continue with Google'}</span>
+            </button>
 
             <div className="auth-divider">
-              <span>OR USE 8-DIGIT EMAIL OTP</span>
+              <span>OR QUICK EMAIL CODE</span>
             </div>
 
             <form onSubmit={handleSendOtp} className="auth-form">
-              <label>Email Address</label>
+              <label htmlFor="auth-otp-email">Email Address</label>
               <div className="input-group">
                 <Mail size={18} className="input-icon" />
                 <input
+                  id="auth-otp-email"
+                  name="email"
                   type="email"
-                  placeholder="name@example.com"
+                  autoComplete="email"
+                  placeholder="Enter your email (e.g. name@gmail.com)"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   autoFocus
@@ -286,7 +262,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               </div>
 
               <button className="submit-btn primary" disabled={loading} type="submit">
-                {loading ? 'Sending 8-digit code...' : 'Send 8-Digit Verification Code'}
+                {loading ? 'Sending code...' : 'Send Quick Login Code'}
                 <ArrowRight size={16} />
               </button>
             </form>
@@ -300,19 +276,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   setStep('password');
                 }}
               >
-                Have a password? Sign in with Email &amp; Password
+                Use Email &amp; Password instead
               </button>
             </div>
+
+            {isGate && (
+              <div className="auth-gate-trust">
+                <ShieldCheck size={14} />
+                <span>Safe &amp; instant login • Saves your delivery map pin &amp; order history</span>
+              </div>
+            )}
           </div>
         )}
 
         {step === 'password' && (
           <form onSubmit={handlePasswordLogin} className="auth-form">
-            <label>Email Address</label>
+            <label htmlFor="auth-password-email">Email Address</label>
             <div className="input-group">
               <Mail size={18} className="input-icon" />
               <input
+                id="auth-password-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 placeholder="name@example.com"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
@@ -321,11 +307,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
               />
             </div>
 
-            <label style={{ marginTop: '12px' }}>Password</label>
+            <label htmlFor="auth-password-secret" style={{ marginTop: '12px' }}>Password</label>
             <div className="input-group">
               <Lock size={18} className="input-icon" />
               <input
+                id="auth-password-secret"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="Enter your password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}

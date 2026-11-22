@@ -1098,7 +1098,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 <input
                   type="text"
                   className="details-input-field"
-                  placeholder="e.g. Plot 24, Flat 3B"
+                  placeholder="e.g. Door 12, Flat 2A"
                   value={formDoor}
                   onChange={e => setFormDoor(e.target.value)}
                   required

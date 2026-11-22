@@ -174,7 +174,10 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           attributionControl: { compact: true },
         });
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          try { map.remove(); } catch {}
+          return;
+        }
         olaMapInstanceRef.current = map;
 
         map.on('load', async () => {

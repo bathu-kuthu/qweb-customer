@@ -596,7 +596,6 @@ export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
   },
 ];
 
-let couponsTableUnavailable = false;
 let _cachedDeliveryFeeConfigs: Record<string, DeliveryFeeConfig> = {};
 
 const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
@@ -685,40 +684,29 @@ function resolveIsPureVeg(dbFlag: any, storeName?: string | null): boolean {
 }
 
 export const CatalogService = {
-  // Synchronous cached / fallback getters
-  getStores(category?: 'food' | 'grocery'): Store[] {
-    if (!category) return SAMPLE_STORES;
-    return SAMPLE_STORES.filter(s => s.category === category);
+  // Real-DB-only getters (no mock store / mock dish fallbacks)
+  getStores(_category?: 'food' | 'grocery'): Store[] {
+    return [];
   },
 
-  getStoreById(id: string): Store | undefined {
-    return SAMPLE_STORES.find(s => s.id === id);
+  getStoreById(_id: string): Store | undefined {
+    return undefined;
   },
 
-  getItemsByStore(storeId: string): CatalogItem[] {
-    return SAMPLE_CATALOG_ITEMS.filter(i => i.storeId === storeId).map(i => ({
-      ...i,
-      category: formatCategoryDisplay(i.category),
-    }));
+  getItemsByStore(_storeId: string): CatalogItem[] {
+    return [];
   },
 
-  getItemsByDomain(domain: 'food' | 'grocery'): CatalogItem[] {
-    return SAMPLE_CATALOG_ITEMS.filter(i => {
-      const isGrocery = Boolean(i.unit) || ['vegetables', 'fruits', 'dairy', 'staples', 'snacks'].includes(i.category?.toLowerCase() || '');
-      return domain === 'grocery' ? isGrocery : !isGrocery;
-    }).map(i => ({
-      ...i,
-      category: formatCategoryDisplay(i.category),
-    }));
+  getItemsByDomain(_domain: 'food' | 'grocery'): CatalogItem[] {
+    return [];
   },
 
   getTopDishes(): CatalogItem[] {
-    return SAMPLE_CATALOG_ITEMS.filter(i => (i.rating || 0) >= 4.7);
+    return [];
   },
 
-  getPromotions(domain?: 'food' | 'grocery' | 'all'): Promotion[] {
-    if (!domain || domain === 'all') return PROMOTIONS;
-    return PROMOTIONS.filter(p => p.domain === domain || p.domain === 'all');
+  getPromotions(_domain?: 'food' | 'grocery' | 'all'): Promotion[] {
+    return [];
   },
 
   async fetchLivePromotions(domain: 'food' | 'grocery' = 'grocery'): Promise<Promotion[]> {
@@ -748,10 +736,10 @@ export const CatalogService = {
                 ? pctMatch[1].toUpperCase()
                 : `${pctMatch[1].replace(/\s+/g, '')} OFF`
               : flatMatch
-              ? `₹${flatMatch[1]} OFF`
-              : domain === 'grocery'
-              ? '25% OFF'
-              : 'SPECIAL OFFER';
+                ? `₹${flatMatch[1]} OFF`
+                : domain === 'grocery'
+                  ? '25% OFF'
+                  : 'SPECIAL OFFER';
 
             const explicitCode =
               title.match(/\[CODE:\s*([A-Z0-9_-]+)\]/i)?.[1] ||
@@ -1015,8 +1003,8 @@ export const CatalogService = {
             selling !== null && basePrice > selling
               ? basePrice
               : d.original_price
-              ? Number(d.original_price)
-              : undefined;
+                ? Number(d.original_price)
+                : undefined;
 
           return {
             id: d.id,
@@ -1071,88 +1059,82 @@ export const CatalogService = {
 
       const resolvedUserId = await resolveAuthUserId(userId);
 
-      // 1. Authoritative lookup in live Supabase coupons & promotions tables (fail closed on DB errors)
+      // 1. Authoritative lookup in live Supabase promotions & offers tables (fail closed on DB errors)
       let coupon: Coupon | undefined = undefined;
-
-      const couponsPromise = couponsTableUnavailable
-        ? Promise.resolve({ data: null, error: null })
-        : supabase
-            .from('coupons')
-            .select('*')
-            .ilike('code', cleanCode)
-            .eq('is_active', true);
+      const nowIso = new Date().toISOString();
 
       const promosPromise = supabase
         .from('promotions')
         .select('*')
         .eq('is_active', true);
 
-      const [couponsRes, promosRes] = await Promise.all([couponsPromise, promosPromise]);
+      const offersPromise = supabase
+        .from('offers')
+        .select('*')
+        .eq('is_active', true);
 
-      if (couponsRes.error) {
-        if ((couponsRes.error as any).code === 'PGRST205') {
-          couponsTableUnavailable = true;
-        } else {
-          return { valid: false, message: 'Unable to validate coupon at this time.' };
-        }
-      }
+      const [promosRes, offersRes] = await Promise.all([promosPromise, offersPromise]);
 
       if (promosRes.error && (promosRes.error as any).code !== 'PGRST205') {
         return { valid: false, message: 'Unable to validate coupon at this time.' };
       }
 
-      const coupons = couponsRes.data;
-      if (coupons && coupons.length > 0) {
-        const found = coupons.find((c: any) => !c.store_id || c.store_id === storeId) || coupons[0];
-        coupon = { ...found, source: 'coupons' };
-      }
-
       const promos = promosRes.data;
-      if (!coupon && promos && promos.length > 0) {
+      if (promos && promos.length > 0) {
         const matchingPromo =
           promos.find((p: any) => {
+            if (p.valid_until && new Date(p.valid_until).toISOString() < nowIso) return false;
+            const pCode = (p.promo_code || '').trim().toUpperCase();
             const t = (p.title || '').trim().toUpperCase();
             const sub = (p.subtitle || '').toUpperCase();
             const desc = (p.description || '').toUpperCase();
             const matchesCode =
+              pCode === cleanCode ||
               t === cleanCode ||
               sub.includes(`USE: ${cleanCode}`) ||
               sub.includes(`USE:${cleanCode}`) ||
               desc.includes(`[CODE: ${cleanCode}]`) ||
               desc.includes(`CODE: ${cleanCode}`);
             return matchesCode && (!p.store_id || !storeId || p.store_id === storeId);
-          }) || promos.find((p: any) => (p.title || '').trim().toUpperCase() === cleanCode);
+          }) || promos.find((p: any) => (p.promo_code || p.title || '').trim().toUpperCase() === cleanCode);
 
         if (matchingPromo) {
           const sub = matchingPromo.subtitle || '';
           const desc = matchingPromo.description || '';
-          let discountValue = 0;
-          let minOrder = 0;
-          let discountType: 'fixed' | 'percentage' = 'fixed';
-          let maxDiscount: number | null = null;
+          let discountValue = matchingPromo.discount_value != null ? Number(matchingPromo.discount_value) : 0;
+          let minOrder = matchingPromo.min_order_amount != null ? Number(matchingPromo.min_order_amount) : 0;
+          let discountType: 'fixed' | 'percentage' =
+            matchingPromo.discount_type === 'percentage' ? 'percentage' : 'fixed';
+          let maxDiscount: number | null =
+            matchingPromo.max_discount_amount != null ? Number(matchingPromo.max_discount_amount) : null;
 
-          const minMatch =
-            sub.match(/Add\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
-            sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
-            desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
-          if (minMatch) minOrder = Number(minMatch[1]);
+          if (!minOrder) {
+            const minMatch =
+              sub.match(/Add\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
+              sub.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i) ||
+              sub.match(/above\s+(?:Rs\.?|₹)?\s*(\d+)/i) ||
+              desc.match(/min(?:imum)?\s+(?:order\s+)?(?:of\s+)?(?:Rs\.?|₹)?\s*(\d+)/i);
+            if (minMatch) minOrder = Number(minMatch[1]);
+          }
 
-          const discFixedMatch =
-            sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
-            desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
-          const discPercentMatch =
-            (matchingPromo.title || '').match(/(\d+)%/i) ||
-            sub.match(/(\d+)%\s+off/i) ||
-            desc.match(/(\d+)%\s+off/i);
+          if (!discountValue) {
+            const discFixedMatch =
+              sub.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i) ||
+              desc.match(/(?:Rs\.?|₹)\s*(\d+)\s+(?:instant|flat|off|discount)/i);
+            const discPercentMatch =
+              (matchingPromo.title || '').match(/(\d+)%/i) ||
+              sub.match(/(\d+)%\s*off/i) ||
+              desc.match(/(\d+)%\s*off/i);
 
-          if (discPercentMatch) {
-            discountType = 'percentage';
-            discountValue = Number(discPercentMatch[1]);
-            const maxMatch = desc.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i) || sub.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i);
-            if (maxMatch) maxDiscount = Number(maxMatch[1]);
-          } else if (discFixedMatch) {
-            discountType = 'fixed';
-            discountValue = Number(discFixedMatch[1]);
+            if (discPercentMatch) {
+              discountType = 'percentage';
+              discountValue = Number(discPercentMatch[1]);
+              const maxMatch = desc.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i) || sub.match(/up\s+to\s+(?:Rs\.?|₹)?\s*(\d+)/i);
+              if (maxMatch && !maxDiscount) maxDiscount = Number(maxMatch[1]);
+            } else if (discFixedMatch) {
+              discountType = 'fixed';
+              discountValue = Number(discFixedMatch[1]);
+            }
           }
 
           if (discountValue > 0) {
@@ -1166,10 +1148,52 @@ export const CatalogService = {
               min_order_amount: minOrder,
               max_discount_amount: maxDiscount,
               start_date: matchingPromo.created_at,
+              end_date: matchingPromo.valid_until || undefined,
               is_active: matchingPromo.is_active,
               source: 'promotions',
             };
           }
+        }
+      }
+
+      if (!coupon && !offersRes.error && offersRes.data && offersRes.data.length > 0) {
+        const matchedOffers = offersRes.data.filter((o: any) => {
+          const desc = (o.description || '').toUpperCase();
+          const name = (o.name || '').toUpperCase();
+          return (
+            desc.includes(`[CODE: ${cleanCode}]`) ||
+            name.includes(`[${cleanCode}]`) ||
+            name.includes(`(${cleanCode})`)
+          );
+        });
+
+        for (const o of matchedOffers) {
+          const { data: targets } = await supabase
+            .from('offer_targets')
+            .select('store_id')
+            .eq('offer_id', o.id)
+            .limit(5);
+          const storeIds = (targets || []).map((t: any) => t.store_id).filter(Boolean);
+          if (storeId && storeIds.length > 0 && !storeIds.includes(storeId)) {
+            continue;
+          }
+
+          const isPct = o.offer_type === 'percentage_discount' || o.offer_type === 'percentage';
+          coupon = {
+            id: o.id,
+            code: cleanCode,
+            store_id: storeIds[0],
+            domain: o.domain || 'food',
+            discount_type: isPct ? 'percentage' : 'fixed',
+            discount_value: Number(o.discount_value) || 0,
+            min_order_amount: Number(o.min_order_amount) || 0,
+            max_discount_amount: o.max_discount_amount != null ? Number(o.max_discount_amount) : null,
+            start_date: o.start_at,
+            end_date: o.end_at,
+            is_active: o.is_active,
+            source: 'offers',
+          };
+          break;
         }
       }
 
@@ -1410,8 +1434,8 @@ export const CatalogService = {
         live?.selling_price != null
           ? Number(live.selling_price)
           : live?.price != null
-          ? Number(live.price)
-          : NaN;
+            ? Number(live.price)
+            : NaN;
       if (!Number.isFinite(rawUnitPrice) || rawUnitPrice < 0) {
         throw new Error(`Invalid item price for "${live?.name || i.item.name}". Please refresh the menu.`);
       }

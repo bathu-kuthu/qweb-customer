@@ -42,6 +42,7 @@ import {
   ArrowLeft,
   Navigation,
   Edit3,
+  HelpCircle,
 } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './TransportView.css';
@@ -54,7 +55,7 @@ export interface TransportViewProps {
   initialVehicleCategory?: 'taxi' | 'logistics';
 }
 
-type BookingStep = 'landing' | 'pickup' | 'drop' | 'vehicles';
+type BookingStep = 'pickup' | 'drop' | 'vehicles';
 type InputMode = 'map' | 'search';
 
 export const TransportView: React.FC<TransportViewProps> = ({
@@ -68,9 +69,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
   // ── POIs State (Live Supabase local_pois) ──
   const pois = useLocalPois();
 
-  // ── Guided 3-Step Full-Screen Map-First Booking State ──
-  const [bookingStep, setBookingStep] = useState<BookingStep>('landing');
+  // ── Direct Map-First Booking State (Drops directly on Pickup Pin!) ──
+  const [bookingStep, setBookingStep] = useState<BookingStep>('pickup');
   const [inputMode, setInputMode] = useState<InputMode>('map');
+  const [showStepGuide, setShowStepGuide] = useState(true);
 
   // Pickup & Drop Points
   const [pickupPoi, setPickupPoi] = useState<Poi>(DEFAULT_PUNJAI_PULIYAMPATTI);
@@ -81,6 +83,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
   // Current GPS Resolution State
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [mapReady, setMapReady] = useState(false);
 
   // Live Map Crosshair Selection State (for both Pickup & Drop steps on the SAME map)
   const [mapPickCoords, setMapPickCoords] = useState<{ lat: number; lng: number }>({
@@ -133,18 +137,34 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   // Map SDK & Markers Refs
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const bottomSheetRef = useRef<HTMLDivElement | null>(null);
   const olaMapInstanceRef = useRef<any>(null);
   const olaMapsSdkRef = useRef<any>(null);
   const pickupMarkerRef = useRef<any>(null);
   const dropMarkerRef = useRef<any>(null);
   const vehicleMarkerRef = useRef<any>(null);
+  const userGpsMarkerRef = useRef<any>(null);
   const isMapLoadedRef = useRef(false);
   const hasFetchedGpsRef = useRef(false);
   const resolvedGpsRef = useRef<{ lat: number; lng: number; address: string; inZone: boolean } | null>(null);
+  const programmaticMoveRef = useRef(false);
 
-  const stepRef = useRef<BookingStep>('landing');
+  const [bottomSheetHeight, setBottomSheetHeight] = useState(210);
+
+  const stepRef = useRef<BookingStep>('pickup');
   stepRef.current = bookingStep;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const pickupPoiRef = useRef<Poi>(pickupPoi);
+  pickupPoiRef.current = pickupPoi;
   const isCrosshairActive = bookingStep === 'pickup' || bookingStep === 'drop';
+
+  const flyMapTo = useCallback((lng: number, lat: number, zoom: number, speed = 1.25) => {
+    const map = olaMapInstanceRef.current;
+    if (!map) return;
+    programmaticMoveRef.current = true;
+    map.flyTo({ center: [lng, lat], zoom, speed });
+  }, []);
 
   // Helper: Resolve Current GPS quickly (Zoom to GPS if in 10km circle, else Punjai Puliyampatti)
   const detectCurrentLocation = useCallback(
@@ -182,6 +202,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
             }
 
             resolvedGpsRef.current = { lat, lng, address: shortName, inZone };
+            setUserGpsCoords({ lat, lng });
             setIsLocatingGps(false);
 
             if (inZone) {
@@ -206,11 +227,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
               }
 
               if (olaMapInstanceRef.current) {
-                olaMapInstanceRef.current.flyTo({
-                  center: [lng, lat],
-                  zoom: 15.2,
-                  speed: 1.4,
-                });
+                flyMapTo(lng, lat, 15.2, 1.4);
               }
             } else {
               // Outside 10km delivery circle → keep Punjai Puliyampatti as main center!
@@ -231,11 +248,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 );
               }
               if (olaMapInstanceRef.current) {
-                olaMapInstanceRef.current.flyTo({
-                  center: [ZONE_CENTER.lng, ZONE_CENTER.lat],
-                  zoom: 13.5,
-                  speed: 1.2,
-                });
+                flyMapTo(ZONE_CENTER.lng, ZONE_CENTER.lat, 13.5, 1.2);
               }
             }
 
@@ -264,12 +277,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
     detectCurrentLocation('auto');
   }, [detectCurrentLocation]);
 
-  // Check active ride for authenticated user on mount
+  // Check active ride for authenticated user on mount, and enforce clean state on logout
   useEffect(() => {
     if (user?.id) {
       RideService.getActiveRide(user.id).then((r) => {
         if (r) setActiveRide(r);
       });
+    } else {
+      setBookingStep('pickup');
+      setDropPoi(null);
+      setSearchFocused(false);
     }
   }, [user?.id]);
 
@@ -422,12 +439,16 @@ export const TransportView: React.FC<TransportViewProps> = ({
           attributionControl: { compact: true },
         });
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          try { map.remove(); } catch {}
+          return;
+        }
         olaMapInstanceRef.current = map;
 
         map.on('load', () => {
           if (!isMounted) return;
           isMapLoadedRef.current = true;
+          setMapReady(true);
           mountQuickoraEnrichedLayersDeferred(map);
 
           try {
@@ -468,21 +489,25 @@ export const TransportView: React.FC<TransportViewProps> = ({
           } catch {}
 
           syncQuickoraPoiLabelsOnMap(map, pois, isTamil, (clickedPoi) => {
+            if (!userRef.current) {
+              openAuthModal();
+              return;
+            }
             const curStep = stepRef.current;
-            if (curStep === 'pickup' || curStep === 'landing') {
+            if (curStep === 'pickup') {
               setPickupPoi(clickedPoi);
               setPickupSource('map');
               setMapPickCoords({ lat: clickedPoi.lat, lng: clickedPoi.lng });
               setMapPickAddress(isTamil && clickedPoi.nameTa ? clickedPoi.nameTa : clickedPoi.name);
               setStatusMessage(null);
-              map.flyTo({ center: [clickedPoi.lng, clickedPoi.lat], zoom: 15.2, speed: 1.2 });
+              flyMapTo(clickedPoi.lng, clickedPoi.lat, 15.2, 1.2);
             } else if (curStep === 'drop') {
               setDropPoi(clickedPoi);
               setDropSource('map');
               setMapPickCoords({ lat: clickedPoi.lat, lng: clickedPoi.lng });
               setMapPickAddress(isTamil && clickedPoi.nameTa ? clickedPoi.nameTa : clickedPoi.name);
               setStatusMessage(null);
-              map.flyTo({ center: [clickedPoi.lng, clickedPoi.lat], zoom: 15, speed: 1.2 });
+              flyMapTo(clickedPoi.lng, clickedPoi.lat, 15, 1.2);
             }
           });
         });
@@ -507,6 +532,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
         try { vehicleMarkerRef.current.remove(); } catch {}
         vehicleMarkerRef.current = null;
       }
+      if (userGpsMarkerRef.current) {
+        try { userGpsMarkerRef.current.remove(); } catch {}
+        userGpsMarkerRef.current = null;
+      }
+      setMapReady(false);
       if (olaMapInstanceRef.current) {
         try { olaMapInstanceRef.current.remove(); } catch {}
         olaMapInstanceRef.current = null;
@@ -515,6 +545,55 @@ export const TransportView: React.FC<TransportViewProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRide]);
+
+  // ── Observe Bottom Sheet Height & Keep Map Projection Padded Above Card ──
+  useEffect(() => {
+    const el = bottomSheetRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const h = el.offsetHeight || 200;
+      setBottomSheetHeight(h);
+    };
+    measure();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [bookingStep, statusMessage, isVehicleSelectedForConfirm, vehicleTab, showStepGuide, activeRide]);
+
+  const [viewportH, setViewportH] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 844
+  );
+
+  useEffect(() => {
+    const onResize = () => setViewportH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const topOverlaySafePad = isCrosshairActive ? 74 : 56;
+  const maxSafeBottomPad = Math.max(200, Math.round(viewportH * 0.36));
+  const bottomOverlaySafePad = Math.min(bottomSheetHeight + 16, maxSafeBottomPad);
+
+  useEffect(() => {
+    const map = olaMapInstanceRef.current;
+    if (!map || !isMapLoadedRef.current) return;
+    if (bookingStep === 'vehicles') return;
+    try {
+      programmaticMoveRef.current = true;
+      map.setPadding({
+        top: topOverlaySafePad,
+        bottom: bottomOverlaySafePad,
+        left: 16,
+        right: 16,
+      });
+    } catch {}
+  }, [bookingStep, topOverlaySafePad, bottomOverlaySafePad]);
 
   // ── Sync Pickup / Drop Markers & Route Polyline with Step ──
   useEffect(() => {
@@ -604,13 +683,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
           if (lat > maxLat) maxLat = lat;
         });
 
+        const sheetH = bottomSheetRef.current?.offsetHeight || 340;
+        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
         map.fitBounds(
           [
             [minLng, minLat],
             [maxLng, maxLat],
           ],
           {
-            padding: { top: 80, bottom: 320, left: 48, right: 48 },
+            padding: { top: 76, bottom: sheetH + 40, left: 48, right: 48 },
             maxZoom: 15,
             duration: 650,
           }
@@ -633,6 +714,46 @@ export const TransportView: React.FC<TransportViewProps> = ({
       } catch {}
     }
   }, [bookingStep, pickupPoi, dropPoi, routeData, isTamil]);
+
+  // ── Show User Current GPS Location Mark on Map ──
+  useEffect(() => {
+    const map = olaMapInstanceRef.current;
+    const sdk = olaMapsSdkRef.current;
+    if (!map || !sdk || !mapReady || !userGpsCoords) return;
+
+    const youText = isTamil ? 'நீங்கள்' : 'YOU';
+    if (!userGpsMarkerRef.current) {
+      const container = document.createElement('div');
+      container.className = 'qride-gps-marker-container';
+
+      const youPill = document.createElement('div');
+      youPill.className = 'qride-gps-you-badge';
+      youPill.textContent = youText;
+
+      const dotWrap = document.createElement('div');
+      dotWrap.className = 'qride-gps-dot-wrap';
+
+      const pulse = document.createElement('div');
+      pulse.className = 'qride-gps-pulse-ring';
+
+      const dot = document.createElement('div');
+      dot.className = 'qride-gps-dot';
+
+      dotWrap.appendChild(pulse);
+      dotWrap.appendChild(dot);
+      container.appendChild(youPill);
+      container.appendChild(dotWrap);
+
+      userGpsMarkerRef.current = sdk
+        .addMarker({ element: container, anchor: 'center' })
+        .setLngLat([userGpsCoords.lng, userGpsCoords.lat])
+        .addTo(map);
+    } else {
+      userGpsMarkerRef.current.setLngLat([userGpsCoords.lng, userGpsCoords.lat]);
+      const pill = userGpsMarkerRef.current.getElement()?.querySelector('.qride-gps-you-badge');
+      if (pill) pill.textContent = youText;
+    }
+  }, [mapReady, userGpsCoords, isTamil]);
 
   // ── Live Crosshair Center Resolution on Pan/Zoom (Works Directly on SAME Map!) ──
   useEffect(() => {
@@ -699,7 +820,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
             setPickupPoi(resolvedPoi);
             setPickupSource('map');
           } else if (stepRef.current === 'drop') {
-            const distFromPickup = calculateDistanceKm(pickupPoi.lat, pickupPoi.lng, center.lat, center.lng);
+            const curPickup = pickupPoiRef.current;
+            const distFromPickup = calculateDistanceKm(curPickup.lat, curPickup.lng, center.lat, center.lng);
             if (distFromPickup >= 0.05) {
               setDropPoi(resolvedPoi);
               setDropSource('map');
@@ -723,14 +845,26 @@ export const TransportView: React.FC<TransportViewProps> = ({
       timer = setTimeout(updateCenter, delayMs);
     };
 
-    scheduleUpdate(180);
-    const onMoveEnd = () => scheduleUpdate(280);
+    const onDragStart = () => {
+      programmaticMoveRef.current = false;
+    };
+
+    const onMoveEnd = () => {
+      if (programmaticMoveRef.current) {
+        programmaticMoveRef.current = false;
+        return;
+      }
+      scheduleUpdate(260);
+    };
+
+    map.on('dragstart', onDragStart);
     map.on('moveend', onMoveEnd);
 
     return () => {
       if (timer) clearTimeout(timer);
       if (activeAbortController) activeAbortController.abort();
       setIsReverseGeocoding(false);
+      map.off('dragstart', onDragStart);
       map.off('moveend', onMoveEnd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -764,25 +898,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
   }, [searchQuery, searchFocused]);
 
   // ── Action Handlers for Step Transitions ──
-  const handleStartPickupStep = () => {
-    setStatusMessage(null);
-    setSearchQuery('');
-    setSearchFocused(false);
-    setInputMode('map');
-    setMapPickCoords({ lat: pickupPoi.lat, lng: pickupPoi.lng });
-    setMapPickAddress(isTamil && pickupPoi.nameTa ? pickupPoi.nameTa : pickupPoi.name);
-    setBookingStep('pickup');
-
-    if (olaMapInstanceRef.current) {
-      olaMapInstanceRef.current.flyTo({
-        center: [pickupPoi.lng, pickupPoi.lat],
-        zoom: 15.2,
-        speed: 1.2,
-      });
-    }
-  };
-
   const handleChooseCurrentLocationAction = async () => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
     setStatusMessage(null);
 
     if (bookingStep === 'drop') {
@@ -829,18 +949,22 @@ export const TransportView: React.FC<TransportViewProps> = ({
   };
 
   const applySelectedPoi = (newPoi: Poi, sourceType: 'search' | 'map') => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
     setStatusMessage(null);
     setSearchFocused(false);
     setSearchQuery('');
     setInputMode('map');
 
-    if (bookingStep === 'pickup' || bookingStep === 'landing') {
+    if (bookingStep === 'pickup') {
       setPickupPoi(newPoi);
       setPickupSource(sourceType);
       setMapPickCoords({ lat: newPoi.lat, lng: newPoi.lng });
       setMapPickAddress(isTamil && newPoi.nameTa ? newPoi.nameTa : newPoi.name);
       if (olaMapInstanceRef.current) {
-        olaMapInstanceRef.current.flyTo({ center: [newPoi.lng, newPoi.lat], zoom: 15.2, speed: 1.3 });
+        flyMapTo(newPoi.lng, newPoi.lat, 15.2, 1.3);
       }
     } else if (bookingStep === 'drop') {
       const dist = calculateDistanceKm(pickupPoi.lat, pickupPoi.lng, newPoi.lat, newPoi.lng);
@@ -857,7 +981,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
       setMapPickCoords({ lat: newPoi.lat, lng: newPoi.lng });
       setMapPickAddress(isTamil && newPoi.nameTa ? newPoi.nameTa : newPoi.name);
       if (olaMapInstanceRef.current) {
-        olaMapInstanceRef.current.flyTo({ center: [newPoi.lng, newPoi.lat], zoom: 14.8, speed: 1.3 });
+        flyMapTo(newPoi.lng, newPoi.lat, 14.8, 1.3);
       }
     }
   };
@@ -884,6 +1008,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
   };
 
   const handleContinueToSelectDrop = () => {
+    if (!user) {
+      openAuthModal();
+      return;
+    }
     setStatusMessage(null);
     // Lock current center crosshair if user panned map
     const center = olaMapInstanceRef.current?.getCenter?.();
@@ -919,7 +1047,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setMapPickCoords({ lat: pickupPoi.lat, lng: pickupPoi.lng });
     setMapPickAddress(isTamil && pickupPoi.nameTa ? pickupPoi.nameTa : pickupPoi.name);
     if (olaMapInstanceRef.current) {
-      olaMapInstanceRef.current.flyTo({ center: [pickupPoi.lng, pickupPoi.lat], zoom: 15.2, speed: 1.2 });
+      flyMapTo(pickupPoi.lng, pickupPoi.lat, 15.2, 1.2);
     }
   };
 
@@ -1112,25 +1240,29 @@ export const TransportView: React.FC<TransportViewProps> = ({
         {(bookingStep === 'pickup' || bookingStep === 'drop') ? (
           <div className="qride-search-container">
             <div className="qride-search-bar">
-              <button
-                type="button"
-                className="qride-search-back-btn"
-                onClick={() => {
-                  setSearchFocused(false);
-                  if (bookingStep === 'drop') {
-                    handleChangePickupFromDrop();
-                  } else {
-                    setBookingStep('landing');
-                  }
-                }}
-                aria-label="Back"
-              >
-                <ArrowLeft size={18} />
-              </button>
+              {(bookingStep === 'drop' || searchFocused) && (
+                <button
+                  type="button"
+                  className="qride-search-back-btn"
+                  onClick={() => {
+                    if (searchFocused) {
+                      setSearchFocused(false);
+                    } else if (bookingStep === 'drop') {
+                      handleChangePickupFromDrop();
+                    }
+                  }}
+                  aria-label="Back"
+                >
+                  <ArrowLeft size={18} />
+                </button>
+              )}
               <Search size={17} className="qride-search-icon" />
               <input
                 ref={searchInputRef}
+                id="qride-location-search"
+                name="qride-location-search"
                 type="text"
+                autoComplete="off"
                 className="qride-search-input"
                 placeholder={
                   bookingStep === 'pickup'
@@ -1186,7 +1318,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
                 {predictions.length > 0 && (
                   <div className="qride-dropdown-section">
-                    {predictions.slice(0, 5).map((item) => (
+                    {predictions.slice(0, 3).map((item) => (
                       <button
                         key={item.placeId}
                         type="button"
@@ -1207,7 +1339,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   <div className="qride-dropdown-sublabel">
                     {isTamil ? 'உள்ளூர் இடங்கள் (புஞ்சை புளியம்பட்டி)' : 'NEARBY QUICKORA SPOTS'}
                   </div>
-                  {filteredLocalPois.slice(0, 12).map((poi, idx) => (
+                  {filteredLocalPois.slice(0, predictions.length > 0 ? 3 : 5).map((poi, idx) => (
                     <button
                       key={poi.id || idx}
                       type="button"
@@ -1233,17 +1365,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 {isTamil ? 'சேவை பகுதி: புஞ்சை புளியம்பட்டி (10 கி.மீ)' : 'Service Zone: Punjai Puliyampatti (10 km)'}
               </span>
             </div>
-            {bookingStep === 'vehicles' && dropPoi && (
-              <div className="qride-route-chip">
-                <span>{tripDist} km</span>
-                <span>•</span>
-                <span>~{tripDur} mins</span>
-              </div>
-            )}
           </div>
         )}
 
-        {gpsNotice && bookingStep === 'landing' && (
+        {gpsNotice && bookingStep === 'pickup' && !searchFocused && (
           <div className="qride-gps-notice-pill">
             <Navigation size={13} />
             <span>{gpsNotice}</span>
@@ -1252,7 +1377,10 @@ export const TransportView: React.FC<TransportViewProps> = ({
       </div>
 
       {/* ── FLOATING MAP ZOOM & GPS CONTROLS ── */}
-      <div className={`qride-map-controls ${bookingStep === 'vehicles' ? 'raised' : ''}`}>
+      <div
+        className="qride-map-controls"
+        style={{ bottom: `${bottomSheetHeight + 18}px` }}
+      >
         <button type="button" className="map-control-btn" onClick={handleMapZoomIn} title="Zoom in">
           <Plus size={18} />
         </button>
@@ -1269,20 +1397,30 @@ export const TransportView: React.FC<TransportViewProps> = ({
         </button>
       </div>
 
-      {/* ── CENTER CROSSHAIR PIN (Shown right on SAME map during Pickup / Drop selection) ── */}
+      {/* ── CENTER CROSSHAIR PIN (Drops directly onto Pickup / Drop!) ── */}
       {isCrosshairActive && !searchFocused && (
-        <div className="qride-center-pin-overlay" aria-hidden="true">
+        <div
+          key={bookingStep}
+          className="qride-center-pin-overlay"
+          aria-hidden="true"
+          style={{
+            top: `calc((100% + ${topOverlaySafePad}px - ${bottomOverlaySafePad}px) / 2)`,
+          }}
+        >
           <div className={`qride-pin-badge ${bookingStep === 'pickup' ? 'pickup' : 'drop'}`}>
             {bookingStep === 'pickup'
               ? isTamil
-                ? 'பிக்கப் இடம்'
-                : 'PICKUP PIN'
+                ? 'பிக்கப்'
+                : 'PICKUP'
               : isTamil
-                ? 'டிராப் இடம்'
-                : 'DROP PIN'}
+                ? 'டிராப்'
+                : 'DROP'}
           </div>
-          <div className={`qride-pin-head ${bookingStep === 'pickup' ? 'pickup' : 'drop'}`}>
-            <div className="qride-pin-inner-dot" />
+          <div className="qride-pin-head-wrap">
+            <div className={`qride-pin-pulse ${bookingStep === 'pickup' ? 'pickup' : 'drop'}`} />
+            <div className={`qride-pin-head ${bookingStep === 'pickup' ? 'pickup' : 'drop'}`}>
+              <div className="qride-pin-inner-dot" />
+            </div>
           </div>
           <div className="qride-pin-stem" />
           <div className="qride-pin-shadow" />
@@ -1290,7 +1428,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
       )}
 
       {/* ── BOTTOM GUIDED INTERACTION SHEET (NEVER REDIRECTS!) ── */}
-      <div className="qride-bottom-sheet">
+      <div className="qride-bottom-sheet" ref={bottomSheetRef}>
         {statusMessage && (
           <div className="qride-inline-alert">
             <AlertTriangle size={16} />
@@ -1298,32 +1436,29 @@ export const TransportView: React.FC<TransportViewProps> = ({
           </div>
         )}
 
-        {/* ───────── INITIAL FULL-MAP LANDING CARD ───────── */}
-        {bookingStep === 'landing' && (
-          <div className="qride-landing-card">
-            <div className="qride-landing-meta">
-              <span className="qride-step-kicker">
-                {isTamil ? 'QUICKORA பயணம்' : 'QUICKORA TAXI & DELIVERY'}
-              </span>
-              <h2 className="qride-landing-title">
-                {isTamil ? 'எங்கே செல்ல வேண்டும்?' : 'Ready for a quick ride?'}
-              </h2>
-              <p className="qride-landing-sub">
-                {isLocatingGps
-                  ? isTamil
-                    ? 'உங்கள் தற்போதைய இருப்பிடம் கண்டறியப்படுகிறது...'
-                    : 'Detecting your current location...'
-                  : `${isTamil ? 'தொடக்க இடம்:' : 'Near:'} ${isTamil && pickupPoi.nameTa ? pickupPoi.nameTa : pickupPoi.name}`}
-              </p>
+        {/* Expandable 3-Step Walkthrough Assist Card (compact 3-column row so map stays wide!) */}
+        {showStepGuide && bookingStep !== 'vehicles' && (
+          <div className="qride-guide-popover">
+            <div className="qride-guide-popover-head">
+              <span>{isTamil ? 'சவாரி புக் செய்யும் 3 படிகள்' : 'How to book a ride in 3 steps'}</span>
+              <button type="button" onClick={() => setShowStepGuide(false)} aria-label="Close guide">
+                <X size={13} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="qride-primary-btn"
-              onClick={handleStartPickupStep}
-            >
-              <span>{isTamil ? 'உங்கள் பிக்கப் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select Your Pickup'}</span>
-              <ArrowRight size={18} />
-            </button>
+            <div className="qride-guide-list">
+              <div className={`qride-guide-row ${bookingStep === 'pickup' ? 'current' : 'done'}`}>
+                <span className="qride-guide-num">1</span>
+                <span>{isTamil ? 'பிக்கப் இடத்தை நகர்த்து/தேடு' : 'Move / Search Pickup'}</span>
+              </div>
+              <div className={`qride-guide-row ${bookingStep === 'drop' ? 'current' : ''}`}>
+                <span className="qride-guide-num">2</span>
+                <span>{isTamil ? 'டிராப் இடத்தைத் தேர்வு செய்' : 'Set Drop Destination'}</span>
+              </div>
+              <div className="qride-guide-row">
+                <span className="qride-guide-num">3</span>
+                <span>{isTamil ? 'வாகனம் தேர்ந்து புக் செய்' : 'Tap Ride & Confirm'}</span>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1331,14 +1466,34 @@ export const TransportView: React.FC<TransportViewProps> = ({
         {bookingStep === 'pickup' && (
           <div className="qride-step-card">
             <div className="qride-step-header">
-              <span className="qride-step-pill pickup">
-                {isTamil ? 'படி 1/3 • பிக்கப்' : 'STEP 1 OF 3 • PICKUP'}
+              <div className="qride-stepper-bar" aria-label="Booking progress">
+                <span className="qride-stepper-chip active pickup">1. {isTamil ? 'பிக்கப்' : 'Pickup'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip">2. {isTamil ? 'டிராப்' : 'Drop'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip">3. {isTamil ? 'வாகனம்' : 'Book'}</span>
+              </div>
+              <button
+                type="button"
+                className={`qride-guide-toggle-btn ${showStepGuide ? 'active' : ''}`}
+                onClick={() => setShowStepGuide((prev) => !prev)}
+              >
+                <HelpCircle size={13} />
+                <span>{isTamil ? 'உதவி' : 'Steps'}</span>
+              </button>
+            </div>
+
+            <div className="qride-assist-strip pickup">
+              <span className="qride-assist-beacon pickup" />
+              <span className="qride-assist-text">
+                {isReverseGeocoding
+                  ? isTamil
+                    ? 'பிக்கப் இடம் சரிபார்க்கப்படுகிறது...'
+                    : 'Pinpointing pickup location...'
+                  : isTamil
+                    ? 'படி 1: பச்சை PICKUP கீழ் மேப்பை நகர்த்தவும் அல்லது மேலே தேடவும் → தொடரவும்'
+                    : 'Step 1: Move map under PICKUP (or Search above) → tap Continue'}
               </span>
-              {isReverseGeocoding && (
-                <span className="qride-locating-tag">
-                  {isTamil ? 'இடம் சரிபார்க்கிறது...' : 'Pinpointing...'}
-                </span>
-              )}
             </div>
 
             <div className="qride-selected-addr-box">
@@ -1394,14 +1549,34 @@ export const TransportView: React.FC<TransportViewProps> = ({
         {bookingStep === 'drop' && (
           <div className="qride-step-card">
             <div className="qride-step-header">
-              <span className="qride-step-pill drop">
-                {isTamil ? 'படி 2/3 • டிராப்' : 'STEP 2 OF 3 • DROP'}
+              <div className="qride-stepper-bar" aria-label="Booking progress">
+                <span className="qride-stepper-chip done">✓ {isTamil ? 'பிக்கப்' : 'Pickup'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip active drop">2. {isTamil ? 'டிராப்' : 'Drop'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip">3. {isTamil ? 'வாகனம்' : 'Book'}</span>
+              </div>
+              <button
+                type="button"
+                className={`qride-guide-toggle-btn ${showStepGuide ? 'active' : ''}`}
+                onClick={() => setShowStepGuide((prev) => !prev)}
+              >
+                <HelpCircle size={13} />
+                <span>{isTamil ? 'உதவி' : 'Steps'}</span>
+              </button>
+            </div>
+
+            <div className="qride-assist-strip drop">
+              <span className="qride-assist-beacon drop" />
+              <span className="qride-assist-text">
+                {isReverseGeocoding
+                  ? isTamil
+                    ? 'டிராப் இடம் சரிபார்க்கப்படுகிறது...'
+                    : 'Pinpointing drop location...'
+                  : isTamil
+                    ? 'படி 2: ஊதா DROP கீழ் மேப்பை நகர்த்தவும் அல்லது மேலே தேடவும் → உறுதி செய்யவும்'
+                    : 'Step 2: Pan map under DROP (or Search above) → tap Confirm & Show Vehicles'}
               </span>
-              {isReverseGeocoding && (
-                <span className="qride-locating-tag">
-                  {isTamil ? 'இடம் சரிபார்க்கிறது...' : 'Pinpointing...'}
-                </span>
-              )}
             </div>
 
             <div className="qride-pickup-summary-mini">
@@ -1479,6 +1654,23 @@ export const TransportView: React.FC<TransportViewProps> = ({
         {/* ───────── STEP 3: VEHICLES WITH CALCULATED PRICES + CONFIRM RIDE ───────── */}
         {bookingStep === 'vehicles' && (
           <div className="qride-vehicles-sheet">
+            <div className="qride-step-header qride-step-header--compact">
+              <div className="qride-stepper-bar" aria-label="Booking progress">
+                <span className="qride-stepper-chip done">✓ {isTamil ? 'பிக்கப்' : 'Pickup'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip done">✓ {isTamil ? 'டிராப்' : 'Drop'}</span>
+                <span className="qride-stepper-arrow">→</span>
+                <span className="qride-stepper-chip active drop">3. {isTamil ? 'வாகனம்' : 'Choose Ride'}</span>
+              </div>
+              <button
+                type="button"
+                className={`qride-guide-toggle-btn ${showStepGuide ? 'active' : ''}`}
+                onClick={() => setShowStepGuide((prev) => !prev)}
+              >
+                <HelpCircle size={13} />
+                <span>{isTamil ? 'உதவி' : 'Steps'}</span>
+              </button>
+            </div>
             <div className="qride-route-bar">
               <div className="qride-route-endpoints">
                 <div className="qride-endpoint-line">
@@ -1501,6 +1693,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     onClick={() => {
                       setStatusMessage(null);
                       setBookingStep('drop');
+                      if (dropPoi) {
+                        setMapPickCoords({ lat: dropPoi.lat, lng: dropPoi.lng });
+                        setMapPickAddress(isTamil && dropPoi.nameTa ? dropPoi.nameTa : dropPoi.name);
+                        flyMapTo(dropPoi.lng, dropPoi.lat, 14.8, 1.2);
+                      }
                     }}
                   >
                     {isTamil ? 'மாற்று' : 'Edit'}
@@ -1512,37 +1709,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
               </div>
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="qride-cat-tabs">
-              <button
-                type="button"
-                className={`qride-cat-tab ${vehicleTab === 'all' ? 'active' : ''}`}
-                onClick={() => setVehicleTab('all')}
-              >
-                {isTamil ? 'அனைத்தும்' : 'All Rides'}
-              </button>
-              <button
-                type="button"
-                className={`qride-cat-tab ${vehicleTab === 'taxi' ? 'active' : ''}`}
-                onClick={() => setVehicleTab('taxi')}
-              >
-                {isTamil ? 'டாக்ஸி & ஆட்டோ' : 'Taxi & Auto'}
-              </button>
-              <button
-                type="button"
-                className={`qride-cat-tab ${vehicleTab === 'logistics' ? 'active' : ''}`}
-                onClick={() => setVehicleTab('logistics')}
-              >
-                {isTamil ? 'சரக்கு & பார்சல்' : 'Logistics'}
-              </button>
-            </div>
-
-            {/* Vehicles List with Calculated Fares */}
-            <div className="qride-vehicle-list">
-              {visibleVehicles.map((v) => {
+            {/* All 5 Vehicles Together in ONE Card (Zero Scrolling!) */}
+            <div className="qride-vehicles-grid">
+              {ALL_VEHICLES.map((v) => {
                 const f = allFares[v.id];
                 const fareDisplay = f ? f.total : v.baseFee;
-                const isSelected = selectedVehicle.id === v.id;
+                const isSelected = isVehicleSelectedForConfirm && selectedVehicle.id === v.id;
                 const isLongDropBlocked = Boolean(
                   dropPoi && v.id === 'taxi_bike' && !isInsideServiceZone(dropPoi.lat, dropPoi.lng)
                 );
@@ -1552,7 +1724,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     key={v.id}
                     type="button"
                     disabled={isLongDropBlocked}
-                    className={`qride-vehicle-row ${isSelected ? 'selected' : ''} ${
+                    className={`qride-vehicle-tile ${isSelected ? 'selected' : ''} ${
                       isLongDropBlocked ? 'disabled' : ''
                     }`}
                     onClick={() => {
@@ -1569,8 +1741,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
                       setIsVehicleSelectedForConfirm(true);
                     }}
                   >
-                    <div className="qride-vehicle-left">
-                      <div className="qride-vehicle-thumb">
+                    <div className="qride-tile-top">
+                      <div className="qride-tile-thumb">
                         {v.image ? (
                           <img
                             src={v.image}
@@ -1581,37 +1753,35 @@ export const TransportView: React.FC<TransportViewProps> = ({
                           />
                         ) : (
                           <>
-                            {v.id === 'taxi_bike' && <Bike size={22} />}
-                            {v.id === 'taxi_car' && <Car size={22} />}
-                            {v.category === 'logistics' && <Package size={20} />}
+                            {v.id === 'taxi_bike' && <Bike size={18} />}
+                            {v.id === 'taxi_car' && <Car size={18} />}
+                            {v.category === 'logistics' && <Package size={17} />}
                           </>
                         )}
                       </div>
-                      <div className="qride-vehicle-info">
-                        <div className="qride-vehicle-title-line">
-                          <span className="qride-vehicle-name">{isTamil && v.nameTa ? v.nameTa : v.name}</span>
-                          {v.badge && <span className="qride-vehicle-badge">{v.badge}</span>}
-                        </div>
-                        <span className="qride-vehicle-sub">
-                          {v.capacity} • {f ? `${f.dur} mins` : `${v.etaMins} mins`}
-                        </span>
-                      </div>
+                      <span className="qride-tile-price">₹{fareDisplay}</span>
                     </div>
-                    <div className="qride-vehicle-price-col">
-                      <span className="qride-vehicle-price">₹{fareDisplay}</span>
-                      <span className="qride-vehicle-price-note">
-                        {isLongDropBlocked ? (isTamil ? '10கி.மீ வரை' : 'Max 10km') : 'Fixed'}
-                      </span>
-                    </div>
+                    <span className="qride-tile-name">
+                      {isTamil && v.nameTa ? v.nameTa : v.name}
+                    </span>
+                    <span className="qride-tile-meta">
+                      {isLongDropBlocked
+                        ? isTamil
+                          ? '10கி.மீ வரை'
+                          : 'Max 10km'
+                        : `${v.category === 'logistics' ? 'Cargo • ' : ''}${f ? `${f.dur}m` : `${v.etaMins}m`}`}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
             {/* Logistics Recipient Inputs when a Logistics Vehicle is Selected */}
-            {selectedVehicle.category === 'logistics' && (
+            {isVehicleSelectedForConfirm && selectedVehicle.category === 'logistics' && (
               <div className="qride-logistics-box">
                 <input
+                  id="qride-recipient-phone"
+                  name="recipientPhone"
                   type="tel"
                   placeholder={isTamil ? 'பெறுநரின் 10 இலக்க எண் *' : 'Recipient 10-digit mobile number *'}
                   value={receiverPhone}
@@ -1619,6 +1789,8 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   maxLength={10}
                 />
                 <input
+                  id="qride-cargo-details"
+                  name="cargoDetails"
                   type="text"
                   placeholder={isTamil ? 'பொருள் விவரம் (விருப்பம்)' : 'Package / cargo details (optional)'}
                   value={logisticsDetails}

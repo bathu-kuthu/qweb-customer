@@ -163,30 +163,9 @@ export const TrendingService = {
       console.warn('[TrendingService] Failed to fetch stores from DB:', e);
     }
 
-    // 3. Fallback to sample stores if database has no records for this domain
+    // 3. Return empty if database has no records for this domain (never show mock stores)
     if (dbStores.length === 0) {
-      const sample = CatalogService.getStores(domain);
-      dbStores = sample.map(s => ({
-        id: s.id,
-        name: s.name,
-        name_ta: s.nameTa,
-        store_type: domain,
-        rating: s.rating,
-        order_count: s.ratingCount || 100,
-        image_url: s.imageUrl,
-        banner_url: s.bannerUrl,
-        description: s.cuisine,
-        description_ta: s.cuisineTa,
-        address: s.address,
-        latitude: s.latitude,
-        longitude: s.longitude,
-        min_order: s.minOrder,
-        delivery_time_mins: s.deliveryTimeMins,
-        delivery_time: s.deliveryTime,
-        offers: s.offers,
-        is_pure_veg: s.isPureVeg,
-        is_active: true,
-      }));
+      return [];
     }
 
     // 4. Calculate dynamic trending score for each store

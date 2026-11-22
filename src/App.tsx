@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LanguageProvider } from './context/LanguageContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -29,6 +29,7 @@ import { CatalogService } from './services/catalogService';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
 export function AppContent() {
+  const { user, loading: authLoading } = useAuth();
   const { isLocationModalOpen, setIsLocationModalOpen } = useCart();
   const [domain, setDomain] = useState<DomainType>('home');
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -93,8 +94,24 @@ export function AppContent() {
     setIsViewingActiveOrder(true);
   };
 
+  if (authLoading) {
+    return (
+      <div className="app-auth-splash">
+        <div className="app-auth-splash-card">
+          <div className="auth-brand-badge">⚡ Quickora</div>
+          <div className="app-auth-spinner" />
+          <p>Preparing your Quickora experience...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthModal isOpen={true} onClose={() => {}} isGate={true} />;
+  }
+
   return (
-    <div className="app-root">
+    <div className={`app-root ${domain === 'transport' && !isViewingActiveOrder ? 'app-root--transport' : ''}`}>
       <Navbar
         currentDomain={domain}
         setDomain={(d) => {
@@ -292,7 +309,7 @@ export function AppContent() {
         openAuthModal={() => setAuthModalOpen(true)}
       />
 
-      <Footer />
+      {(domain !== 'transport' || isViewingActiveOrder) && <Footer />}
 
       <MobileBottomNav
         currentDomain={domain}
