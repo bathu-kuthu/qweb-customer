@@ -1202,6 +1202,40 @@
   font-weight: 700;
 }
 
+.bottom-nav-ai-btn {
+  position: relative;
+  color: #7C008E;
+}
+
+.bottom-nav-ai-orb {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  margin-top: -16px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #9E00B5 0%, #7C008E 100%);
+  color: #AEF500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(158, 0, 181, 0.38), 0 0 0 3px #FFFFFF;
+}
+
+.bottom-nav-ai-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #AEF500;
+}
+
+.bottom-nav-ai-label {
+  color: #7C008E;
+  font-weight: 800;
+}
+
 /* Loading skeleton cards for Home stores while Supabase resolves */
 .home-store-skeleton-card {
   background: #FFFFFF;

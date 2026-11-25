@@ -222,6 +222,13 @@ export interface DeliveryFeeConfig {
   maximum_fee?: number | null;
   gst_percentage: number;
   is_active: boolean;
+  multi_store_enabled?: boolean;
+  extra_stop_fee?: number;
+  extra_stop_included_km?: number;
+  extra_stop_per_km?: number;
+  max_stores_per_order?: number;
+  max_inter_store_km?: number;
+  min_extra_store_subtotal?: number;
 }
 
 export interface DeliveryLocation {
@@ -274,6 +281,17 @@ export interface OrderReviewInput {
 
 export interface Order {
   id: string;
+  batch_id?: string | null;
+  pickup_sequence_order?: number;
+  is_batch_primary?: boolean;
+  batch_stops?: Array<{
+    seq: number;
+    store_id: string;
+    store_name: string;
+    store_type?: 'food' | 'grocery' | 'retail';
+    subtotal: number;
+    order_id?: string;
+  }>;
   user_id: string;
   store_id?: string;
   store_name?: string;

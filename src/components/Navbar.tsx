@@ -14,7 +14,7 @@ import {
   User as UserIcon,
   Globe,
   Bell,
-  MessageSquare,
+  Sparkles,
   Zap,
   Tag,
   MapPin,
@@ -180,15 +180,16 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Customer Support Chat */}
+          {/* Quickora AI Assistant */}
           <button
             type="button"
-            className="unified-icon-btn unified-hide-mobile"
+            className="unified-ai-pill-btn unified-hide-mobile"
             onClick={openChat}
-            title={lang === 'ta' ? 'வாடிக்கையாளர் ஆதரவு சாட்' : 'Customer Support Chat'}
-            aria-label="Support Chat"
+            title={lang === 'ta' ? 'Quickora AI வழிகாட்டி' : 'Quickora AI Assistant'}
+            aria-label="Open Quickora AI Assistant"
           >
-            <MessageSquare size={17} />
+            <Sparkles size={15} aria-hidden="true" />
+            <span>{lang === 'ta' ? 'Quickora AI' : 'Ask AI'}</span>
           </button>
 
           {/* Notifications */}

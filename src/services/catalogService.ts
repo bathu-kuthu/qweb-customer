@@ -1,6 +1,7 @@
 import { supabase } from '../config/supabase';
-import { Store, CatalogItem, Order, CartItem, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
+import { Store, CatalogItem, Order, CartItem, CartStoreInfo, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
 import { isInsideServiceZone, ZONE_RADIUS_KM } from '../utils/serviceZone';
+import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, DEFAULT_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
 
 export interface Promotion {
   id: string;
@@ -1635,6 +1636,361 @@ export const CatalogService = {
     };
     this.saveActiveOrderLocal(confirmedOrder);
     return confirmedOrder;
+  },
+
+  /**
+   * Authoritative Multi-Store Delivery Checkout (1 to 3 stores in a single pooled route).
+   * - Single store delegates cleanly to placeOrder() (zero regression).
+   * - Multi-store invokes atomic `checkout_multi_store_order` RPC (creates 1 order_batches + k child orders),
+   *   with resilient direct fallback creating k linked child orders (pooled fee on Stop 1, ₹0 fee on Stop 2/3)
+   *   so Vendor Portal and QPartner work seamlessly immediately!
+   */
+  async placeMultiStoreOrder(payload: {
+    userId: string;
+    storeGroups: Array<{
+      store: CartStoreInfo;
+      items: CartItem[];
+    }>;
+    deliveryAddress: string;
+    deliveryAddressId?: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+    customerName: string;
+    customerPhone: string;
+    deliveryNotes?: string;
+    paymentMethod: 'cod' | 'upi';
+    appliedCouponId?: string;
+    appliedCouponCode?: string;
+    appliedCouponStoreId?: string | null;
+    paymentRef?: string;
+  }): Promise<Order> {
+    if (!payload.storeGroups || payload.storeGroups.length === 0) {
+      throw new Error('Your cart is empty. Please add items to place an order.');
+    }
+
+    // Single-store path: delegate directly to existing authoritative placeOrder()
+    if (payload.storeGroups.length === 1) {
+      const single = payload.storeGroups[0];
+      const sub = single.items.reduce((acc, ci) => acc + ci.item.price * ci.quantity, 0);
+      return this.placeOrder({
+        userId: payload.userId,
+        domain: single.store.domain,
+        storeId: single.store.id,
+        storeName: single.store.name,
+        items: single.items,
+        subtotal: sub,
+        deliveryFee: 0,
+        gst: 0,
+        discount: 0,
+        total: sub,
+        deliveryAddress: payload.deliveryAddress,
+        deliveryAddressId: payload.deliveryAddressId,
+        deliveryLat: payload.deliveryLat,
+        deliveryLng: payload.deliveryLng,
+        storeLat: single.store.latitude,
+        storeLng: single.store.longitude,
+        customerName: payload.customerName,
+        customerPhone: payload.customerPhone,
+        deliveryNotes: payload.deliveryNotes,
+        paymentMethod: payload.paymentMethod,
+        appliedCouponId: payload.appliedCouponId,
+        appliedCouponCode: payload.appliedCouponCode,
+        idempotencyKey: payload.paymentRef,
+      });
+    }
+
+    const effectiveUserId = await resolveAuthUserId(payload.userId);
+    if (!effectiveUserId) {
+      throw new Error('Please sign in to place your order.');
+    }
+
+    if (
+      typeof payload.deliveryLat !== 'number' ||
+      typeof payload.deliveryLng !== 'number' ||
+      !Number.isFinite(payload.deliveryLat) ||
+      !Number.isFinite(payload.deliveryLng)
+    ) {
+      throw new Error('Valid delivery coordinates are required to place an order.');
+    }
+    if (!isInsideServiceZone(payload.deliveryLat, payload.deliveryLng)) {
+      throw new Error(`Delivery address is outside our ${ZONE_RADIUS_KM} km service zone.`);
+    }
+
+    const liveFeeConfig = await this.fetchDeliveryFeeConfig('food', true);
+    const maxStores = Number(liveFeeConfig.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order);
+    const maxInterKm = Number(liveFeeConfig.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km);
+    const minExtraSub = Number(
+      liveFeeConfig.min_extra_store_subtotal ?? DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal
+    );
+
+    if (payload.storeGroups.length > maxStores) {
+      throw new Error(`Maximum ${maxStores} stores are allowed in a single delivery.`);
+    }
+
+    // Validate live stores & catalog items from DB
+    const storeIds = payload.storeGroups.map((g) => g.store.id);
+    const allItemIds = payload.storeGroups.flatMap((g) => g.items.map((ci) => ci.item.id));
+
+    const [{ data: liveStoresData, error: storesErr }, { data: liveItemsData, error: itemsErr }] = await Promise.all([
+      supabase.from('stores').select('id, name, store_type, address, latitude, longitude, is_active').in('id', storeIds),
+      supabase.from('catalog_items').select('id, name, price, selling_price, store_id, is_available, is_veg, image_url').in('id', allItemIds),
+    ]);
+
+    if (storesErr || !liveStoresData || liveStoresData.length !== storeIds.length) {
+      throw new Error('One or more stores in your cart are currently unavailable.');
+    }
+    if (itemsErr || !liveItemsData) {
+      throw new Error('Unable to verify item availability. Please try again.');
+    }
+
+    const liveStoreMap = new Map(liveStoresData.map((s: any) => [s.id, s]));
+    const liveItemMap = new Map(liveItemsData.map((i: any) => [i.id, i]));
+
+    const validatedStores: CartStoreInfo[] = [];
+    const validatedStops: Array<{
+      store: CartStoreInfo;
+      subtotal: number;
+      formattedItems: Array<{ id: string; name: string; quantity: number; price: number; isVeg: boolean; image_url?: string }>;
+    }> = [];
+
+    for (let idx = 0; idx < payload.storeGroups.length; idx++) {
+      const grp = payload.storeGroups[idx];
+      const dbStore: any = liveStoreMap.get(grp.store.id);
+      if (!dbStore || dbStore.is_active === false) {
+        throw new Error(`"${grp.store.name}" is currently closed.`);
+      }
+
+      const resolvedStore: CartStoreInfo = {
+        id: dbStore.id,
+        name: dbStore.name,
+        domain: dbStore.store_type === 'grocery' ? 'grocery' : 'food',
+        latitude: dbStore.latitude != null ? Number(dbStore.latitude) : grp.store.latitude,
+        longitude: dbStore.longitude != null ? Number(dbStore.longitude) : grp.store.longitude,
+        address: dbStore.address || grp.store.address,
+      };
+
+      if (validatedStores.length > 0) {
+        const pairDist = getMaxInterStoreDistanceKm(validatedStores, resolvedStore);
+        if (pairDist > maxInterKm) {
+          throw new Error(`"${resolvedStore.name}" is ${pairDist} km away from your other cart store(s) (max ${maxInterKm} km allowed).`);
+        }
+      }
+
+      let stopSub = 0;
+      const formattedItems = grp.items.map((ci) => {
+        const dbItem: any = liveItemMap.get(ci.item.id);
+        if (!dbItem || dbItem.store_id !== dbStore.id) {
+          throw new Error(`"${ci.item.name}" is no longer available in ${dbStore.name}.`);
+        }
+        if (dbItem.is_available === false) {
+          throw new Error(`"${dbItem.name}" is currently out of stock.`);
+        }
+        const unitPrice = dbItem.selling_price != null ? Number(dbItem.selling_price) : Number(dbItem.price);
+        stopSub += unitPrice * ci.quantity;
+        return {
+          id: dbItem.id,
+          name: dbItem.name,
+          quantity: ci.quantity,
+          price: unitPrice,
+          isVeg: dbItem.is_veg !== false,
+          image_url: dbItem.image_url || ci.item.imageUrl,
+        };
+      });
+      stopSub = Number(stopSub.toFixed(2));
+
+      if (idx > 0 && stopSub < minExtraSub) {
+        throw new Error(`Add at least ₹${minExtraSub} from ${dbStore.name} for multi-store delivery.`);
+      }
+
+      validatedStores.push(resolvedStore);
+      validatedStops.push({ store: resolvedStore, subtotal: stopSub, formattedItems });
+    }
+
+    const totalSubtotal = Number(validatedStops.reduce((acc, s) => acc + s.subtotal, 0).toFixed(2));
+    const breakdown = calculateMultiStoreDeliveryFee(
+      validatedStores,
+      payload.deliveryLat,
+      payload.deliveryLng,
+      liveFeeConfig
+    );
+
+    // Authoritatively validate coupon (store-isolated when store-specific)
+    let authoritativeDiscount = 0;
+    let verifiedCoupon: Coupon | null = null;
+    if (payload.appliedCouponCode) {
+      const targetSub = payload.appliedCouponStoreId
+        ? validatedStops.find((s) => s.store.id === payload.appliedCouponStoreId)?.subtotal || 0
+        : totalSubtotal;
+      const check = await this.validateCoupon(
+        payload.appliedCouponCode,
+        payload.appliedCouponStoreId || undefined,
+        targetSub,
+        effectiveUserId
+      );
+      if (!check.valid || !check.coupon || check.discount === undefined) {
+        throw new Error(check.message || 'Applied coupon is invalid or expired.');
+      }
+      verifiedCoupon = check.coupon;
+      authoritativeDiscount = Number(Math.min(check.discount, targetSub).toFixed(2));
+    }
+
+    const paymentRef =
+      payload.paymentRef ||
+      `qmb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    // 1. Try authoritative PostgreSQL atomic RPC `checkout_multi_store_order`
+    try {
+      const rpcStops = validatedStops.map((s) => ({
+        store_id: s.store.id,
+        items: s.formattedItems,
+      }));
+      const { data: rpcData, error: rpcError } = await supabase.rpc('checkout_multi_store_order', {
+        p_stops: rpcStops,
+        p_delivery_address: payload.deliveryAddress,
+        p_delivery_lat: payload.deliveryLat,
+        p_delivery_lng: payload.deliveryLng,
+        p_customer_name: payload.customerName || 'Customer',
+        p_customer_phone: payload.customerPhone.replace(/\D/g, ''),
+        p_payment_method: payload.paymentMethod,
+        p_payment_ref: paymentRef,
+        p_notes: payload.deliveryNotes?.trim() || null,
+        p_discount: authoritativeDiscount,
+        p_discount_store_id: verifiedCoupon?.store_id || null,
+      });
+
+      if (!rpcError && rpcData?.success && Array.isArray(rpcData.orders) && rpcData.orders.length > 0) {
+        const primary = rpcData.orders[0];
+        const allFormattedItems = validatedStops.flatMap((s) => s.formattedItems);
+        const batchOrder: Order = {
+          id: primary.id,
+          batch_id: rpcData.batch_id,
+          pickup_sequence_order: 1,
+          is_batch_primary: true,
+          batch_stops: rpcData.orders.map((o: any, i: number) => ({
+            seq: o.pickup_sequence_order || i + 1,
+            store_id: o.store_id,
+            store_name: o.store_name,
+            store_type: o.store_type,
+            subtotal: Number(o.subtotal),
+            order_id: o.id,
+          })),
+          user_id: effectiveUserId,
+          store_id: primary.store_id,
+          store_name: rpcData.orders.map((o: any) => o.store_name).join(' + '),
+          store_type: primary.store_type || 'food',
+          items: allFormattedItems,
+          subtotal: Number(rpcData.subtotal),
+          delivery_fee: Number(rpcData.delivery_fee),
+          gst: Number(rpcData.gst || 0),
+          discount: Number(rpcData.discount || 0),
+          total: Number(rpcData.grand_total),
+          status: (primary.status || (payload.paymentMethod === 'cod' ? 'confirmed' : 'pending')) as OrderStatus,
+          delivery_address: payload.deliveryAddress,
+          delivery_lat: payload.deliveryLat,
+          delivery_lng: payload.deliveryLng,
+          customer_name: payload.customerName,
+          customer_phone: payload.customerPhone.replace(/\D/g, ''),
+          payment_method: payload.paymentMethod,
+          payment_status: 'pending',
+          created_at: new Date().toISOString(),
+        };
+        this.saveActiveOrderLocal(batchOrder);
+        return batchOrder;
+      }
+
+      // Throw genuine business errors from RPC directly to user
+      if (rpcError && rpcError.code !== 'PGRST202' && rpcError.code !== '42883' && !rpcError.message?.includes('Could not find the function')) {
+        throw new Error(rpcError.message || 'Unable to place multi-store order.');
+      }
+    } catch (rpcCatch: any) {
+      if (rpcCatch?.message && !rpcCatch.message.includes('Could not find the function')) {
+        throw rpcCatch;
+      }
+    }
+
+    // 2. Resilient fallback when `checkout_multi_store_order` migration has not yet been applied in Supabase
+    const orderedStops = breakdown.orderedStops.map((st) => validatedStops.find((v) => v.store.id === st.id)!);
+    const createdChildOrders: any[] = [];
+    const batchTag = `BATCH:${paymentRef.slice(-8).toUpperCase()}`;
+
+    for (let i = 0; i < orderedStops.length; i++) {
+      const stop = orderedStops[i];
+      const isPrimary = i === 0;
+      const stopFee = isPrimary ? breakdown.deliveryFee : 0;
+      const stopGst = isPrimary ? breakdown.gstAmount : 0;
+      const stopDiscount =
+        verifiedCoupon?.store_id
+          ? verifiedCoupon.store_id === stop.store.id
+            ? authoritativeDiscount
+            : 0
+          : isPrimary
+            ? authoritativeDiscount
+            : 0;
+      const stopTotal = Number((Math.max(0, stop.subtotal - stopDiscount) + stopFee + stopGst).toFixed(2));
+      const stopTag = `[Multi-Store Stop ${i + 1}/${orderedStops.length} · ${batchTag}]`;
+
+      const { data: childData, error: childErr } = await supabase
+        .from('orders')
+        .insert([
+          {
+            user_id: effectiveUserId,
+            store_id: stop.store.id,
+            store_type: stop.store.domain,
+            items: stop.formattedItems,
+            subtotal: stop.subtotal,
+            delivery_fee: stopFee,
+            gst: stopGst,
+            total: stopTotal,
+            status: (payload.paymentMethod === 'cod' ? 'confirmed' : 'pending') as OrderStatus,
+            delivery_address: payload.deliveryAddress,
+            delivery_lat: payload.deliveryLat,
+            delivery_lng: payload.deliveryLng,
+            store_lat: stop.store.latitude ?? null,
+            store_lng: stop.store.longitude ?? null,
+            customer_name: payload.customerName || 'Customer',
+            customer_phone: payload.customerPhone.replace(/\D/g, ''),
+            base_fee: isPrimary ? breakdown.totalBaseFee : 0,
+            delivery_fee_per_km: breakdown.perKmRate,
+            distance_km: isPrimary ? breakdown.optimalRouteKm : breakdown.legDistancesKm[i] || 1.0,
+            payment_method: payload.paymentMethod,
+            payment_status: 'pending',
+            payment_ref: `${paymentRef}_s${i + 1}`,
+            notes: payload.deliveryNotes?.trim() ? `${payload.deliveryNotes.trim()} ${stopTag}` : stopTag,
+          },
+        ])
+        .select('*')
+        .single();
+
+      if (childErr || !childData) {
+        throw new Error('We were unable to place your multi-store order right now. Please try again.');
+      }
+      createdChildOrders.push({ ...childData, store_name: stop.store.name });
+    }
+
+    const grandTotal = Number(
+      (Math.max(0, totalSubtotal - authoritativeDiscount) + breakdown.deliveryFee + breakdown.gstAmount).toFixed(2)
+    );
+    const primaryOrder: Order = {
+      ...(createdChildOrders[0] as any),
+      store_name: orderedStops.map((s) => s.store.name).join(' + '),
+      items: orderedStops.flatMap((s) => s.formattedItems),
+      subtotal: totalSubtotal,
+      delivery_fee: breakdown.deliveryFee,
+      gst: breakdown.gstAmount,
+      discount: authoritativeDiscount,
+      total: grandTotal,
+      batch_stops: createdChildOrders.map((o, idx) => ({
+        seq: idx + 1,
+        store_id: o.store_id,
+        store_name: o.store_name,
+        store_type: o.store_type,
+        subtotal: Number(o.subtotal),
+        order_id: o.id,
+      })),
+    };
+
+    this.saveActiveOrderLocal(primaryOrder);
+    return primaryOrder;
   },
 
   saveActiveOrderLocal(order: Order) {

@@ -3,11 +3,45 @@ import { supabase } from '../config/supabase';
 import { User } from '../types';
 import { AddressService } from '../services/addressService';
 
+export type EmailOtpMode = 'custom_4digit' | 'supabase_otp';
+
+export interface SendOtpResult {
+  success: boolean;
+  error?: string;
+  otpLength?: number;
+  mode?: EmailOtpMode;
+}
+
+export interface WhatsAppLoginStartResult {
+  success: boolean;
+  configured?: boolean;
+  sessionId?: string;
+  pollToken?: string;
+  loginCode?: string;
+  prefilledMessage?: string;
+  whatsappUrl?: string;
+  expiresInSeconds?: number;
+  error?: string;
+}
+
+export interface WhatsAppLoginPollResult {
+  status: 'pending' | 'verified' | 'expired' | 'consumed' | 'error';
+  phone?: string;
+  name?: string | null;
+  error?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  sendEmailOtp: (email: string) => Promise<{ success: boolean; error?: string }>;
-  verifyEmailOtp: (email: string, token: string) => Promise<{ success: boolean; error?: string }>;
+  sendEmailOtp: (email: string) => Promise<SendOtpResult>;
+  verifyEmailOtp: (
+    email: string,
+    token: string,
+    mode?: EmailOtpMode
+  ) => Promise<{ success: boolean; error?: string }>;
+  startWhatsAppLogin: () => Promise<WhatsAppLoginStartResult>;
+  pollWhatsAppLogin: (sessionId: string, pollToken: string) => Promise<WhatsAppLoginPollResult>;
   signInWithPassword: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signInWithGoogle: () => Promise<void>;
   signInWithGoogleIdToken: (idToken: string) => Promise<{ success: boolean; error?: string }>;
@@ -19,11 +53,41 @@ interface AuthContextType {
   signOut: () => Promise<void>;
 }
 
+const isTrustedEmailVerified = (u: any): boolean => {
+  if (!u || !u.email) return false;
+  if (u.email_confirmed_at) return true;
+  if (u.app_metadata?.provider === 'google') return true;
+  if (Array.isArray(u.app_metadata?.providers) && u.app_metadata.providers.includes('google')) return true;
+  if (Array.isArray(u.identities) && u.identities.some((id: any) => id.provider === 'google')) return true;
+  return false;
+};
+
+export const normalizePhone10 = (raw?: string | null): string | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  if (digits.length >= 10) {
+    return digits.slice(-10);
+  }
+  return null;
+};
+
+const extractPhoneFromWaEmail = (email?: string | null): string | null => {
+  if (!email) return null;
+  const match = email.trim().toLowerCase().match(/^wa\.(\d+)@phone\.quickora\.net$/);
+  if (!match) return null;
+  return normalizePhone10(match[1]);
+};
+
 const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
   sendEmailOtp: async () => ({ success: false }),
   verifyEmailOtp: async () => ({ success: false }),
+  startWhatsAppLogin: async () => ({ success: false }),
+  pollWhatsAppLogin: async () => ({ status: 'error' }),
   signInWithPassword: async () => ({ success: false }),
   signInWithGoogle: async () => {},
   signInWithGoogleIdToken: async () => ({ success: false }),
@@ -93,12 +157,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      const metaName = metadata?.full_name || metadata?.name || email?.split('@')[0] || 'Customer';
+      const publicEmail =
+        email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
+      const waEmailPhone = extractPhoneFromWaEmail(email);
+      const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
+      const dbPhone = normalizePhone10(data?.phone);
+      // Authoritative phone priority: WhatsApp verified email phone -> auth user_metadata phone -> public.users phone
+      const resolvedPhone = waEmailPhone || metaPhone || dbPhone || null;
+
+      const rawMetaName = metadata?.full_name || metadata?.name || null;
+      const cleanDataName =
+        data?.name && data.name.trim() && data.name.trim().toLowerCase() !== 'quickora'
+          ? data.name.trim()
+          : data?.name?.trim() || null;
+      const metaName =
+        cleanDataName ||
+        rawMetaName ||
+        publicEmail?.split('@')[0] ||
+        (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
       const metaAvatar = metadata?.avatar_url || metadata?.picture || null;
 
       if (data && (data.name || data.id)) {
         const enriched: User = {
           ...data,
+          name: cleanDataName || metaName,
+          phone: resolvedPhone,
+          email:
+            data.email && !String(data.email).toLowerCase().endsWith('@phone.quickora.net')
+              ? data.email
+              : publicEmail,
           avatar: data.avatar || data.avatar_url || metaAvatar,
           avatar_url: data.avatar_url || data.avatar || metaAvatar,
           total_rides: data.total_rides ?? 0,
@@ -108,12 +195,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         setUser(enriched);
         localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
+
+        // Self-heal: if public.users or auth.user_metadata is missing the resolved phone, sync it in background
+        if (resolvedPhone && dbPhone !== resolvedPhone) {
+          supabase
+            .from('users')
+            .update({ phone: resolvedPhone, updated_at: new Date().toISOString() })
+            .eq('id', data.id || authId)
+            .then(() => {});
+        }
+        if (resolvedPhone && metaPhone !== resolvedPhone) {
+          supabase.auth
+            .updateUser({ data: { phone: resolvedPhone, full_name: enriched.name } })
+            .catch(() => {});
+        }
       } else {
         const newProfile: User = {
           id: authId,
           name: metaName,
-          email: email || null,
-          phone: null,
+          email: publicEmail,
+          phone: resolvedPhone,
           avatar_url: metaAvatar,
         };
         try {
@@ -121,59 +222,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             id: authId,
             auth_id: authId,
             name: metaName,
-            email: email || null,
+            email: publicEmail,
+            phone: resolvedPhone,
             avatar: metaAvatar,
             updated_at: new Date().toISOString()
           });
         } catch {
           // Ignore RLS insert error if any
         }
+        if (resolvedPhone && metaPhone !== resolvedPhone) {
+          supabase.auth
+            .updateUser({ data: { phone: resolvedPhone, full_name: metaName } })
+            .catch(() => {});
+        }
         setUser(newProfile);
         localStorage.setItem('quickora_web_user', JSON.stringify(newProfile));
       }
     } catch {
+      const fallbackPhone =
+        extractPhoneFromWaEmail(email) || normalizePhone10(metadata?.phone || metadata?.phone_e164);
+      const fallbackEmail =
+        email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
       setUser({
         id: authId,
-        name: metadata?.full_name || email?.split('@')[0] || 'Customer',
-        email: email || null,
+        name: metadata?.full_name || fallbackEmail?.split('@')[0] || 'Customer',
+        email: fallbackEmail,
+        phone: fallbackPhone,
         avatar_url: metadata?.avatar_url || null,
       });
     }
   };
 
   useEffect(() => {
-    const isTrustedEmailVerified = (u: any): boolean => {
-      if (!u || !u.email) return false;
-      // 1. Authoritative server timestamp from Supabase GoTrue
-      if (u.email_confirmed_at) return true;
-      // 2. Server-controlled OAuth provider in app_metadata
-      if (u.app_metadata?.provider === 'google') return true;
-      if (Array.isArray(u.app_metadata?.providers) && u.app_metadata.providers.includes('google')) return true;
-      // 3. Server-managed Google identity
-      if (Array.isArray(u.identities) && u.identities.some((id: any) => id.provider === 'google')) return true;
-      // Strictly ignore client-writable user_metadata.email_verified
-      return false;
-    };
+    let mounted = true;
+    const loadingGuard = window.setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 4500);
 
     // 1. Initial Session Check
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        fetchProfile(
-          session.user.id,
-          session.user.email,
-          session.user.user_metadata,
-          isTrustedEmailVerified(session.user)
-        );
-      } else {
-        setUser(null);
-        localStorage.removeItem('quickora_web_user');
-        AddressService.clearCache();
-      }
-      setLoading(false);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!mounted) return;
+        if (session?.user) {
+          fetchProfile(
+            session.user.id,
+            session.user.email,
+            session.user.user_metadata,
+            isTrustedEmailVerified(session.user)
+          );
+        } else {
+          setUser(null);
+          localStorage.removeItem('quickora_web_user');
+          AddressService.clearCache();
+        }
+      })
+      .catch(() => {
+        // Recover cleanly if Vite HMR or navigator.locks interrupts getSession
+      })
+      .finally(() => {
+        window.clearTimeout(loadingGuard);
+        if (mounted) setLoading(false);
+      });
 
     // 2. Real-time Auth State Subscription
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
       if (event === 'TOKEN_REFRESHED') {
         setLoading(false);
         return;
@@ -190,6 +304,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.removeItem('quickora_web_user');
         AddressService.clearCache();
       }
+      window.clearTimeout(loadingGuard);
       setLoading(false);
     });
 
@@ -198,77 +313,221 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.history.replaceState(null, '', window.location.pathname);
     }
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      window.clearTimeout(loadingGuard);
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const checkEmailAuthProvider = async (email: string): Promise<{ isGoogleLinked: boolean }> => {
-    const trimmed = email.trim().toLowerCase();
-    try {
-      const { data: status, error: rpcError } = await supabase.rpc('check_email_auth_provider', {
-        lookup_email: trimmed,
-      });
-      if (!rpcError && status === 'USE_GOOGLE') {
-        return { isGoogleLinked: true };
-      }
-      return { isGoogleLinked: false };
-    } catch {
-      return { isGoogleLinked: false };
-    }
-  };
-
-  const sendEmailOtp = async (email: string) => {
+  const sendEmailOtp = async (email: string): Promise<SendOtpResult> => {
     const cleanEmail = email.trim().toLowerCase();
     try {
-      // Check if user was registered via Google (without exposing user profile fields)
-      const check = await checkEmailAuthProvider(cleanEmail);
-      if (check.isGoogleLinked) {
-        return {
-          success: false,
-          error: "This email is linked to Google Sign-In. Please use 'Continue with Google' above.",
-        };
+      // 1. Try dedicated 4-digit Primary-Inbox Email OTP Edge Function when enabled
+      if (import.meta.env.VITE_ENABLE_4DIGIT_EMAIL_OTP === 'true') {
+        try {
+          const { data, error } = await supabase.functions.invoke('email-otp-send', {
+            body: { email: cleanEmail },
+          });
+          if (!error && data?.success) {
+            return { success: true, otpLength: 4, mode: 'custom_4digit' };
+          }
+          if (!error && data?.error && !data?.fallbackToSupabaseAuth) {
+            return { success: false, error: data.error };
+          }
+        } catch {
+          // Fall back gracefully to Supabase Auth OTP below
+        }
       }
 
+      // 2. Fallback: Supabase Auth built-in Email OTP (supports both Google & Email OTP on the same account)
       const { error } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
           shouldCreateUser: true,
-        }
+        },
       });
+
       if (error) {
+        console.warn('[AuthContext] signInWithOtp error:', error.status, error.message);
+        const msg = (error.message || '').toLowerCase();
+        if (error.status === 429 || msg.includes('rate limit') || msg.includes('seconds')) {
+          return {
+            success: false,
+            error: 'Email rate limit reached. Wait 60s (or configure verified Custom SMTP in Supabase Auth).',
+          };
+        }
+        if (error.status === 500 || msg.includes('sending') || msg.includes('smtp') || msg.includes('unexpected')) {
+          return {
+            success: false,
+            error: 'Email SMTP server could not deliver the code. Check Brevo/Resend SMTP settings in Supabase Dashboard.',
+          };
+        }
         return {
           success: false,
-          error: 'Unable to send verification code right now. Please try again shortly.',
+          error: error.message || 'Unable to send verification code right now. Please try again shortly.',
         };
       }
-      return { success: true };
+
+      const configuredLen = Number(import.meta.env.VITE_SUPABASE_OTP_LENGTH || 6);
+      const validLen = configuredLen >= 6 && configuredLen <= 8 ? configuredLen : 6;
+      return { success: true, otpLength: validLen, mode: 'supabase_otp' };
     } catch {
       return { success: false, error: 'Network error sending verification code.' };
     }
   };
 
-  const verifyEmailOtp = async (email: string, token: string) => {
+  const verifyEmailOtp = async (email: string, token: string, mode: EmailOtpMode = 'supabase_otp') => {
     const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = token.trim();
+    const cleanToken = token.replace(/\s+/g, '').trim();
 
-    if (!cleanToken || cleanToken.length < 8) {
-      return { success: false, error: 'Please enter the complete 8-digit verification code.' };
+    if (!cleanToken || cleanToken.length < 4) {
+      return { success: false, error: 'Please enter the complete verification code.' };
     }
 
     try {
+      if (mode === 'custom_4digit') {
+        const { data, error } = await supabase.functions.invoke('email-otp-verify', {
+          body: { email: cleanEmail, otp: cleanToken },
+        });
+        if (error || !data?.success || !data?.tokenHash) {
+          return {
+            success: false,
+            error: data?.error || 'Invalid or expired 4-digit code. Please try again.',
+          };
+        }
+        const { data: sessionData, error: verifyErr } = await supabase.auth.verifyOtp({
+          token_hash: data.tokenHash,
+          type: 'magiclink',
+        });
+        if (verifyErr || !sessionData.user) {
+          return { success: false, error: verifyErr?.message || 'Sign-in verification failed. Please resend code.' };
+        }
+        await fetchProfile(
+          sessionData.user.id,
+          sessionData.user.email,
+          sessionData.user.user_metadata,
+          isTrustedEmailVerified(sessionData.user)
+        );
+        return { success: true };
+      }
+
       const { data, error } = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token: cleanToken,
-        type: 'email'
+        type: 'email',
       });
 
       if (error || !data.user) {
-        return { success: false, error: 'Invalid or expired 8-digit code. Please try again.' };
+        return {
+          success: false,
+          error: error?.message || 'Invalid or expired code. Please check Spam/Primary or resend.',
+        };
       }
 
-      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
+      await fetchProfile(
+        data.user.id,
+        data.user.email,
+        data.user.user_metadata,
+        isTrustedEmailVerified(data.user)
+      );
       return { success: true };
     } catch {
       return { success: false, error: 'Verification error. Please try again.' };
+    }
+  };
+
+  const startWhatsAppLogin = async (): Promise<WhatsAppLoginStartResult> => {
+    try {
+      const { data, error } = await supabase.functions.invoke('whatsapp-auth-start', {
+        body: {},
+      });
+      if (error) {
+        return {
+          success: false,
+          configured: false,
+          error:
+            'WhatsApp 1-Tap Login backend is not deployed yet. Deploy the WhatsApp Edge Functions & Meta Cloud API secrets to activate.',
+        };
+      }
+      if (!data?.configured) {
+        return {
+          success: false,
+          configured: false,
+          error:
+            data?.error ||
+            'WhatsApp Business API secrets are not configured yet. Please sign in with Google or Email below.',
+        };
+      }
+      if (!data?.sessionId || !data?.pollToken || !data?.whatsappUrl) {
+        return {
+          success: false,
+          configured: true,
+          error: data?.error || 'Could not start WhatsApp login right now.',
+        };
+      }
+      return {
+        success: true,
+        configured: true,
+        sessionId: data.sessionId,
+        pollToken: data.pollToken,
+        loginCode: data.loginCode,
+        prefilledMessage: data.prefilledMessage,
+        whatsappUrl: data.whatsappUrl,
+        expiresInSeconds: data.expiresInSeconds || 300,
+      };
+    } catch {
+      return {
+        success: false,
+        error: 'Network error starting WhatsApp login. Please try again.',
+      };
+    }
+  };
+
+  const pollWhatsAppLogin = async (
+    sessionId: string,
+    pollToken: string
+  ): Promise<WhatsAppLoginPollResult> => {
+    try {
+      const { data, error } = await supabase.functions.invoke('whatsapp-auth-poll', {
+        body: { sessionId, pollToken },
+      });
+      if (error || !data) {
+        return { status: 'error', error: 'Unable to check WhatsApp verification right now.' };
+      }
+      if (data.status === 'pending' || data.status === 'expired' || data.status === 'consumed') {
+        return { status: data.status };
+      }
+      if (data.status === 'verified' && data.tokenHash) {
+        const { data: sessionData, error: verifyErr } = await supabase.auth.verifyOtp({
+          token_hash: data.tokenHash,
+          type: 'magiclink',
+        });
+        if (verifyErr || !sessionData.user) {
+          return {
+            status: 'error',
+            error: verifyErr?.message || 'WhatsApp verification succeeded, but sign-in failed. Please retry.',
+          };
+        }
+        await fetchProfile(
+          sessionData.user.id,
+          sessionData.user.email,
+          {
+            ...sessionData.user.user_metadata,
+            phone: data.phone || sessionData.user.user_metadata?.phone,
+            full_name: data.name || sessionData.user.user_metadata?.full_name,
+          },
+          true
+        );
+        return {
+          status: 'verified',
+          phone: data.phone,
+          name: data.name ?? null,
+        };
+      }
+      return { status: 'error', error: data.error || 'WhatsApp login failed.' };
+    } catch {
+      return { status: 'error', error: 'Network error verifying WhatsApp login.' };
     }
   };
 
@@ -287,7 +546,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: 'Invalid email or password.' };
       }
 
-      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
+      await fetchProfile(
+        data.user.id,
+        data.user.email,
+        data.user.user_metadata,
+        isTrustedEmailVerified(data.user)
+      );
       return { success: true };
     } catch {
       return { success: false, error: 'Sign-in error. Please try again.' };
@@ -345,14 +609,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updated_at: new Date().toISOString(),
       };
       if (updates.name !== undefined) payload.name = updates.name.trim();
-      if (updates.email !== undefined) payload.email = updates.email.trim();
-      if (updates.phone !== undefined) payload.phone = updates.phone.trim();
+      if (updates.email !== undefined) payload.email = updates.email.trim() || null;
+      if (updates.phone !== undefined) {
+        const cleanPhone = normalizePhone10(updates.phone) || updates.phone.replace(/\D/g, '').slice(-10);
+        payload.phone = cleanPhone || null;
+      }
       if (updates.avatar !== undefined) {
         payload.avatar = updates.avatar;
       }
 
+      // 1. Always persist name & phone in Supabase Auth user_metadata so it survives reloads
+      //    even if public.users has a legacy unique constraint on phone
+      const authMetaUpdate: Record<string, any> = {};
+      if (payload.name !== undefined) authMetaUpdate.full_name = payload.name;
+      if (payload.phone !== undefined) authMetaUpdate.phone = payload.phone;
+      if (Object.keys(authMetaUpdate).length > 0) {
+        await supabase.auth.updateUser({ data: authMetaUpdate }).catch(() => {});
+      }
+
+      // 2. Persist in public.users table (try full payload first; if phone unique constraint 23505
+      //    is hit due to an older test row, still save name/email/avatar cleanly)
       const { error } = await supabase.from('users').update(payload).eq('id', user.id);
-      if (error) throw error;
+      if (error && payload.phone !== undefined) {
+        const { phone: _omittedPhone, ...withoutPhone } = payload;
+        if (Object.keys(withoutPhone).length > 1) {
+          await supabase.from('users').update(withoutPhone).eq('id', user.id);
+        }
+      }
 
       const updated: User = { ...user, ...payload };
       setUser(updated);
@@ -364,7 +647,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshProfile = async () => {
-    if (user?.id) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      await fetchProfile(
+        session.user.id,
+        session.user.email,
+        session.user.user_metadata,
+        isTrustedEmailVerified(session.user)
+      );
+    } else if (user?.id) {
       await fetchProfile(user.id, user.email || undefined);
     }
   };
@@ -388,6 +679,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         sendEmailOtp,
         verifyEmailOtp,
+        startWhatsAppLogin,
+        pollWhatsAppLogin,
         signInWithPassword,
         signInWithGoogle,
         signInWithGoogleIdToken,

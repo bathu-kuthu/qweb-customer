@@ -3,6 +3,12 @@ import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo, 
 import { CatalogService } from '../services/catalogService';
 import { AddressService, FoodAddress } from '../services/addressService';
 import { useAuth } from './AuthContext';
+import {
+  DEFAULT_MULTI_STORE_CONFIG,
+  MultiStoreFeeBreakdown,
+  calculateMultiStoreDeliveryFee,
+  getMaxInterStoreDistanceKm,
+} from '../utils/multiStoreFee';
 
 export function formatFoodAddress(addr: FoodAddress): string {
   return `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}${
@@ -12,17 +18,43 @@ export function formatFoodAddress(addr: FoodAddress): string {
 
 export interface CartConflictInfo {
   isOpen: boolean;
+  reason: 'max_stores' | 'too_far' | 'disabled';
   existingStoreName: string;
   newStoreName: string;
+  interStoreDistanceKm?: number;
+  maxInterStoreKm?: number;
+  maxStores?: number;
   pendingItem: CatalogItem;
   pendingQuantity?: number;
   pendingDomain: 'food' | 'grocery';
   pendingStoreDetails?: Partial<CartStoreInfo>;
 }
 
+export interface CartStoreGroup {
+  store: CartStoreInfo;
+  items: CartItem[];
+  subtotal: number;
+  isPrimary: boolean;
+  minRequired: number;
+  isMinSatisfied: boolean;
+}
+
+export interface MultiStoreRuleConfig {
+  enabled: boolean;
+  maxStores: number;
+  maxInterStoreKm: number;
+  minExtraStoreSubtotal: number;
+  extraStopFee: number;
+  extraStopIncludedKm: number;
+}
+
 interface CartContextType {
   items: CartItem[];
   store: CartStoreInfo | null;
+  stores: CartStoreInfo[];
+  storeGroups: CartStoreGroup[];
+  feeBreakdown: MultiStoreFeeBreakdown;
+  multiStoreConfig: MultiStoreRuleConfig;
   deliveryLocation: DeliveryLocation;
   setDeliveryLocation: (loc: DeliveryLocation) => void;
   savedAddresses: FoodAddress[];
@@ -48,6 +80,7 @@ interface CartContextType {
     quantity?: number
   ) => void;
   removeItem: (itemId: string) => void;
+  removeStore: (storeId: string) => void;
   updateQuantity: (itemId: string, delta: number) => void;
   clearCart: () => void;
   totalItems: number;
@@ -74,9 +107,24 @@ const UNSELECTED_LOCATION: DeliveryLocation = {
   label: '',
 };
 
+const EMPTY_FEE_BREAKDOWN = calculateMultiStoreDeliveryFee([], 11.3528, 77.1686);
+
+const DEFAULT_RULE_CONFIG: MultiStoreRuleConfig = {
+  enabled: DEFAULT_MULTI_STORE_CONFIG.multi_store_enabled,
+  maxStores: DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order,
+  maxInterStoreKm: DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km,
+  minExtraStoreSubtotal: DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal,
+  extraStopFee: DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee,
+  extraStopIncludedKm: DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km,
+};
+
 const CartContext = createContext<CartContextType>({
   items: [],
   store: null,
+  stores: [],
+  storeGroups: [],
+  feeBreakdown: EMPTY_FEE_BREAKDOWN,
+  multiStoreConfig: DEFAULT_RULE_CONFIG,
   deliveryLocation: UNSELECTED_LOCATION,
   setDeliveryLocation: () => {},
   savedAddresses: [],
@@ -93,6 +141,7 @@ const CartContext = createContext<CartContextType>({
   activeCoupon: null,
   addItem: () => {},
   removeItem: () => {},
+  removeStore: () => {},
   updateQuantity: () => {},
   clearCart: () => {},
   totalItems: 0,
@@ -112,6 +161,10 @@ const CartContext = createContext<CartContextType>({
   cancelReplaceCart: () => {},
 });
 
+function resolveItemStoreId(ci: CartItem, fallbackStore?: CartStoreInfo | null): string {
+  return ci.item.storeId || fallbackStore?.id || `store_${ci.storeName.toLowerCase().trim()}`;
+}
+
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const [liveFeeConfig, setLiveFeeConfig] = useState<Partial<DeliveryFeeConfig> | undefined>(undefined);
@@ -124,12 +177,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  const [store, setStore] = useState<CartStoreInfo | null>(() => {
+  const [stores, setStores] = useState<CartStoreInfo[]>(() => {
     try {
-      const raw = localStorage.getItem('quickora_web_cart_store');
-      return raw ? JSON.parse(raw) : null;
+      const rawMulti = localStorage.getItem('quickora_web_cart_stores');
+      if (rawMulti) {
+        const parsed = JSON.parse(rawMulti);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+      const rawSingle = localStorage.getItem('quickora_web_cart_store');
+      if (rawSingle) {
+        const parsedSingle = JSON.parse(rawSingle);
+        if (parsedSingle && parsedSingle.id) return [parsedSingle];
+      }
+      return [];
     } catch {
-      return null;
+      return [];
     }
   });
 
@@ -187,22 +249,65 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [conflictInfo, setConflictInfo] = useState<CartConflictInfo | null>(null);
 
-  // Sync to localStorage
+  // Primary store for backward compatibility across existing consumers
+  const store = stores[0] || null;
+
+  const multiStoreConfig: MultiStoreRuleConfig = useMemo(
+    () => ({
+      enabled: liveFeeConfig?.multi_store_enabled ?? DEFAULT_MULTI_STORE_CONFIG.multi_store_enabled,
+      maxStores: Math.max(1, Number(liveFeeConfig?.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order)),
+      maxInterStoreKm: Number(liveFeeConfig?.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km),
+      minExtraStoreSubtotal: Number(
+        liveFeeConfig?.min_extra_store_subtotal ?? DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal
+      ),
+      extraStopFee: Number(liveFeeConfig?.extra_stop_fee ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee),
+      extraStopIncludedKm: Number(
+        liveFeeConfig?.extra_stop_included_km ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km
+      ),
+    }),
+    [liveFeeConfig]
+  );
+
+  // Sync items & prune stores that no longer have items
   useEffect(() => {
     localStorage.setItem('quickora_web_cart', JSON.stringify(items));
     if (items.length === 0) {
-      setStore(null);
+      setStores([]);
+      localStorage.removeItem('quickora_web_cart_stores');
       localStorage.removeItem('quickora_web_cart_store');
       setAppliedCoupon(null);
       localStorage.removeItem('quickora_web_applied_coupon');
+      return;
     }
+
+    const activeStoreIds = new Set(items.map((ci) => resolveItemStoreId(ci, stores[0])));
+    setStores((prev) => {
+      const pruned = prev.filter((s) => activeStoreIds.has(s.id));
+      const existingIds = new Set(pruned.map((s) => s.id));
+      for (const ci of items) {
+        const sid = resolveItemStoreId(ci, prev[0]);
+        if (!existingIds.has(sid)) {
+          existingIds.add(sid);
+          pruned.push({
+            id: sid,
+            name: ci.storeName || ci.item.storeName || 'Quickora Store',
+            domain: ci.domain,
+          });
+        }
+      }
+      if (pruned.length === prev.length && pruned.every((s, idx) => s.id === prev[idx]?.id)) {
+        return prev;
+      }
+      return pruned;
+    });
   }, [items]);
 
   useEffect(() => {
-    if (store) {
-      localStorage.setItem('quickora_web_cart_store', JSON.stringify(store));
+    if (stores.length > 0) {
+      localStorage.setItem('quickora_web_cart_stores', JSON.stringify(stores));
+      localStorage.setItem('quickora_web_cart_store', JSON.stringify(stores[0]));
     }
-  }, [store]);
+  }, [stores]);
 
   useEffect(() => {
     try {
@@ -281,23 +386,66 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     quantity: number = 1
   ) => {
     const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
-    const incomingStoreId = item.storeId || storeDetails?.id;
+    const incomingStoreId = item.storeId || storeDetails?.id || `store_${storeName.toLowerCase().trim()}`;
     const incomingStoreName = storeName || item.storeName || storeDetails?.name || 'Quickora Store';
 
-    // 1. Single-Store Constraint Check
-    if (items.length > 0) {
-      const currentStoreId = items[0].item.storeId || store?.id;
-      const currentStoreName = items[0].storeName || store?.name || 'Current Store';
+    const incomingStoreObj: CartStoreInfo = {
+      id: incomingStoreId,
+      name: incomingStoreName,
+      domain,
+      minOrder: storeDetails?.minOrder,
+      latitude: storeDetails?.latitude,
+      longitude: storeDetails?.longitude,
+      address: storeDetails?.address,
+    };
 
-      const isMismatch =
-        (currentStoreId && incomingStoreId && currentStoreId !== incomingStoreId) ||
-        (currentStoreName && incomingStoreName && currentStoreName.toLowerCase().trim() !== incomingStoreName.toLowerCase().trim());
+    const existingStoreMatch = stores.find(
+      (s) =>
+        s.id === incomingStoreId ||
+        s.name.toLowerCase().trim() === incomingStoreName.toLowerCase().trim()
+    );
 
-      if (isMismatch) {
+    if (items.length > 0 && !existingStoreMatch) {
+      const existingNames = stores.map((s) => s.name).join(' & ') || items[0].storeName || 'Current Store';
+
+      if (!multiStoreConfig.enabled) {
         setConflictInfo({
           isOpen: true,
-          existingStoreName: currentStoreName,
+          reason: 'disabled',
+          existingStoreName: existingNames,
           newStoreName: incomingStoreName,
+          pendingItem: item,
+          pendingQuantity: safeQuantity,
+          pendingDomain: domain,
+          pendingStoreDetails: storeDetails,
+        });
+        return;
+      }
+
+      if (stores.length >= multiStoreConfig.maxStores) {
+        setConflictInfo({
+          isOpen: true,
+          reason: 'max_stores',
+          existingStoreName: existingNames,
+          newStoreName: incomingStoreName,
+          maxStores: multiStoreConfig.maxStores,
+          pendingItem: item,
+          pendingQuantity: safeQuantity,
+          pendingDomain: domain,
+          pendingStoreDetails: storeDetails,
+        });
+        return;
+      }
+
+      const maxPairKm = getMaxInterStoreDistanceKm(stores, incomingStoreObj);
+      if (maxPairKm > multiStoreConfig.maxInterStoreKm) {
+        setConflictInfo({
+          isOpen: true,
+          reason: 'too_far',
+          existingStoreName: existingNames,
+          newStoreName: incomingStoreName,
+          interStoreDistanceKm: maxPairKm,
+          maxInterStoreKm: multiStoreConfig.maxInterStoreKm,
           pendingItem: item,
           pendingQuantity: safeQuantity,
           pendingDomain: domain,
@@ -307,28 +455,41 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // Set or update store info
-    if (!store || items.length === 0) {
-      setStore({
-        id: incomingStoreId || 'store_' + Math.random().toString(36).substring(2, 8),
-        name: incomingStoreName,
-        domain,
-        minOrder: storeDetails?.minOrder,
-        latitude: storeDetails?.latitude,
-        longitude: storeDetails?.longitude,
-        address: storeDetails?.address,
-      });
-    }
-
-    // 2. Add or increment item
-    setItems(prev => {
-      const idx = prev.findIndex(i => i.item.id === item.id);
+    // Add or enrich store metadata
+    setStores((prev) => {
+      const idx = prev.findIndex((s) => s.id === incomingStoreId);
       if (idx >= 0) {
+        const existing = prev[idx];
+        const merged: CartStoreInfo = {
+          ...existing,
+          name: existing.name || incomingStoreName,
+          minOrder: existing.minOrder ?? storeDetails?.minOrder,
+          latitude: existing.latitude ?? storeDetails?.latitude,
+          longitude: existing.longitude ?? storeDetails?.longitude,
+          address: existing.address ?? storeDetails?.address,
+        };
         const copy = [...prev];
-        copy[idx].quantity += safeQuantity;
+        copy[idx] = merged;
         return copy;
       }
-      return [...prev, { item, quantity: safeQuantity, storeName: incomingStoreName, domain }];
+      return [...prev, incomingStoreObj];
+    });
+
+    // Add or increment item
+    const normalizedItem: CatalogItem = {
+      ...item,
+      storeId: incomingStoreId,
+      storeName: incomingStoreName,
+    };
+
+    setItems((prev) => {
+      const idx = prev.findIndex((i) => i.item.id === normalizedItem.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], quantity: Math.min(99, copy[idx].quantity + safeQuantity) };
+        return copy;
+      }
+      return [...prev, { item: normalizedItem, quantity: safeQuantity, storeName: incomingStoreName, domain }];
     });
   };
 
@@ -336,9 +497,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!conflictInfo) return;
     const { pendingItem, pendingQuantity, newStoreName, pendingDomain, pendingStoreDetails } = conflictInfo;
     const safeQty = Math.max(1, Math.floor(Number(pendingQuantity) || 1));
+    const storeId = pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8);
 
     const newStore: CartStoreInfo = {
-      id: pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8),
+      id: storeId,
       name: newStoreName,
       domain: pendingDomain,
       minOrder: pendingStoreDetails?.minOrder,
@@ -347,10 +509,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       address: pendingStoreDetails?.address,
     };
 
-    setStore(newStore);
+    setStores([newStore]);
     setItems([
       {
-        item: pendingItem,
+        item: { ...pendingItem, storeId, storeName: newStoreName },
         quantity: safeQty,
         storeName: newStoreName,
         domain: pendingDomain,
@@ -366,57 +528,42 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const removeItem = (itemId: string) => {
-    setItems(prev => prev.filter(i => i.item.id !== itemId));
+    setItems((prev) => prev.filter((i) => i.item.id !== itemId));
+  };
+
+  const removeStore = (storeId: string) => {
+    setItems((prev) => prev.filter((ci) => resolveItemStoreId(ci, stores[0]) !== storeId));
   };
 
   const updateQuantity = (itemId: string, delta: number) => {
-    setItems(prev => {
-      return prev
-        .map(i => {
+    setItems((prev) =>
+      prev
+        .map((i) => {
           if (i.item.id === itemId) {
             const nextQty = Math.min(99, i.quantity + Math.trunc(delta));
             return nextQty > 0 ? { ...i, quantity: nextQty } : null;
           }
           return i;
         })
-        .filter(Boolean) as CartItem[];
-    });
+        .filter(Boolean) as CartItem[]
+    );
   };
 
   const clearCart = () => {
     setItems([]);
-    setStore(null);
+    setStores([]);
     setAppliedCoupon(null);
     setStagedCoupon(null);
+    localStorage.removeItem('quickora_web_cart_stores');
     localStorage.removeItem('quickora_web_cart_store');
     localStorage.removeItem('quickora_web_applied_coupon');
     localStorage.removeItem('quickora_web_staged_coupon');
   };
 
-  // ── Authoritative Financial Calculations ────────────────────────────────────
-  const totalItems = useMemo(() => items.reduce((acc, cur) => acc + cur.quantity, 0), [items]);
-  const subtotal = useMemo(
-    () => items.reduce((acc, cur) => acc + (cur.item.price * cur.quantity), 0),
-    [items]
-  );
-
-  // Compute Distance based on store coords and delivery location
-  const distanceKm = useMemo(() => {
-    if (store?.latitude && store?.longitude && deliveryLocation.lat && deliveryLocation.lng) {
-      return CatalogService.calculateDistance(
-        store.latitude,
-        store.longitude,
-        deliveryLocation.lat,
-        deliveryLocation.lng
-      );
-    }
-    return 1.8; // canonical default within town
-  }, [store, deliveryLocation]);
-
   // Fetch live delivery fee config from DB for preview accuracy
   useEffect(() => {
     let cancelled = false;
-    CatalogService.fetchDeliveryFeeConfig(store?.domain || 'food', false).then(cfg => {
+    CatalogService.fetchDeliveryFeeConfig(store?.domain || 'food', false).then((cfg) => {
       if (!cancelled) setLiveFeeConfig(cfg);
     });
     return () => {
@@ -424,34 +571,83 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [store?.domain]);
 
-  // Delivery Fee calculation (live DB fee config)
-  const { deliveryFee, gstAmount } = useMemo(() => {
-    if (items.length === 0) {
-      return { deliveryFee: 0, gstAmount: 0 };
-    }
-    const feeRes = CatalogService.calculateDeliveryFee(distanceKm, liveFeeConfig);
-    return {
-      deliveryFee: feeRes.deliveryFee,
-      gstAmount: feeRes.gstAmount,
-    };
-  }, [distanceKm, items.length, liveFeeConfig]);
+  // Grouped store breakdown (with per-store minimum checks)
+  const storeGroups: CartStoreGroup[] = useMemo(() => {
+    const isMulti = stores.length > 1;
+    return stores
+      .map((s, idx) => {
+        const groupItems = items.filter((ci) => resolveItemStoreId(ci, stores[0]) === s.id);
+        const groupSubtotal = Number(
+          groupItems.reduce((acc, cur) => acc + cur.item.price * cur.quantity, 0).toFixed(2)
+        );
+        const isPrimary = idx === 0;
+        const minRequired = isMulti && !isPrimary
+          ? Math.max(Number(s.minOrder || 0), multiStoreConfig.minExtraStoreSubtotal)
+          : Number(s.minOrder || 0);
+        return {
+          store: s,
+          items: groupItems,
+          subtotal: groupSubtotal,
+          isPrimary,
+          minRequired,
+          isMinSatisfied: minRequired === 0 || groupSubtotal >= minRequired,
+        };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [stores, items, multiStoreConfig.minExtraStoreSubtotal]);
 
-  // Dynamic Discount calculation (recomputes cleanly when item quantities change)
+  // Authoritative Financial Calculations
+  const totalItems = useMemo(() => items.reduce((acc, cur) => acc + cur.quantity, 0), [items]);
+  const subtotal = useMemo(
+    () => Number(items.reduce((acc, cur) => acc + cur.item.price * cur.quantity, 0).toFixed(2)),
+    [items]
+  );
+
+  // Pooled Optimal-Route Multi-Store Fee Breakdown
+  const feeBreakdown = useMemo(() => {
+    if (storeGroups.length === 0) {
+      return calculateMultiStoreDeliveryFee([], deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig);
+    }
+    return calculateMultiStoreDeliveryFee(
+      storeGroups.map((g) => g.store),
+      deliveryLocation.lat,
+      deliveryLocation.lng,
+      liveFeeConfig
+    );
+  }, [storeGroups, deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig]);
+
+  const distanceKm = feeBreakdown.optimalRouteKm || 1.8;
+  const deliveryFee = items.length > 0 ? feeBreakdown.deliveryFee : 0;
+  const gstAmount = items.length > 0 ? feeBreakdown.gstAmount : 0;
+
+  // Store-scoped Coupon Isolation (Loophole 7 defense):
+  // Store-specific coupons compute eligibility & discount ONLY against that store's subtotal.
+  const getEligibleSubtotalForCoupon = useCallback(
+    (couponStoreId?: string | null) => {
+      if (!couponStoreId) return subtotal;
+      const match = storeGroups.find((g) => g.store.id === couponStoreId);
+      return match ? match.subtotal : 0;
+    },
+    [subtotal, storeGroups]
+  );
+
   const discount = useMemo(() => {
     if (!appliedCoupon || items.length === 0) return 0;
-    if (appliedCoupon.min_order_amount && subtotal < appliedCoupon.min_order_amount) {
+    const eligibleSubtotal = getEligibleSubtotalForCoupon(appliedCoupon.store_id);
+    if (eligibleSubtotal <= 0) return 0;
+    if (appliedCoupon.min_order_amount && eligibleSubtotal < appliedCoupon.min_order_amount) {
       return 0;
     }
     if (appliedCoupon.discount_type === 'percentage' && appliedCoupon.discount_value != null) {
-      let computed = Math.round((subtotal * appliedCoupon.discount_value) / 100);
+      let computed = Math.round((eligibleSubtotal * appliedCoupon.discount_value) / 100);
       if (appliedCoupon.max_discount_amount && computed > appliedCoupon.max_discount_amount) {
         computed = appliedCoupon.max_discount_amount;
       }
-      return Math.min(computed, subtotal);
+      return Math.min(computed, eligibleSubtotal);
     }
     const fixedVal = appliedCoupon.discount_value ?? appliedCoupon.discount ?? 0;
-    return Math.min(fixedVal, subtotal);
-  }, [appliedCoupon, subtotal, items.length]);
+    return Math.min(fixedVal, eligibleSubtotal);
+  }, [appliedCoupon, items.length, getEligibleSubtotalForCoupon]);
 
   const total = useMemo(() => {
     if (items.length === 0) return 0;
@@ -461,42 +657,57 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const isTotalValid = total > 0 && Number.isFinite(total);
 
-  // Coupon validation & application (bound to authenticated user)
+  // Coupon validation & application (supports multi-store carts with store-specific isolation)
   const applyCoupon = useCallback(
     async (code: string): Promise<{ success: boolean; message?: string }> => {
       const cleanCode = code.trim().toUpperCase();
-      const res = await CatalogService.validateCoupon(
-        cleanCode,
-        store?.id,
-        subtotal,
-        user?.id
-      );
 
-      if (res.valid && res.coupon && res.discount !== undefined) {
-        const applied: AppliedCoupon = {
-          id: res.coupon.id,
-          code: res.coupon.code,
-          discount: res.discount,
-          discount_type: res.coupon.discount_type,
-          discount_value: res.coupon.discount_value,
-          max_discount_amount: res.coupon.max_discount_amount,
-          min_order_amount: res.coupon.min_order_amount,
-          store_id: res.coupon.store_id,
-          source: res.coupon.source,
-        };
-        setAppliedCoupon(applied);
-        localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
-        setStagedCoupon(null);
-        localStorage.removeItem('quickora_web_staged_coupon');
-        return { success: true };
+      // Try validating against each store in cart (for store-specific promos) or platform-wide
+      let lastRes: { valid: boolean; coupon?: any; discount?: number; message?: string } = {
+        valid: false,
+        message: 'Invalid coupon code.',
+      };
+
+      const candidateTargets: Array<{ storeId?: string; sub: number }> =
+        storeGroups.length > 0
+          ? storeGroups.map((g) => ({ storeId: g.store.id, sub: g.subtotal }))
+          : [{ storeId: store?.id, sub: subtotal }];
+
+      for (const target of candidateTargets) {
+        const res = await CatalogService.validateCoupon(cleanCode, target.storeId, target.sub, user?.id);
+        if (res.valid && res.coupon && res.discount !== undefined) {
+          // If platform-wide coupon (no store_id), re-evaluate on full cart subtotal
+          const finalRes =
+            !res.coupon.store_id && storeGroups.length > 1
+              ? await CatalogService.validateCoupon(cleanCode, undefined, subtotal, user?.id)
+              : res;
+          if (finalRes.valid && finalRes.coupon && finalRes.discount !== undefined) {
+            const applied: AppliedCoupon = {
+              id: finalRes.coupon.id,
+              code: finalRes.coupon.code,
+              discount: finalRes.discount,
+              discount_type: finalRes.coupon.discount_type,
+              discount_value: finalRes.coupon.discount_value,
+              max_discount_amount: finalRes.coupon.max_discount_amount,
+              min_order_amount: finalRes.coupon.min_order_amount,
+              store_id: finalRes.coupon.store_id,
+              source: finalRes.coupon.source,
+            };
+            setAppliedCoupon(applied);
+            localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
+            setStagedCoupon(null);
+            localStorage.removeItem('quickora_web_staged_coupon');
+            return { success: true };
+          }
+        }
+        lastRes = res;
       }
 
-      return { success: false, message: res.message || 'Invalid coupon code.' };
+      return { success: false, message: lastRes.message || 'Invalid coupon code.' };
     },
-    [store, subtotal, user?.id]
+    [storeGroups, store?.id, subtotal, user?.id]
   );
 
-  // Stage a promotion code from Home/Offers/Store banner so it auto-applies once cart is ready
   const stageCoupon = useCallback(
     async (
       code: string,
@@ -505,7 +716,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanCode = code.trim().toUpperCase();
       if (!cleanCode) return { success: false, message: 'Invalid promo code.' };
 
-      if (items.length > 0 && targetStoreId && store?.id && store.id !== targetStoreId) {
+      const hasTargetStore = !targetStoreId || stores.some((s) => s.id === targetStoreId);
+      if (items.length > 0 && targetStoreId && !hasTargetStore) {
         setStagedCoupon(cleanCode);
         localStorage.setItem('quickora_web_staged_coupon', cleanCode);
         return {
@@ -517,10 +729,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (items.length > 0) {
         const res = await applyCoupon(cleanCode);
-        if (res.success) {
-          return { success: true };
-        }
-        // If min order not met yet, stage it so it auto-applies as user adds items
+        if (res.success) return { success: true };
         if (res.message?.toLowerCase().includes('minimum order')) {
           setStagedCoupon(cleanCode);
           localStorage.setItem('quickora_web_staged_coupon', cleanCode);
@@ -533,7 +742,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('quickora_web_staged_coupon', cleanCode);
       return { success: true, staged: true };
     },
-    [items.length, store, applyCoupon]
+    [items.length, stores, applyCoupon]
   );
 
   const clearStagedCoupon = useCallback(() => {
@@ -548,11 +757,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('quickora_web_staged_coupon');
   }, []);
 
-  // Re-verify any persisted appliedCoupon against DB when items/store/user changes
+  // Re-verify applied coupon against DB when items/stores change
   useEffect(() => {
     if (!appliedCoupon?.code || items.length === 0) return;
     let cancelled = false;
-    CatalogService.validateCoupon(appliedCoupon.code, store?.id, subtotal, user?.id).then(res => {
+    const eligibleSub = getEligibleSubtotalForCoupon(appliedCoupon.store_id);
+    if (appliedCoupon.store_id && eligibleSub <= 0) {
+      setAppliedCoupon(null);
+      localStorage.removeItem('quickora_web_applied_coupon');
+      return;
+    }
+    CatalogService.validateCoupon(appliedCoupon.code, appliedCoupon.store_id || store?.id, eligibleSub, user?.id).then((res) => {
       if (cancelled) return;
       if (!res.valid && !res.message?.toLowerCase().includes('minimum order')) {
         setAppliedCoupon(null);
@@ -562,45 +777,30 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       cancelled = true;
     };
-  }, [appliedCoupon?.code, items.length, store?.id, subtotal, user?.id]);
+  }, [appliedCoupon?.code, appliedCoupon?.store_id, items.length, store?.id, getEligibleSubtotalForCoupon, user?.id]);
 
-  // Automatically validate & apply staged coupon as items are added or subtotal increases
+  // Auto-apply staged coupon once cart becomes eligible
   useEffect(() => {
     if (!stagedCoupon || items.length === 0) return;
     if (appliedCoupon?.code === stagedCoupon) return;
-
     let cancelled = false;
-    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
+    applyCoupon(stagedCoupon).then(() => {
       if (cancelled) return;
-      if (res.valid && res.coupon && res.discount !== undefined) {
-        const applied: AppliedCoupon = {
-          id: res.coupon.id,
-          code: res.coupon.code,
-          discount: res.discount,
-          discount_type: res.coupon.discount_type,
-          discount_value: res.coupon.discount_value,
-          max_discount_amount: res.coupon.max_discount_amount,
-          min_order_amount: res.coupon.min_order_amount,
-          store_id: res.coupon.store_id,
-          source: res.coupon.source,
-        };
-        setAppliedCoupon(applied);
-        localStorage.setItem('quickora_web_applied_coupon', JSON.stringify(applied));
-        setStagedCoupon(null);
-        localStorage.removeItem('quickora_web_staged_coupon');
-      }
     });
-
     return () => {
       cancelled = true;
     };
-  }, [stagedCoupon, items.length, subtotal, store?.id, appliedCoupon?.code, user?.id]);
+  }, [stagedCoupon, items.length, subtotal, appliedCoupon?.code, applyCoupon]);
 
   return (
     <CartContext.Provider
       value={{
         items,
         store,
+        stores,
+        storeGroups,
+        feeBreakdown,
+        multiStoreConfig,
         deliveryLocation,
         setDeliveryLocation,
         savedAddresses,
@@ -617,6 +817,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeCoupon: appliedCoupon?.code || stagedCoupon || null,
         addItem,
         removeItem,
+        removeStore,
         updateQuantity,
         clearCart,
         totalItems,

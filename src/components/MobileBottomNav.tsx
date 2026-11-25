@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home as HomeIcon, ShoppingBag, Tag, ReceiptText } from 'lucide-react';
+import { Home as HomeIcon, ShoppingBag, Sparkles, Tag, ReceiptText } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
 import { DomainType, Order } from '../types';
@@ -9,7 +9,9 @@ interface MobileBottomNavProps {
   isViewingActiveOrder: boolean;
   activeOrder: Order | null;
   offersModalOpen: boolean;
+  chatModalOpen?: boolean;
   onNavigateHome: () => void;
+  onOpenChat: () => void;
   onOpenOffers: () => void;
   onNavigateOrders: () => void;
 }
@@ -19,17 +21,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   isViewingActiveOrder,
   activeOrder,
   offersModalOpen,
+  chatModalOpen = false,
   onNavigateHome,
+  onOpenChat,
   onOpenOffers,
   onNavigateOrders,
 }) => {
   const { lang } = useLanguage();
   const { totalItems, isOpen: isCartOpen, setIsOpen: setCartOpen } = useCart();
 
-  const isHomeActive = currentDomain === 'home' && !isViewingActiveOrder && !isCartOpen && !offersModalOpen;
+  const isHomeActive = currentDomain === 'home' && !isViewingActiveOrder && !isCartOpen && !offersModalOpen && !chatModalOpen;
   const isCartActive = isCartOpen;
+  const isAiActive = chatModalOpen;
   const isOffersActive = offersModalOpen;
-  const isOrdersActive = (currentDomain === 'orders' || isViewingActiveOrder) && !isCartOpen && !offersModalOpen;
+  const isOrdersActive = (currentDomain === 'orders' || isViewingActiveOrder) && !isCartOpen && !offersModalOpen && !chatModalOpen;
 
   return (
     <nav className="home-fixed-bottom-nav" aria-label="Bottom Navigation">
@@ -41,7 +46,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           onClick={onNavigateHome}
           aria-label="Home"
         >
-          <HomeIcon size={20} />
+          <HomeIcon size={20} aria-hidden="true" />
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'முகப்பு' : 'Home'}</span>
         </button>
 
@@ -53,7 +58,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           aria-label="Cart"
         >
           <div className="bottom-nav-icon-relative">
-            <ShoppingBag size={20} />
+            <ShoppingBag size={20} aria-hidden="true" />
             {totalItems > 0 && (
               <span className="bottom-cart-count-pill">{totalItems}</span>
             )}
@@ -61,18 +66,34 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'கூடை' : 'Cart'}</span>
         </button>
 
-        {/* 3. Offers */}
+        {/* 3. Center Quickora AI Assistant */}
+        <button
+          type="button"
+          className={`bottom-nav-link-btn bottom-nav-ai-btn ${isAiActive ? 'active' : ''}`}
+          onClick={onOpenChat}
+          aria-label="Open Quickora AI Assistant"
+        >
+          <span className="bottom-nav-ai-orb" aria-hidden="true">
+            <Sparkles size={19} strokeWidth={2.4} />
+            <span className="bottom-nav-ai-dot" />
+          </span>
+          <span className="bottom-nav-label-txt bottom-nav-ai-label">
+            {lang === 'ta' ? 'AI உதவி' : 'Ask AI'}
+          </span>
+        </button>
+
+        {/* 4. Offers */}
         <button
           type="button"
           className={`bottom-nav-link-btn ${isOffersActive ? 'active' : 'inactive'}`}
           onClick={onOpenOffers}
           aria-label="Offers"
         >
-          <Tag size={20} />
+          <Tag size={20} aria-hidden="true" />
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'சலுகைகள்' : 'Offers'}</span>
         </button>
 
-        {/* 4. Orders */}
+        {/* 5. Orders */}
         <button
           type="button"
           className={`bottom-nav-link-btn ${isOrdersActive ? 'active' : 'inactive'}`}
@@ -80,7 +101,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           aria-label="Orders"
         >
           <div className="bottom-nav-icon-relative">
-            <ReceiptText size={20} />
+            <ReceiptText size={20} aria-hidden="true" />
             {activeOrder && <span className="bottom-active-dot" />}
           </div>
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'ஆர்டர்கள்' : 'Orders'}</span>

@@ -1,140 +1,1825 @@
-import React, { useState } from 'react';
-import { ChatMessage } from '../../types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  X,
+  Send,
+  Zap,
+  MapPin,
+  LocateFixed,
+  ArrowRight,
+  ChevronRight,
+  Mic,
+  MicOff,
+  RotateCcw,
+  CheckCircle2,
+  Navigation,
+  ShoppingBag,
+  Store as StoreIcon,
+  Plus,
+  Minus,
+  Clock,
+  Star,
+  AlertCircle,
+  Map as MapIcon,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { X, Send, Bot, User, Sparkles, PhoneCall, HelpCircle } from 'lucide-react';
+import { useCart } from '../../context/CartContext';
+import { CatalogItem, Ride, Store } from '../../types';
+import { CatalogService } from '../../services/catalogService';
+import { useLocalPois } from '../../services/poiService';
+import { RideService } from '../../services/rideService';
+import {
+  AiDishMatch,
+  AiLang,
+  AiMultiStoreFeeSummary,
+  AiResolvedPlace,
+  AiRideProposal,
+  analyzeUserMessage,
+  buildRideProposal,
+  detectGpsPickup,
+  detectMessageLanguage,
+  fetchLiveMultiStoreSummary,
+  getNearbyVillageSuggestions,
+  resolveNearbyPlaces,
+  searchLiveDishes,
+  shouldShowPlacePicker,
+  toLocationPoint,
+} from '../../services/quickoraAiService';
+import { ZONE_RADIUS_KM } from '../../utils/serviceZone';
+import { AiInlineMapPicker } from './AiInlineMapPicker';
+import './ChatModal.css';
 
 interface ChatModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSelectStore?: (store: Store) => void;
+  onTrackRide?: () => void;
+  openAuthModal?: () => void;
 }
 
-export const ChatModal: React.FC<ChatModalProps> = ({ isOpen, onClose }) => {
+interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  hint?: string;
+  timestamp: string;
+  kind?:
+    | 'welcome'
+    | 'text'
+    | 'place_picker'
+    | 'ride_quote'
+    | 'ride_booked'
+    | 'dish_results'
+    | 'store_list'
+    | 'multi_store_info';
+  pickerTarget?: 'pickup' | 'drop';
+  pickerMode?: 'villages' | 'search_results';
+  placeOptions?: AiResolvedPlace[];
+  showLocationButtons?: boolean;
+  rideProposal?: AiRideProposal;
+  bookedRide?: Ride;
+  dishMatches?: AiDishMatch[];
+  dishQuery?: string;
+  suggestedDishChips?: string[];
+  storesList?: Store[];
+  multiStoreSummary?: AiMultiStoreFeeSummary;
+}
+
+declare global {
+  interface Window {
+    webkitSpeechRecognition?: any;
+    SpeechRecognition?: any;
+  }
+}
+
+function nowLabel(): string {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function uid(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function pickCopy(lang: AiLang, copy: { tanglish: string; ta: string; en: string }): string {
+  return copy[lang];
+}
+
+/**
+ * Premium 3D-Styled Composite Emblem for "Book Cab or Auto"
+ * Uses Quickora's studio 3D Auto + Cab renders layered in a softly lit glass plinth.
+ */
+const PremiumRideEmblem: React.FC = () => (
+  <span className="qai-premium-emblem ride" aria-hidden="true">
+    <span className="qai-emblem-glow ride" />
+    <img src="/assets/3d/Cab.png" alt="" className="qai-emblem-cab" width={46} height={46} />
+    <img src="/assets/3d/Auto.png" alt="" className="qai-emblem-auto" width={42} height={42} />
+  </span>
+);
+
+/**
+ * Premium 3D-Styled Illustrated Emblem for "Order Food or Grocery"
+ * Bespoke multi-layered shaded gourmet cloche bowl + fresh produce kraft grocery bag.
+ */
+const PremiumFoodEmblem: React.FC = () => (
+  <span className="qai-premium-emblem food" aria-hidden="true">
+    <span className="qai-emblem-glow food" />
+    <svg viewBox="0 0 64 64" width="54" height="54" fill="none" className="qai-emblem-svg">
+      <defs>
+        <linearGradient id="qaiBagFront" x1="12" y1="14" x2="36" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F5C07A" />
+          <stop offset="100%" stopColor="#D68B3C" />
+        </linearGradient>
+        <linearGradient id="qaiBagSide" x1="8" y1="18" x2="17" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#C97D32" />
+          <stop offset="100%" stopColor="#9E5A1B" />
+        </linearGradient>
+        <radialGradient id="qaiBowlDome" cx="35%" cy="28%" r="70%">
+          <stop offset="0%" stopColor="#FF7A59" />
+          <stop offset="65%" stopColor="#D9381E" />
+          <stop offset="100%" stopColor="#9A1B0E" />
+        </radialGradient>
+        <linearGradient id="qaiBowlBase" x1="22" y1="44" x2="58" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#E4D7CE" />
+        </linearGradient>
+        <filter id="qaiSoftDrop" x="-10%" y="-10%" width="125%" height="130%">
+          <feDropShadow dx="0" dy="3" stdDeviation="2.4" floodColor="#5C2D0C" floodOpacity="0.22" />
+        </filter>
+      </defs>
+
+      {/* Ambient floor shadow */}
+      <ellipse cx="32" cy="56" rx="22" ry="4.2" fill="#8C4A19" fillOpacity="0.16" />
+
+      {/* Grocery Kraft Bag (Back-Left) with Fresh Greens & Baguette */}
+      <g filter="url(#qaiSoftDrop)">
+        {/* Fresh leafy greens peeking out */}
+        <path d="M16 20 C13 11, 21 9, 23 18 Z" fill="#22C55E" />
+        <path d="M22 19 C23 10, 31 11, 28 20 Z" fill="#16A34A" />
+        <circle cx="29" cy="18" r="4.2" fill="#EF4444" />
+        <circle cx="28" cy="16.8" r="1.2" fill="#FCA5A5" />
+        {/* Bag body */}
+        <path d="M11 21 L16 18 L16 50 L11 47 Z" fill="url(#qaiBagSide)" />
+        <rect x="15" y="18" width="21" height="32" rx="3.5" fill="url(#qaiBagFront)" />
+        {/* Folded cuff */}
+        <path d="M15 18 H36 V23.5 H15 Z" fill="#E39D50" />
+        {/* Quickora badge mark on bag */}
+        <circle cx="25.5" cy="34" r="5" fill="#FFFFFF" fillOpacity="0.88" />
+        <path d="M26.2 31 L23.5 34.4 H25.7 L24.9 37.3 L27.8 33.7 H25.6 Z" fill="#9E00B5" />
+      </g>
+
+      {/* Steaming Gourmet Food Dome & Bowl (Front-Right) */}
+      <g filter="url(#qaiSoftDrop)">
+        {/* Subtle steam */}
+        <path d="M39 24 C38 21, 41 20, 40 17" stroke="#F97316" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+        <path d="M45 23 C44 20, 47 19, 46 16" stroke="#F97316" strokeWidth="1.8" strokeLinecap="round" opacity="0.55" />
+        {/* Cloche knob */}
+        <circle cx="42" cy="27.5" r="2.6" fill="#FBBF24" />
+        {/* Glossy cloche dome */}
+        <path d="M26 44 C26 33.5, 33.2 28.5, 42 28.5 C50.8 28.5, 58 33.5, 58 44 Z" fill="url(#qaiBowlDome)" />
+        {/* Specular highlight */}
+        <path d="M31.5 38 C32.5 33.5, 36.2 31.2, 40.5 31" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
+        {/* Rim & plate base */}
+        <rect x="23" y="43.5" width="38" height="4.8" rx="2.4" fill="url(#qaiBowlBase)" />
+        <path d="M28 48.3 H56 L53 52.5 C52.4 53.3, 51.4 53.8, 50.4 53.8 H33.6 C32.6 53.8, 31.6 53.3, 31 52.5 Z" fill="#EADCD2" />
+      </g>
+    </svg>
+  </span>
+);
+
+export const ChatModal: React.FC<ChatModalProps> = ({
+  isOpen,
+  onClose,
+  onSelectStore,
+  onTrackRide,
+  openAuthModal,
+}) => {
   const { user } = useAuth();
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'm1',
-      sender: 'bot',
-      text: `Hello ${user?.name || 'there'}! 👋 Welcome to Quickora Support. How can we assist you today?`,
-      timestamp: 'Just now',
-    },
-  ]);
+  const {
+    items: cartItems,
+    stores: cartStores,
+    addItem,
+    updateQuantity,
+    totalItems,
+    total: cartTotal,
+    setIsOpen: setCartOpen,
+  } = useCart();
+
+  const pois = useLocalPois();
+
+  // Starts in Tanglish; automatically mirrors whatever language (Tanglish / Tamil / English) the user types or speaks!
+  const [aiLang, setAiLang] = useState<AiLang>('tanglish');
+
+  const [liveStores, setLiveStores] = useState<Store[]>([]);
+  const [liveItems, setLiveItems] = useState<CatalogItem[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+
+  const [awaitingField, setAwaitingField] = useState<'pickup' | 'drop' | 'dish' | null>(null);
+  const [ridePickup, setRidePickup] = useState<AiResolvedPlace | null>(null);
+  const [rideDrop, setRideDrop] = useState<AiResolvedPlace | null>(null);
+  const [preferredVehicleId, setPreferredVehicleId] = useState<string | null>(null);
+
+  // Inline Quickora Map Pin Picker target ('pickup' | 'drop' | null)
+  const [mapPickerTarget, setMapPickerTarget] = useState<'pickup' | 'drop' | null>(null);
+
+  const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [bookingMessageId, setBookingMessageId] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<any>(null);
+
+  const speechSupported = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }, []);
+
+  const firstName = user?.name?.trim().split(' ')[0] || '';
+
+  const createWelcomeMessage = (lang: AiLang): AiChatMessage => ({
+    id: uid('welcome'),
+    role: 'assistant',
+    kind: 'welcome',
+    text: pickCopy(lang, {
+      tanglish: 'Enna help venum?',
+      ta: 'என்ன உதவி வேண்டும்?',
+      en: 'How can I help today?',
+    }),
+    timestamp: nowLabel(),
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (messages.length === 0) {
+      setMessages([createWelcomeMessage(aiLang)]);
+    }
+
+    if (!catalogLoaded) {
+      Promise.all([CatalogService.fetchLiveStores(), CatalogService.fetchLiveItems()])
+        .then(([storesData, itemsData]) => {
+          setLiveStores(storesData);
+          setLiveItems(itemsData);
+          setCatalogLoaded(true);
+        })
+        .catch(() => setCatalogLoaded(true));
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, isThinking, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      setIsListening(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const quickPrompts = [
-    'Where is my food order?',
-    'Driver phone number for my ride',
-    'How do I use promo coupons?',
-    'Report payment or refund issue',
-  ];
-
-  const handleSend = (text: string) => {
-    if (!text.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: 'msg_' + Date.now(),
-      sender: 'user',
-      text: text.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setInputText('');
-
-    // Generate responsive smart reply
-    setTimeout(() => {
-      let reply = 'Thank you for reaching out! Our support executive has received your message and is reviewing your request.';
-      const lower = text.toLowerCase();
-      if (lower.includes('order') || lower.includes('food')) {
-        reply = 'You can track your live food order on the "My Activity" tab or on the live tracker banner. Orders typically arrive within 20-25 minutes.';
-      } else if (lower.includes('driver') || lower.includes('ride') || lower.includes('taxi')) {
-        reply = 'Your assigned driver contact and 4-digit ride OTP are displayed directly on the live ride tracker screen.';
-      } else if (lower.includes('coupon') || lower.includes('promo')) {
-        reply = 'You can apply coupon code QUICKORA50 at checkout to get ₹50 off on orders above ₹199!';
-      } else if (lower.includes('refund') || lower.includes('payment')) {
-        reply = 'Refunds for online Cashfree transactions are processed back to your original source account within 24 to 48 hours.';
-      }
-
-      const botReply: ChatMessage = {
-        id: 'reply_' + Date.now(),
-        sender: 'support',
-        text: reply,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages(prev => [...prev, botReply]);
-    }, 700);
+  const appendMessages = (...newMsgs: AiChatMessage[]) => {
+    setMessages((prev) => [...prev, ...newMsgs]);
   };
 
+  const handleReset = () => {
+    setAwaitingField(null);
+    setRidePickup(null);
+    setRideDrop(null);
+    setPreferredVehicleId(null);
+    setMapPickerTarget(null);
+    setInputText('');
+    setIsThinking(false);
+    setMessages([createWelcomeMessage(aiLang)]);
+  };
+
+  const getSuggestedLiveDishNames = (itemsPool: CatalogItem[]): string[] => {
+    const unique: string[] = [];
+    for (const it of itemsPool) {
+      const clean = it.name.trim();
+      if (clean && !unique.includes(clean)) unique.push(clean);
+      if (unique.length >= 5) break;
+    }
+    return unique;
+  };
+
+  const voiceTypeHint = (lang: AiLang) =>
+    pickCopy(lang, {
+      tanglish: 'Type illa voice-layum sollalam',
+      ta: 'டைப் அல்லது வாய்ஸ் மூலமும் சொல்லலாம்',
+      en: 'Or type / use voice below',
+    });
+
+  const promptForPickup = (lang: AiLang = aiLang, customReply?: string) => {
+    const nearby = getNearbyVillageSuggestions(pois, rideDrop?.name, 4);
+    setAwaitingField('pickup');
+    appendMessages({
+      id: uid('ask_pickup'),
+      role: 'assistant',
+      kind: 'place_picker',
+      pickerTarget: 'pickup',
+      pickerMode: 'villages',
+      showLocationButtons: true,
+      placeOptions: nearby,
+      text:
+        customReply ||
+        pickCopy(lang, {
+          tanglish: 'Enga pick pannanum?',
+          ta: 'எங்க பிக்கப் பண்ணணும்?',
+          en: 'Where should we pick you up?',
+        }),
+      hint: voiceTypeHint(lang),
+      timestamp: nowLabel(),
+    });
+  };
+
+  const promptForDrop = (pickupPlace: AiResolvedPlace, lang: AiLang = aiLang, customReply?: string) => {
+    const nearby = getNearbyVillageSuggestions(pois, pickupPlace.name, 4);
+    setAwaitingField('drop');
+    appendMessages({
+      id: uid('ask_drop'),
+      role: 'assistant',
+      kind: 'place_picker',
+      pickerTarget: 'drop',
+      pickerMode: 'villages',
+      showLocationButtons: true,
+      placeOptions: nearby,
+      text:
+        customReply ||
+        pickCopy(lang, {
+          tanglish: 'Enga poganum?',
+          ta: 'எங்கே போகணும்?',
+          en: 'Where are you heading?',
+        }),
+      hint: voiceTypeHint(lang),
+      timestamp: nowLabel(),
+    });
+  };
+
+  const finalizeRideProposal = async (
+    pickup: AiResolvedPlace,
+    drop: AiResolvedPlace,
+    lang: AiLang = aiLang,
+    vehicleHint?: string | null
+  ) => {
+    if (!pickup.inZone) {
+      promptForPickup(
+        lang,
+        pickCopy(lang, {
+          tanglish: `${pickup.name} ${ZONE_RADIUS_KM} km zone-ku veliya irukku. Nearby pickup select pannunga:`,
+          ta: `${pickup.name} ${ZONE_RADIUS_KM} கி.மீ எல்லைக்கு வெளியே உள்ளது. உள்ளூர் பிக்கப் தேர்வு செய்:`,
+          en: `${pickup.name} is outside our ${ZONE_RADIUS_KM} km pickup zone. Choose a nearby pickup:`,
+        })
+      );
+      return;
+    }
+
+    setIsThinking(true);
+    try {
+      const proposal = await buildRideProposal(pickup, drop, vehicleHint || preferredVehicleId);
+      setRidePickup(pickup);
+      setRideDrop(drop);
+      setAwaitingField(null);
+      appendMessages({
+        id: uid('ride_quote'),
+        role: 'assistant',
+        kind: 'ride_quote',
+        rideProposal: proposal,
+        text: pickCopy(lang, {
+          tanglish: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
+          ta: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} கி.மீ (~${proposal.durationMin} நிமிடம்)`,
+          en: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
+        }),
+        timestamp: nowLabel(),
+      });
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleSelectPlaceOption = async (place: AiResolvedPlace, target: 'pickup' | 'drop', lang: AiLang = aiLang) => {
+    appendMessages({
+      id: uid('user_pick'),
+      role: 'user',
+      text: `${target === 'pickup' ? 'Pickup' : 'Drop'}: ${place.name}`,
+      timestamp: nowLabel(),
+    });
+
+    if (target === 'pickup') {
+      if (!place.inZone) {
+        promptForPickup(
+          lang,
+          pickCopy(lang, {
+            tanglish: `${place.name} ${ZONE_RADIUS_KM} km zone-ku veliya irukku. Vera pickup select pannunga:`,
+            ta: `${place.name} ${ZONE_RADIUS_KM} கி.மீ எல்லைக்கு வெளியே உள்ளது. வேறு பிக்கப் தேர்வு செய்:`,
+            en: `${place.name} is outside the ${ZONE_RADIUS_KM} km zone. Pick another spot:`,
+          })
+        );
+        return;
+      }
+      setRidePickup(place);
+      if (rideDrop) await finalizeRideProposal(place, rideDrop, lang, preferredVehicleId);
+      else promptForDrop(place, lang);
+    } else {
+      setRideDrop(place);
+      if (ridePickup) await finalizeRideProposal(ridePickup, place, lang, preferredVehicleId);
+      else {
+        promptForPickup(
+          lang,
+          pickCopy(lang, {
+            tanglish: `Drop: ${place.name}. Enga pick pannanum?`,
+            ta: `டிராப்: ${place.name}. எங்க பிக்கப் பண்ணணும்?`,
+            en: `Drop: ${place.name}. Where should we pick you up?`,
+          })
+        );
+      }
+    }
+  };
+
+  const handleGpsLocation = async (target: 'pickup' | 'drop', lang: AiLang = aiLang) => {
+    setIsLocatingGps(true);
+    try {
+      const gpsPlace = await detectGpsPickup(pois);
+      if (target === 'pickup' && !gpsPlace.inZone) {
+        promptForPickup(
+          lang,
+          pickCopy(lang, {
+            tanglish: `Unga GPS (${gpsPlace.distanceFromZoneKm} km) zone-ku veliya irukku. Map-la select pannunga:`,
+            ta: `உங்கள் GPS (${gpsPlace.distanceFromZoneKm} கி.மீ) எல்லைக்கு வெளியே உள்ளது. மேப்பில் தேர்வு செய்:`,
+            en: `Your GPS (${gpsPlace.distanceFromZoneKm} km) is outside the ${ZONE_RADIUS_KM} km zone. Select on map:`,
+          })
+        );
+        return;
+      }
+
+      if (
+        target === 'drop' &&
+        ridePickup &&
+        Math.abs(ridePickup.lat - gpsPlace.lat) < 0.0008 &&
+        Math.abs(ridePickup.lng - gpsPlace.lng) < 0.0008
+      ) {
+        promptForDrop(
+          ridePickup,
+          lang,
+          pickCopy(lang, {
+            tanglish: 'Pickup & Drop ore spot-aa irukka koodadhu. Vera drop sollunga:',
+            ta: 'பிக்கப் & டிராப் ஒரே இடமாக இருக்கக்கூடாது. வேறு டிராப் சொல்லுங்கள்:',
+            en: 'Drop cannot be the same as Pickup. Choose a different destination:',
+          })
+        );
+        return;
+      }
+
+      appendMessages({
+        id: uid('user_gps'),
+        role: 'user',
+        text: `GPS ${target === 'pickup' ? 'Pickup' : 'Drop'}: ${gpsPlace.name}`,
+        timestamp: nowLabel(),
+      });
+
+      if (target === 'pickup') {
+        setRidePickup(gpsPlace);
+        if (rideDrop) await finalizeRideProposal(gpsPlace, rideDrop, lang, preferredVehicleId);
+        else promptForDrop(gpsPlace, lang);
+      } else {
+        setRideDrop(gpsPlace);
+        if (ridePickup) await finalizeRideProposal(ridePickup, gpsPlace, lang, preferredVehicleId);
+        else promptForPickup(lang);
+      }
+    } catch {
+      if (target === 'drop' && ridePickup) {
+        promptForDrop(
+          ridePickup,
+          lang,
+          pickCopy(lang, {
+            tanglish: 'GPS off-la irukku. Map-la select pannunga illa type pannunga:',
+            ta: 'GPS கிடைக்கவில்லை. மேப்பில் தேர்வு செய் அல்லது டைப் செய்:',
+            en: 'GPS unavailable. Select on map or type your destination:',
+          })
+        );
+      } else {
+        promptForPickup(
+          lang,
+          pickCopy(lang, {
+            tanglish: 'GPS off-la irukku. Map-la select pannunga illa type pannunga:',
+            ta: 'GPS கிடைக்கவில்லை. மேப்பில் தேர்வு செய் அல்லது டைப் செய்:',
+            en: 'GPS unavailable. Select on map or type your pickup:',
+          })
+        );
+      }
+    } finally {
+      setIsLocatingGps(false);
+    }
+  };
+
+  const handleSelectVehicleInMessage = (msgId: string, vehicleId: string) => {
+    setPreferredVehicleId(vehicleId);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId && m.rideProposal
+          ? { ...m, rideProposal: { ...m.rideProposal, selectedVehicleId: vehicleId } }
+          : m
+      )
+    );
+  };
+
+  const handleBookRideFromCard = async (msgId: string, proposal: AiRideProposal) => {
+    if (!user?.id) {
+      openAuthModal?.();
+      return;
+    }
+
+    const chosenQuote =
+      proposal.quotes.find((q) => q.vehicle.id === proposal.selectedVehicleId && q.allowed) ||
+      proposal.quotes.find((q) => q.allowed);
+    if (!chosenQuote) return;
+
+    setBookingMessageId(msgId);
+    try {
+      const ride = await RideService.createRide({
+        userId: user.id,
+        vehicleId: chosenQuote.vehicle.id,
+        pickup: toLocationPoint(proposal.pickup),
+        drop: toLocationPoint(proposal.drop),
+        distanceKm: proposal.distanceKm,
+        fare: chosenQuote.fare,
+        senderPhone: user.phone || undefined,
+        details: 'Booked via Quickora Assistant',
+      });
+
+      setRidePickup(null);
+      setRideDrop(null);
+      setAwaitingField(null);
+
+      appendMessages({
+        id: uid('ride_booked'),
+        role: 'assistant',
+        kind: 'ride_booked',
+        bookedRide: ride,
+        text: pickCopy(aiLang, {
+          tanglish: `${chosenQuote.vehicle.name} confirm aayiduchu! Driver-ah thedurom.`,
+          ta: `${chosenQuote.vehicle.nameTa} புக் ஆகிவிட்டது! டிரைவரைத் தேடுகிறோம்.`,
+          en: `${chosenQuote.vehicle.name} confirmed! Finding your driver.`,
+        }),
+        timestamp: nowLabel(),
+      });
+    } catch (err: any) {
+      appendMessages({
+        id: uid('ride_err'),
+        role: 'assistant',
+        kind: 'text',
+        text:
+          err?.message ||
+          pickCopy(aiLang, {
+            tanglish: 'Ride book aagala. Thirumba try pannunga.',
+            ta: 'ரைடு புக் ஆகவில்லை. மீண்டும் முயற்சிக்கவும்.',
+            en: 'Could not book right now. Please try again.',
+          }),
+        timestamp: nowLabel(),
+      });
+    } finally {
+      setBookingMessageId(null);
+    }
+  };
+
+  const showMultiStorePricing = async (lang: AiLang = aiLang) => {
+    setIsThinking(true);
+    try {
+      const summary = await fetchLiveMultiStoreSummary();
+      appendMessages({
+        id: uid('ms_info'),
+        role: 'assistant',
+        kind: 'multi_store_info',
+        multiStoreSummary: summary,
+        text: pickCopy(lang, {
+          tanglish: `Ore delivery-la ${summary.maxStores} stores varaikkum (+₹${summary.extraStopFee}/extra store):`,
+          ta: `ஒரே டெலிவரியில் ${summary.maxStores} கடைகள் வரை (+₹${summary.extraStopFee}/கூடுதல் கடை):`,
+          en: `Up to ${summary.maxStores} nearby stores in one delivery (+₹${summary.extraStopFee}/extra stop):`,
+        }),
+        timestamp: nowLabel(),
+      });
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const runLiveFoodSearch = async (query: string, lang: AiLang = aiLang, customIntro?: string) => {
+    setIsThinking(true);
+    try {
+      const { matches, liveStores: freshStores, liveItems: freshItems } = await searchLiveDishes(
+        query,
+        liveStores,
+        liveItems
+      );
+      if (freshStores.length > 0) setLiveStores(freshStores);
+      if (freshItems.length > 0) setLiveItems(freshItems);
+      setCatalogLoaded(true);
+
+      if (matches.length > 0) {
+        const uniqueHotels = new Set(matches.map((m) => m.store.name)).size;
+        setAwaitingField(null);
+        appendMessages({
+          id: uid('dishes'),
+          role: 'assistant',
+          kind: 'dish_results',
+          dishMatches: matches,
+          dishQuery: query,
+          text:
+            customIntro ||
+            pickCopy(lang, {
+              tanglish: `"${query}" ${uniqueHotels} open ${uniqueHotels === 1 ? 'hotel-la' : 'hotels-la'} irukku:`,
+              ta: `"${query}" ${uniqueHotels} திறந்த ஹோட்டலில் கிடைக்கிறது:`,
+              en: `Found "${query}" at ${uniqueHotels} open ${uniqueHotels === 1 ? 'store' : 'stores'}:`,
+            }),
+          timestamp: nowLabel(),
+        });
+      } else {
+        const suggested = getSuggestedLiveDishNames(freshItems);
+        setAwaitingField('dish');
+        appendMessages({
+          id: uid('dishes_empty'),
+          role: 'assistant',
+          kind: 'dish_results',
+          dishMatches: [],
+          dishQuery: query,
+          suggestedDishChips: suggested,
+          text:
+            freshItems.length === 0
+              ? pickCopy(lang, {
+                  tanglish: 'Ippo open stores menu edhuvum illa.',
+                  ta: 'தற்போது திறந்த கடைகள் எதுவும் இல்லை.',
+                  en: 'No active store menus right now.',
+                })
+              : pickCopy(lang, {
+                  tanglish: `"${query}" ippo illa. Live items keela paaru:`,
+                  ta: `"${query}" தற்போது இல்லை. கிடைக்கும் உணவுகள்:`,
+                  en: `"${query}" isn't available right now. Live items:`,
+                }),
+          timestamp: nowLabel(),
+        });
+      }
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const showOpenHotels = async (lang: AiLang = aiLang) => {
+    setIsThinking(true);
+    try {
+      const stores = liveStores.length > 0 ? liveStores : await CatalogService.fetchLiveStores();
+      setLiveStores(stores);
+      setCatalogLoaded(true);
+      appendMessages({
+        id: uid('stores_live'),
+        role: 'assistant',
+        kind: 'store_list',
+        storesList: stores.slice(0, 6),
+        text:
+          stores.length > 0
+            ? pickCopy(lang, {
+                tanglish: `${stores.length} open ${stores.length === 1 ? 'store' : 'stores'} ippo live:`,
+                ta: `தற்போது திறந்துள்ள ${stores.length} கடைகள்:`,
+                en: `${stores.length} open ${stores.length === 1 ? 'store' : 'stores'} right now:`,
+              })
+            : pickCopy(lang, {
+                tanglish: 'Ippo endha kadaiyum open-la illa.',
+                ta: 'தற்போது திறந்த கடைகள் இல்லை.',
+                en: 'No stores are open right now.',
+              }),
+        timestamp: nowLabel(),
+      });
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handlePlaceResolution = async (
+    query: string,
+    target: 'pickup' | 'drop',
+    lang: AiLang = aiLang,
+    vehicleHint?: string | null
+  ) => {
+    const candidates = await resolveNearbyPlaces(query, pois);
+    if (candidates.length === 0) {
+      const nearby = getNearbyVillageSuggestions(pois, target === 'drop' ? ridePickup?.name : rideDrop?.name, 4);
+      setAwaitingField(target);
+      appendMessages({
+        id: uid('place_not_found'),
+        role: 'assistant',
+        kind: 'place_picker',
+        pickerTarget: target,
+        pickerMode: 'villages',
+        showLocationButtons: true,
+        placeOptions: nearby,
+        text: pickCopy(lang, {
+          tanglish: `"${query}" kidaikkala. Map-la select pannunga:`,
+          ta: `"${query}" கிடைக்கவில்லை. மேப்பில் தேர்வு செய்:`,
+          en: `Couldn't find "${query}". Pick it on the map:`,
+        }),
+        timestamp: nowLabel(),
+      });
+      return;
+    }
+
+    const top = candidates[0];
+    const needsDisambiguation = shouldShowPlacePicker(query, candidates);
+
+    if (!needsDisambiguation) {
+      if (target === 'pickup') {
+        if (!top.inZone) {
+          promptForPickup(
+            lang,
+            pickCopy(lang, {
+              tanglish: `${top.name} (${top.distanceFromZoneKm} km) ${ZONE_RADIUS_KM} km zone-ku veliya irukku. Vera pickup select pannunga:`,
+              ta: `${top.name} (${top.distanceFromZoneKm} கி.மீ) எல்லைக்கு வெளியே உள்ளது. வேறு பிக்கப் தேர்வு செய்:`,
+              en: `${top.name} (${top.distanceFromZoneKm} km) is outside the ${ZONE_RADIUS_KM} km pickup zone. Choose nearby:`,
+            })
+          );
+          return;
+        }
+        setRidePickup(top);
+        if (rideDrop) await finalizeRideProposal(top, rideDrop, lang, vehicleHint);
+        else promptForDrop(top, lang);
+      } else {
+        setRideDrop(top);
+        if (ridePickup) await finalizeRideProposal(ridePickup, top, lang, vehicleHint);
+        else {
+          promptForPickup(
+            lang,
+            pickCopy(lang, {
+              tanglish: `Drop: ${top.name}. Enga pick pannanum?`,
+              ta: `டிராப்: ${top.name}. எங்க பிக்கப் பண்ணணும்?`,
+              en: `Drop: ${top.name}. Where should we pick you up?`,
+            })
+          );
+        }
+      }
+      return;
+    }
+
+    setAwaitingField(target);
+    appendMessages({
+      id: uid('disambig'),
+      role: 'assistant',
+      kind: 'place_picker',
+      pickerTarget: target,
+      pickerMode: 'search_results',
+      showLocationButtons: false,
+      placeOptions: candidates,
+      text: pickCopy(lang, {
+        tanglish: `"${query}" — correct spot select pannunga:`,
+        ta: `"${query}" — சரியான இடத்தைத் தேர்வு செய்:`,
+        en: `Pick the exact spot for "${query}":`,
+      }),
+      timestamp: nowLabel(),
+    });
+  };
+
+  const handleSend = async (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean || isThinking) return;
+
+    // Auto-detect & mirror the user's exact language (Tanglish / Tamil / English) on every turn!
+    const detectedLang = detectMessageLanguage(clean, aiLang);
+    if (detectedLang !== aiLang) {
+      setAiLang(detectedLang);
+    }
+
+    setInputText('');
+    appendMessages({
+      id: uid('user'),
+      role: 'user',
+      text: clean,
+      timestamp: nowLabel(),
+    });
+
+    setIsThinking(true);
+    try {
+      const history = messages
+        .filter((m) => m.text)
+        .slice(-6)
+        .map((m) => ({ role: m.role, text: m.text }));
+
+      const ai = await analyzeUserMessage({
+        message: clean,
+        lang: detectedLang,
+        awaitingField,
+        currentPickup: ridePickup?.name,
+        currentDrop: rideDrop?.name,
+        pois,
+        liveStores,
+        liveItems,
+        history,
+      });
+
+      if (ai.vehicleHint) setPreferredVehicleId(ai.vehicleHint);
+
+      if (ai.intent === 'multi_store_info') {
+        setIsThinking(false);
+        await showMultiStorePricing(detectedLang);
+        return;
+      }
+
+      if (ai.useGpsPickup) {
+        setIsThinking(false);
+        await handleGpsLocation(awaitingField === 'drop' ? 'drop' : 'pickup', detectedLang);
+        return;
+      }
+
+      // Single-message route ("Puliyampatti to Annur")
+      if (ai.pickupQuery && ai.dropQuery) {
+        const [pickupMatches, dropMatches] = await Promise.all([
+          resolveNearbyPlaces(ai.pickupQuery, pois),
+          resolveNearbyPlaces(ai.dropQuery, pois),
+        ]);
+
+        const bestPickup = pickupMatches[0];
+        const bestDrop = dropMatches[0];
+
+        if (bestPickup && bestDrop) {
+          if (shouldShowPlacePicker(ai.dropQuery, dropMatches)) {
+            setRidePickup(bestPickup);
+            setAwaitingField('drop');
+            setIsThinking(false);
+            appendMessages({
+              id: uid('route_drop_disambig'),
+              role: 'assistant',
+              kind: 'place_picker',
+              pickerTarget: 'drop',
+              pickerMode: 'search_results',
+              showLocationButtons: false,
+              placeOptions: dropMatches,
+              text: pickCopy(detectedLang, {
+                tanglish: `${ai.dropQuery} — correct drop select pannunga:`,
+                ta: `${ai.dropQuery} — சரியான டிராப் இடத்தைத் தேர்வு செய்:`,
+                en: `Pick the exact drop for "${ai.dropQuery}":`,
+              }),
+              timestamp: nowLabel(),
+            });
+            return;
+          }
+          setIsThinking(false);
+          await finalizeRideProposal(bestPickup, bestDrop, detectedLang, ai.vehicleHint);
+          return;
+        }
+        if (bestPickup && !bestDrop) {
+          setRidePickup(bestPickup);
+          setIsThinking(false);
+          promptForDrop(
+            bestPickup,
+            detectedLang,
+            pickCopy(detectedLang, {
+              tanglish: `"${ai.dropQuery}" kidaikkala. Enga poganum?`,
+              ta: `"${ai.dropQuery}" கிடைக்கவில்லை. எங்கே போகணும்?`,
+              en: `Couldn't find "${ai.dropQuery}". Where are you heading?`,
+            })
+          );
+          return;
+        }
+        if (!bestPickup && bestDrop) {
+          setRideDrop(bestDrop);
+          setIsThinking(false);
+          promptForPickup(
+            detectedLang,
+            pickCopy(detectedLang, {
+              tanglish: `Drop: ${bestDrop.name}. Enga pick pannanum?`,
+              ta: `டிராப்: ${bestDrop.name}. எங்க பிக்கப் பண்ணணும்?`,
+              en: `Drop: ${bestDrop.name}. Where should we pick you up?`,
+            })
+          );
+          return;
+        }
+      }
+
+      if (ai.intent === 'set_pickup' && ai.pickupQuery) {
+        setIsThinking(false);
+        await handlePlaceResolution(ai.pickupQuery, 'pickup', detectedLang, ai.vehicleHint);
+        return;
+      }
+
+      if (ai.intent === 'set_drop' && ai.dropQuery) {
+        setIsThinking(false);
+        await handlePlaceResolution(ai.dropQuery, 'drop', detectedLang, ai.vehicleHint);
+        return;
+      }
+
+      if (ai.intent === 'ride_booking') {
+        setIsThinking(false);
+        if (ridePickup && !rideDrop) promptForDrop(ridePickup, detectedLang);
+        else promptForPickup(detectedLang);
+        return;
+      }
+
+      if (ai.intent === 'restaurant_list') {
+        setIsThinking(false);
+        await showOpenHotels(detectedLang);
+        return;
+      }
+
+      if (ai.intent === 'food_search') {
+        if (!ai.dishQuery) {
+          setIsThinking(false);
+          const suggested = getSuggestedLiveDishNames(liveItems);
+          setAwaitingField('dish');
+          appendMessages({
+            id: uid('ask_dish'),
+            role: 'assistant',
+            kind: 'dish_results',
+            dishMatches: [],
+            suggestedDishChips: suggested,
+            text: pickCopy(detectedLang, {
+              tanglish: 'Enna food / grocery venum?',
+              ta: 'என்ன உணவு / மளிகை வேண்டும்?',
+              en: 'What would you like to order?',
+            }),
+            hint: voiceTypeHint(detectedLang),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+        setIsThinking(false);
+        await runLiveFoodSearch(ai.dishQuery, detectedLang);
+        return;
+      }
+
+      if (ai.intent === 'greeting') {
+        setIsThinking(false);
+        appendMessages({
+          id: uid('greet'),
+          role: 'assistant',
+          kind: 'welcome',
+          text: pickCopy(detectedLang, {
+            tanglish: 'Enna help venum?',
+            ta: 'என்ன உதவி வேண்டும்?',
+            en: 'How can I help today?',
+          }),
+          timestamp: nowLabel(),
+        });
+        return;
+      }
+
+      // General query -> check live dishes first, then live map places
+      if (ai.dishQuery) {
+        const { matches, liveStores: freshStores, liveItems: freshItems } = await searchLiveDishes(
+          ai.dishQuery,
+          liveStores,
+          liveItems
+        );
+        if (freshStores.length > 0) setLiveStores(freshStores);
+        if (freshItems.length > 0) setLiveItems(freshItems);
+        if (matches.length > 0) {
+          setIsThinking(false);
+          appendMessages({
+            id: uid('gen_dish'),
+            role: 'assistant',
+            kind: 'dish_results',
+            dishMatches: matches,
+            dishQuery: ai.dishQuery,
+            text: pickCopy(detectedLang, {
+              tanglish: `"${ai.dishQuery}" live-aa irukku:`,
+              ta: `"${ai.dishQuery}" இப்போது கிடைக்கிறது:`,
+              en: `"${ai.dishQuery}" is available now:`,
+            }),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+
+        const placeCandidates = await resolveNearbyPlaces(ai.dishQuery, pois);
+        if (placeCandidates.length > 0) {
+          setIsThinking(false);
+          await handlePlaceResolution(ai.dishQuery, 'drop', detectedLang, ai.vehicleHint);
+          return;
+        }
+      }
+
+      setIsThinking(false);
+      appendMessages({
+        id: uid('guide'),
+        role: 'assistant',
+        kind: 'welcome',
+        text: pickCopy(detectedLang, {
+          tanglish: 'Ride route illa dish name sollunga.',
+          ta: 'ரைடு இடம் அல்லது உணவு பெயரைச் சொல்லுங்கள்.',
+          en: 'Tell me a destination or dish name.',
+        }),
+        timestamp: nowLabel(),
+      });
+    } catch {
+      setIsThinking(false);
+      appendMessages({
+        id: uid('err'),
+        role: 'assistant',
+        kind: 'text',
+        text: pickCopy(detectedLang, {
+          tanglish: 'Chinna issue. Thirumba try pannunga.',
+          ta: 'சிறிய சிக்கல். மீண்டும் முயற்சிக்கவும்.',
+          en: 'Something went wrong. Please try again.',
+        }),
+        timestamp: nowLabel(),
+      });
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (!speechSupported) return;
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const rec = new SpeechRec();
+      rec.lang = aiLang === 'ta' ? 'ta-IN' : 'en-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => setIsListening(true);
+      rec.onend = () => setIsListening(false);
+      rec.onerror = () => setIsListening(false);
+      rec.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript;
+        if (transcript && typeof transcript === 'string') {
+          setIsListening(false);
+          handleSend(transcript);
+        }
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const handleStartRideFlow = () => {
+    setRidePickup(null);
+    setRideDrop(null);
+    promptForPickup(aiLang);
+  };
+
+  const handleStartFoodFlow = async () => {
+    let itemsPool = liveItems;
+    if (!catalogLoaded || itemsPool.length === 0) {
+      setIsThinking(true);
+      const [storesData, itemsData] = await Promise.all([
+        CatalogService.fetchLiveStores(),
+        CatalogService.fetchLiveItems(),
+      ]);
+      setLiveStores(storesData);
+      setLiveItems(itemsData);
+      setCatalogLoaded(true);
+      itemsPool = itemsData;
+      setIsThinking(false);
+    }
+    const suggested = getSuggestedLiveDishNames(itemsPool);
+    setAwaitingField('dish');
+    appendMessages({
+      id: uid('start_food'),
+      role: 'assistant',
+      kind: 'dish_results',
+      dishMatches: [],
+      suggestedDishChips: suggested,
+      text: pickCopy(aiLang, {
+        tanglish: 'Enna food / grocery venum?',
+        ta: 'என்ன உணவு / மளிகை வேண்டும்?',
+        en: 'What would you like to order?',
+      }),
+      hint: voiceTypeHint(aiLang),
+      timestamp: nowLabel(),
+    });
+  };
+
+  const getCartQty = (itemId: string): number => {
+    const found = cartItems.find((ci) => ci.item.id === itemId);
+    return found ? found.quantity : 0;
+  };
+
+  const inputPlaceholder =
+    awaitingField === 'pickup'
+      ? pickCopy(aiLang, {
+          tanglish: 'Pickup spot type pannunga...',
+          ta: 'பிக்கப் இடம்...',
+          en: 'Type pickup spot...',
+        })
+      : awaitingField === 'drop'
+      ? pickCopy(aiLang, {
+          tanglish: 'Drop spot type pannunga...',
+          ta: 'டிராப் இடம்...',
+          en: 'Type drop destination...',
+        })
+      : awaitingField === 'dish'
+      ? pickCopy(aiLang, {
+          tanglish: 'Dish / item name...',
+          ta: 'உணவு / பொருள் பெயர்...',
+          en: 'Search dish or grocery...',
+        })
+      : pickCopy(aiLang, {
+          tanglish: 'Type or speak (Tanglish / தமிழ் / Eng)...',
+          ta: 'தமிழ் / Tanglish / English-ல் கேளுங்கள்...',
+          en: 'Ask in English, Tanglish, or Tamil...',
+        });
+
+  const showRideStepBar = Boolean(ridePickup || rideDrop || awaitingField === 'pickup' || awaitingField === 'drop');
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="chat-modal-sheet" onClick={e => e.stopPropagation()}>
-        {/* Chat Header */}
-        <div className="chat-modal-header">
-          <div className="chat-agent-info">
-            <div className="agent-avatar-wrap">
-              <Bot size={20} color="#fff" />
-              <span className="online-indicator" />
+    <div className="modal-backdrop qai-backdrop" onClick={onClose}>
+      <div
+        className="qai-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="qai-sheet-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="qai-ambient-glow" aria-hidden="true" />
+        <div className="qai-grabber" aria-hidden="true" />
+
+        {/* ── Frosted Concierge Header (NO language switcher clutter!) ── */}
+        <header className="qai-header">
+          <div className="qai-header-brand">
+            <div className="qai-brand-mark" aria-hidden="true">
+              <Zap size={17} strokeWidth={2.6} fill="#FFFFFF" />
             </div>
-            <div>
-              <h3>Quickora Helpdesk</h3>
-              <span className="agent-sub">Always online • Instant resolution</span>
+            <div className="qai-title-col">
+              <h2 id="qai-sheet-title">Quickora Assistant</h2>
+              <span className="qai-subtitle">
+                <span className="qai-status-dot" aria-hidden="true" />
+                {pickCopy(aiLang, {
+                  tanglish: 'Puliyampatti · Live',
+                  ta: 'புளியம்பட்டி · நேரலை',
+                  en: 'Puliyampatti · Live',
+                })}
+              </span>
             </div>
           </div>
-          <button className="modal-close-icon" onClick={onClose}>
-            <X size={20} />
-          </button>
-        </div>
 
-        {/* Quick Help Prompts */}
-        <div className="chat-prompts-bar">
-          {quickPrompts.map((q, i) => (
-            <button key={i} className="prompt-pill" onClick={() => handleSend(q)}>
-              {q}
+          <div className="qai-header-actions">
+            <button
+              type="button"
+              className="qai-icon-btn"
+              onClick={handleReset}
+              aria-label="Start new conversation"
+              title="New conversation"
+            >
+              <RotateCcw size={16} aria-hidden="true" />
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              className="qai-icon-btn"
+              onClick={onClose}
+              aria-label="Close Quickora Assistant"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
 
-        {/* Messages Scroll Area */}
-        <div className="chat-messages-area">
-          {messages.map(m => (
-            <div key={m.id} className={'chat-bubble-row ' + m.sender}>
-              {m.sender !== 'user' && (
-                <div className="chat-avatar bot">
-                  <Bot size={15} />
+        {/* ── Contextual Ride Route Stepper ── */}
+        {showRideStepBar && (
+          <div className="qai-ride-stepper" aria-label="Ride booking progress">
+            <button
+              type="button"
+              className={`qai-step-chip ${ridePickup ? 'done' : awaitingField === 'pickup' ? 'active' : ''}`}
+              onClick={() => promptForPickup(aiLang)}
+            >
+              <span className="qai-step-dot pickup" aria-hidden="true" />
+              <span className="qai-step-text">
+                {ridePickup ? ridePickup.name : pickCopy(aiLang, { tanglish: 'Pickup', ta: 'பிக்கப்', en: 'Pickup' })}
+              </span>
+            </button>
+            <ArrowRight size={12} className="qai-step-arrow" aria-hidden="true" />
+            <button
+              type="button"
+              className={`qai-step-chip ${rideDrop ? 'done' : awaitingField === 'drop' ? 'active' : ''}`}
+              onClick={() => {
+                if (ridePickup) promptForDrop(ridePickup, aiLang);
+                else promptForPickup(aiLang);
+              }}
+            >
+              <span className="qai-step-dot drop" aria-hidden="true" />
+              <span className="qai-step-text">
+                {rideDrop ? rideDrop.name : pickCopy(aiLang, { tanglish: 'Drop', ta: 'டிராப்', en: 'Drop' })}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* ── Conversation Viewport ── */}
+        <div className="qai-messages" role="log" aria-live="polite">
+          {messages.map((m) => (
+            <div key={m.id} className={`qai-msg-group ${m.role}`}>
+              {/* 1. Ultra-Crisp 2-Option Premium Launchpad */}
+              {m.kind === 'welcome' ? (
+                <div className="qai-launchpad">
+                  <div className="qai-welcome-head">
+                    <h3>
+                      {pickCopy(aiLang, {
+                        tanglish: firstName ? `Vanakkam, ${firstName}` : 'Vanakkam',
+                        ta: firstName ? `வணக்கம், ${firstName}` : 'வணக்கம்',
+                        en: firstName ? `Hi, ${firstName}` : 'Welcome to Quickora',
+                      })}
+                    </h3>
+                    <p>{m.text}</p>
+                  </div>
+
+                  {/* ONLY 2 Rich Visual Premium-Icon Cards */}
+                  <div className="qai-premium-grid">
+                    <button type="button" className="qai-premium-card ride" onClick={handleStartRideFlow}>
+                      <PremiumRideEmblem />
+                      <span className="qai-premium-copy">
+                        <strong>
+                          {pickCopy(aiLang, {
+                            tanglish: 'Book Cab or Auto',
+                            ta: 'கேப் / ஆட்டோ புக்',
+                            en: 'Book Cab or Auto',
+                          })}
+                        </strong>
+                        <span>
+                          {pickCopy(aiLang, {
+                            tanglish: 'Bike · Auto · Cab',
+                            ta: 'பைக் · ஆட்டோ · கேப்',
+                            en: 'Bike · Auto · Cab',
+                          })}
+                        </span>
+                      </span>
+                      <span className="qai-premium-arrow" aria-hidden="true">
+                        <ChevronRight size={17} />
+                      </span>
+                    </button>
+
+                    <button type="button" className="qai-premium-card food" onClick={handleStartFoodFlow}>
+                      <PremiumFoodEmblem />
+                      <span className="qai-premium-copy">
+                        <strong>
+                          {pickCopy(aiLang, {
+                            tanglish: 'Order Food or Grocery',
+                            ta: 'உணவு / மளிகை ஆர்டர்',
+                            en: 'Order Food or Grocery',
+                          })}
+                        </strong>
+                        <span>
+                          {pickCopy(aiLang, {
+                            tanglish: '3 stores · +₹15/stop',
+                            ta: '3 கடைகள் · +₹15/கடை',
+                            en: 'Up to 3 stores · +₹15',
+                          })}
+                        </span>
+                      </span>
+                      <span className="qai-premium-arrow" aria-hidden="true">
+                        <ChevronRight size={17} />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className={`qai-bubble ${m.role}`}>
+                  <p>{m.text}</p>
+                  {m.hint && <span className="qai-bubble-hint">{m.hint}</span>}
+                  <span className="qai-time">{m.timestamp}</span>
                 </div>
               )}
-              <div className="chat-bubble">
-                <p className="bubble-text">{m.text}</p>
-                <span className="bubble-time">{m.timestamp}</span>
-              </div>
-              {m.sender === 'user' && (
-                <div className="chat-avatar user">
-                  <User size={15} />
+
+              {/* 2. Crisp Pickup / Drop Action Card (GPS + Map Select + Compact Villages / Live Map Results) */}
+              {m.kind === 'place_picker' && m.pickerTarget && (
+                <div className="qai-card qai-place-card">
+                  {m.showLocationButtons && (
+                    <div className="qai-loc-btn-grid">
+                      <button
+                        type="button"
+                        className="qai-loc-action-btn gps"
+                        onClick={() => handleGpsLocation(m.pickerTarget!, aiLang)}
+                        disabled={isLocatingGps}
+                      >
+                        <span className="qai-loc-action-ic gps" aria-hidden="true">
+                          <LocateFixed size={16} />
+                        </span>
+                        <span>
+                          {isLocatingGps
+                            ? pickCopy(aiLang, { tanglish: 'GPS...', ta: 'GPS...', en: 'Locating...' })
+                            : pickCopy(aiLang, {
+                                tanglish: 'Unga GPS Location',
+                                ta: 'என் GPS இடம்',
+                                en: 'My GPS Location',
+                              })}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="qai-loc-action-btn map"
+                        onClick={() => setMapPickerTarget(m.pickerTarget!)}
+                      >
+                        <span className="qai-loc-action-ic map" aria-hidden="true">
+                          <MapIcon size={16} />
+                        </span>
+                        <span>
+                          {pickCopy(aiLang, {
+                            tanglish: 'Map-la Select Pannu',
+                            ta: 'மேப்பில் தேர்வு செய்',
+                            en: 'Select on Map',
+                          })}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {m.placeOptions && m.placeOptions.length > 0 && (
+                    m.pickerMode === 'search_results' ? (
+                      <div className="qai-map-results-list">
+                        {m.placeOptions.map((place) => (
+                          <button
+                            key={`${place.name}_${place.lat}_${place.lng}`}
+                            type="button"
+                            className="qai-map-result-row"
+                            onClick={() => handleSelectPlaceOption(place, m.pickerTarget!, aiLang)}
+                          >
+                            <span className="qai-map-result-icon" aria-hidden="true">
+                              <MapPin size={15} />
+                            </span>
+                            <span className="qai-map-result-copy">
+                              <strong>{aiLang === 'ta' && place.nameTa ? place.nameTa : place.name}</strong>
+                              <span>{place.subtitle || place.address}</span>
+                            </span>
+                            <span className="qai-map-result-meta">
+                              <span className="qai-map-dist">{place.distanceFromZoneKm} km</span>
+                              <span className={`qai-source-tag ${place.source === 'ola_maps' ? 'map' : 'local'}`}>
+                                {place.source === 'ola_maps' ? 'Map' : 'Local'}
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="qai-village-grid">
+                        {m.placeOptions.map((place) => (
+                          <button
+                            key={`${place.name}_${place.lat}_${place.lng}`}
+                            type="button"
+                            className="qai-village-pill"
+                            onClick={() => handleSelectPlaceOption(place, m.pickerTarget!, aiLang)}
+                          >
+                            <MapPin size={12} className="qai-village-pin" aria-hidden="true" />
+                            <span>{aiLang === 'ta' && place.nameTa ? place.nameTa : place.name}</span>
+                            <span className="qai-village-dist">{place.distanceFromZoneKm} km</span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* 3. Live 5-Vehicle Ride Fare & 1-Tap Booking Card */}
+              {m.kind === 'ride_quote' && m.rideProposal && (() => {
+                const proposal = m.rideProposal;
+                const activeQuote =
+                  proposal.quotes.find((q) => q.vehicle.id === proposal.selectedVehicleId && q.allowed) ||
+                  proposal.quotes.find((q) => q.allowed);
+                const isBookingThis = bookingMessageId === m.id;
+
+                return (
+                  <div className="qai-card qai-ride-card">
+                    <div className="qai-route-summary">
+                      <div className="qai-route-row">
+                        <span className="qai-step-dot pickup" aria-hidden="true" />
+                        <div className="qai-route-text-col">
+                          <span className="qai-route-addr">{proposal.pickup.name}</span>
+                          {proposal.pickup.subtitle && (
+                            <span className="qai-route-sub">{proposal.pickup.subtitle}</span>
+                          )}
+                        </div>
+                        <button type="button" className="qai-inline-edit" onClick={() => promptForPickup(aiLang)}>
+                          {pickCopy(aiLang, { tanglish: 'Edit', ta: 'மாற்று', en: 'Edit' })}
+                        </button>
+                      </div>
+                      <div className="qai-route-row">
+                        <span className="qai-step-dot drop" aria-hidden="true" />
+                        <div className="qai-route-text-col">
+                          <span className="qai-route-addr">{proposal.drop.name}</span>
+                          <span className="qai-route-sub">
+                            {proposal.drop.subtitle || proposal.drop.address}
+                            {proposal.drop.source === 'ola_maps' ? ' · Map Verified' : ''}
+                          </span>
+                        </div>
+                        <button type="button" className="qai-inline-edit" onClick={() => promptForDrop(proposal.pickup, aiLang)}>
+                          {pickCopy(aiLang, { tanglish: 'Edit', ta: 'மாற்று', en: 'Edit' })}
+                        </button>
+                      </div>
+                      <div className="qai-route-meta">
+                        <span>
+                          <Navigation size={12} aria-hidden="true" /> {proposal.distanceKm} km
+                        </span>
+                        <span>
+                          <Clock size={12} aria-hidden="true" /> ~{proposal.durationMin} min
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="qai-vehicles-grid" role="radiogroup" aria-label="Choose ride vehicle">
+                      {proposal.quotes.map((q) => {
+                        const selected = q.vehicle.id === activeQuote?.vehicle.id;
+                        return (
+                          <button
+                            key={q.vehicle.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            disabled={!q.allowed}
+                            className={`qai-vehicle-tile ${selected ? 'selected' : ''} ${!q.allowed ? 'disabled' : ''}`}
+                            onClick={() => handleSelectVehicleInMessage(m.id, q.vehicle.id)}
+                          >
+                            <img
+                              src={q.vehicle.image}
+                              alt=""
+                              aria-hidden="true"
+                              width={36}
+                              height={26}
+                              className="qai-vehicle-img"
+                            />
+                            <span className="qai-vehicle-name">
+                              {aiLang === 'ta' ? q.vehicle.nameTa : q.vehicle.name}
+                            </span>
+                            {q.allowed ? (
+                              <span className="qai-vehicle-fare">₹{q.fare}</span>
+                            ) : (
+                              <span className="qai-vehicle-limit">{q.disabledReason}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeQuote && (
+                      <button
+                        type="button"
+                        className="qai-primary-btn"
+                        disabled={isBookingThis}
+                        onClick={() => handleBookRideFromCard(m.id, proposal)}
+                      >
+                        <span>
+                          {isBookingThis
+                            ? pickCopy(aiLang, {
+                                tanglish: 'Booking...',
+                                ta: 'புக் ஆகிறது...',
+                                en: 'Booking...',
+                              })
+                            : pickCopy(aiLang, {
+                                tanglish: `${activeQuote.vehicle.name} Book Pannu · ₹${activeQuote.fare}`,
+                                ta: `${activeQuote.vehicle.nameTa} புக் செய் · ₹${activeQuote.fare}`,
+                                en: `Book ${activeQuote.vehicle.name} · ₹${activeQuote.fare}`,
+                              })}
+                        </span>
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* 4. Booked Ride Confirmation + Live OTP */}
+              {m.kind === 'ride_booked' && m.bookedRide && (
+                <div className="qai-card qai-booked-card">
+                  <div className="qai-booked-top">
+                    <CheckCircle2 size={20} className="qai-booked-check" aria-hidden="true" />
+                    <div>
+                      <strong>
+                        {pickCopy(aiLang, {
+                          tanglish: 'Ride Confirmed',
+                          ta: 'ரைடு உறுதி செய்யப்பட்டது',
+                          en: 'Ride Confirmed',
+                        })}
+                      </strong>
+                      <span>
+                        {m.bookedRide.distance_km} km · ₹{Math.round(Number(m.bookedRide.fare || 0))}
+                      </span>
+                    </div>
+                    {m.bookedRide.otp_code && (
+                      <div className="qai-otp-pill">
+                        <span>OTP</span>
+                        <strong>{m.bookedRide.otp_code}</strong>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="qai-primary-btn"
+                    onClick={() => {
+                      onClose();
+                      onTrackRide?.();
+                    }}
+                  >
+                    <Navigation size={15} aria-hidden="true" />
+                    <span>
+                      {pickCopy(aiLang, {
+                        tanglish: 'Live Track Pannu',
+                        ta: 'லைவ் டிராக் செய்',
+                        en: 'Track Live Ride',
+                      })}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* 5. Multi-Store Delivery Fee Summary Card */}
+              {m.kind === 'multi_store_info' && m.multiStoreSummary && (() => {
+                const ms = m.multiStoreSummary;
+                return (
+                  <div className="qai-card qai-ms-card">
+                    <div className="qai-ms-tiers">
+                      <div className="qai-ms-tier">
+                        <span className="qai-ms-tier-stops">1 Store</span>
+                        <strong>₹{ms.baseFee}</strong>
+                        <span>{ms.includedKm} km</span>
+                      </div>
+                      <div className="qai-ms-tier highlight">
+                        <span className="qai-ms-tier-stops">2 Stores</span>
+                        <strong>₹{ms.baseFee + ms.extraStopFee}</strong>
+                        <span>{ms.includedKm + ms.extraStopIncludedKm} km</span>
+                      </div>
+                      <div className="qai-ms-tier">
+                        <span className="qai-ms-tier-stops">3 Stores</span>
+                        <strong>₹{ms.baseFee + ms.extraStopFee * 2}</strong>
+                        <span>{ms.includedKm + ms.extraStopIncludedKm * 2} km</span>
+                      </div>
+                    </div>
+                    <p className="qai-ms-footnote">
+                      Extra km: ₹{ms.perKmRate}/km · Max {ms.maxInterStoreKm} km · Min ₹{ms.minExtraStoreSubtotal} extra store.
+                    </p>
+                    <button type="button" className="qai-secondary-btn" onClick={() => showOpenHotels(aiLang)}>
+                      <StoreIcon size={14} aria-hidden="true" />
+                      <span>
+                        {pickCopy(aiLang, {
+                          tanglish: 'Open Stores Paaru',
+                          ta: 'திறந்த கடைகள்',
+                          en: 'Browse Open Stores',
+                        })}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {/* 6. Live Dish Results Card */}
+              {m.kind === 'dish_results' && (
+                <div className="qai-card qai-dishes-card">
+                  {m.dishMatches && m.dishMatches.length > 0 ? (
+                    <div className="qai-dish-list">
+                      {m.dishMatches.map(({ item, store }) => {
+                        const qty = getCartQty(item.id);
+                        return (
+                          <div key={item.id} className="qai-dish-row">
+                            <img
+                              src={item.imageUrl}
+                              alt={item.name}
+                              width={52}
+                              height={52}
+                              loading="lazy"
+                              className="qai-dish-thumb"
+                            />
+                            <div className="qai-dish-info">
+                              <div className="qai-dish-head">
+                                <span
+                                  className={`qai-diet-dot ${item.isVeg ? 'veg' : 'nonveg'}`}
+                                  aria-label={item.isVeg ? 'Vegetarian' : 'Non-vegetarian'}
+                                />
+                                <span className="qai-dish-name">
+                                  {aiLang === 'ta' && item.nameTa ? item.nameTa : item.name}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="qai-dish-store-link"
+                                onClick={() => {
+                                  onClose();
+                                  onSelectStore?.(store);
+                                }}
+                              >
+                                <StoreIcon size={11} aria-hidden="true" />
+                                <span>{store.name}</span>
+                                <span className="qai-dish-eta">· {store.deliveryTime}</span>
+                              </button>
+                              <div className="qai-dish-price-row">
+                                <strong className="qai-dish-price">₹{item.price}</strong>
+                                {item.originalPrice && item.originalPrice > item.price && (
+                                  <span className="qai-dish-mrp">₹{item.originalPrice}</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="qai-dish-actions">
+                              {qty > 0 ? (
+                                <div className="qai-qty-stepper" aria-label={`Quantity for ${item.name}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQuantity(item.id, -1)}
+                                    aria-label={`Decrease ${item.name}`}
+                                  >
+                                    <Minus size={13} aria-hidden="true" />
+                                  </button>
+                                  <span>{qty}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQuantity(item.id, 1)}
+                                    aria-label={`Increase ${item.name}`}
+                                  >
+                                    <Plus size={13} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="qai-add-btn"
+                                  onClick={() =>
+                                    addItem(item, store.name, store.category === 'grocery' ? 'grocery' : 'food', {
+                                      id: store.id,
+                                      name: store.name,
+                                      latitude: store.latitude,
+                                      longitude: store.longitude,
+                                      domain: store.category === 'grocery' ? 'grocery' : 'food',
+                                      address: store.address,
+                                      minOrder: store.minOrder,
+                                    })
+                                  }
+                                >
+                                  <Plus size={14} aria-hidden="true" />
+                                  <span>{aiLang === 'ta' ? 'சேர்' : 'Add'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    m.suggestedDishChips &&
+                    m.suggestedDishChips.length > 0 && (
+                      <div className="qai-village-grid">
+                        {m.suggestedDishChips.map((dishName) => (
+                          <button
+                            key={dishName}
+                            type="button"
+                            className="qai-chip"
+                            onClick={() => handleSend(dishName)}
+                          >
+                            <UtensilsCrossed size={12} aria-hidden="true" />
+                            <span>{dishName}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* 7. Open Hotels / Stores List */}
+              {m.kind === 'store_list' && m.storesList && m.storesList.length > 0 && (
+                <div className="qai-card qai-stores-card">
+                  {m.storesList.map((store) => (
+                    <button
+                      key={store.id}
+                      type="button"
+                      className="qai-store-row"
+                      onClick={() => {
+                        onClose();
+                        onSelectStore?.(store);
+                      }}
+                    >
+                      <img src={store.imageUrl} alt={store.name} width={44} height={44} className="qai-store-thumb" />
+                      <div className="qai-store-meta">
+                        <strong>{store.name}</strong>
+                        <span>
+                          <Star size={11} aria-hidden="true" /> {store.rating.toFixed(1)} · {store.deliveryTime} ·{' '}
+                          {store.distanceKm} km
+                        </span>
+                      </div>
+                      <ChevronRight size={16} className="qai-store-arrow" aria-hidden="true" />
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           ))}
+
+          {isThinking && (
+            <div className="qai-thinking-pill" role="status" aria-label="Searching live data">
+              <span className="qai-dot-pulse" />
+              <span className="qai-dot-pulse" />
+              <span className="qai-dot-pulse" />
+            </div>
+          )}
+
+          <div ref={scrollEndRef} />
         </div>
 
-        {/* Input Footer */}
+        {/* ── Live Cart Sticky Bar ── */}
+        {totalItems > 0 && (
+          <div className="qai-cart-bar">
+            <div className="qai-cart-info" role="status" aria-atomic="true">
+              <ShoppingBag size={15} aria-hidden="true" />
+              <span>
+                {totalItems} {totalItems === 1 ? 'item' : 'items'}
+                {cartStores.length > 1 ? ` · ${cartStores.length} stores` : ''} · ₹{Math.round(cartTotal)}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="qai-cart-cta"
+              onClick={() => {
+                onClose();
+                setCartOpen(true);
+              }}
+            >
+              <span>{pickCopy(aiLang, { tanglish: 'Cart & Order', ta: 'கூடை & ஆர்டர்', en: 'View Cart' })}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* ── Minimal Architectural Composer ── */}
         <form
-          className="chat-input-bar"
-          onSubmit={e => {
+          className="qai-composer"
+          onSubmit={(e) => {
             e.preventDefault();
             handleSend(inputText);
           }}
         >
+          <label htmlFor="qai-chat-input" className="qai-sr-only">
+            Message Quickora Assistant
+          </label>
           <input
+            id="qai-chat-input"
+            name="qai-message"
             type="text"
-            placeholder="Type your message or question..."
+            inputMode="search"
+            enterKeyHint="send"
+            placeholder={inputPlaceholder}
             value={inputText}
-            onChange={e => setInputText(e.target.value)}
+            onChange={(e) => setInputText(e.target.value)}
+            disabled={isThinking}
           />
-          <button type="submit" className="send-msg-btn" disabled={!inputText.trim()}>
-            <Send size={18} />
+
+          {speechSupported && (
+            <button
+              type="button"
+              className={`qai-mic-btn ${isListening ? 'listening' : ''}`}
+              onClick={toggleVoiceInput}
+              aria-label={isListening ? 'Stop voice input' : 'Voice input'}
+              aria-pressed={isListening}
+            >
+              {isListening ? <MicOff size={17} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}
+            </button>
+          )}
+
+          <button
+            type="submit"
+            className="qai-send-btn"
+            disabled={!inputText.trim() || isThinking}
+            aria-label="Send message"
+          >
+            <Send size={17} aria-hidden="true" />
           </button>
         </form>
+
+        {!user && (
+          <div className="qai-auth-note">
+            <AlertCircle size={13} aria-hidden="true" />
+            <span>Sign in to confirm rides &amp; orders</span>
+          </div>
+        )}
+
+        {/* ── Inline Full-Sheet Quickora Map Pin Picker ── */}
+        {mapPickerTarget && (
+          <AiInlineMapPicker
+            target={mapPickerTarget}
+            lang={aiLang}
+            initialCoords={
+              mapPickerTarget === 'pickup' && ridePickup
+                ? { lat: ridePickup.lat, lng: ridePickup.lng }
+                : mapPickerTarget === 'drop' && rideDrop
+                ? { lat: rideDrop.lat, lng: rideDrop.lng }
+                : ridePickup
+                ? { lat: ridePickup.lat, lng: ridePickup.lng }
+                : null
+            }
+            pois={pois}
+            onCancel={() => setMapPickerTarget(null)}
+            onConfirm={(place) => {
+              const t = mapPickerTarget;
+              setMapPickerTarget(null);
+              handleSelectPlaceOption(place, t, aiLang);
+            }}
+          />
+        )}
       </div>
     </div>
   );

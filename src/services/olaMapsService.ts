@@ -224,7 +224,7 @@ class OlaMapsService {
     }
 
     const requestPromise = (async (): Promise<PlaceDetails | null> => {
-      if (this.apiKey && !placeId.startsWith('nom_')) {
+      if (this.apiKey && !placeId.startsWith('nom_') && !placeId.startsWith('ph_')) {
         try {
           this.stats.networkRequestsSent++;
           const url = `${OLA_BASE_URL}/places/v1/details?place_id=${encodeURIComponent(
@@ -331,27 +331,37 @@ class OlaMapsService {
     }
   }
 
-  private async fallbackSearch(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
+  private async fetchNominatim(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
-          query
-        )}&format=json&addressdetails=1&limit=6&countrycodes=in`,
-        {
-          headers: { 'User-Agent': 'QuickoraWeb/1.0', 'Accept-Language': 'en' },
-          signal,
-        }
-      );
+      // Soft-bias Nominatim results around Punjai Puliyampatti / Erode / Coimbatore (76.55..77.75, 10.85..11.75)
+      // bounded=0 allows regional cities like Coimbatore/Tiruppur/Salem while ranking nearby Tamil Nadu spots first
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+        query
+      )}&format=json&addressdetails=1&limit=10&countrycodes=in&viewbox=76.55,11.75,77.75,10.85&bounded=0`;
+      const res = await fetch(url, {
+        headers: { 'Accept-Language': 'en' },
+        signal,
+      });
       if (res.ok) {
         const data = await res.json();
-        return (data || []).map((item: any) => ({
-          placeId: `nom_${item.place_id || item.osm_id}`,
-          description: item.display_name,
-          mainText: item.name || item.display_name.split(',')[0],
-          secondaryText: item.display_name.split(',').slice(1, 3).join(',').trim(),
-          lat: parseFloat(item.lat),
-          lng: parseFloat(item.lon),
-        }));
+        return (data || []).map((item: any) => {
+          const parts = String(item.display_name || '')
+            .split(',')
+            .map((s: string) => s.trim())
+            .filter(Boolean);
+          const mainText = item.name || parts[0] || query;
+          const secondaryParts = parts
+            .filter((p) => p.toLowerCase() !== mainText.toLowerCase() && !/^\d{6}$/.test(p) && p.toLowerCase() !== 'india')
+            .slice(0, 3);
+          return {
+            placeId: `nom_${item.place_id || item.osm_id}`,
+            description: item.display_name || mainText,
+            mainText,
+            secondaryText: secondaryParts.join(', '),
+            lat: parseFloat(item.lat),
+            lng: parseFloat(item.lon),
+          };
+        });
       }
     } catch {
       // Ignored
@@ -359,12 +369,147 @@ class OlaMapsService {
     return [];
   }
 
+  private async fetchPhoton(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
+    try {
+      // Komoot Photon (free OpenStreetMap fuzzy geocoder) with live location bias centered on Punjai Puliyampatti
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=${ZONE_CENTER.lat}&lon=${
+        ZONE_CENTER.lng
+      }&limit=10&lang=en`;
+      const res = await fetch(url, {
+        headers: { 'Accept-Language': 'en' },
+        signal,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const features = Array.isArray(data?.features) ? data.features : [];
+        const results: PlacePrediction[] = [];
+        for (let i = 0; i < features.length; i++) {
+          const f = features[i];
+          const coords = f?.geometry?.coordinates;
+          const props = f?.properties || {};
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const lng = Number(coords[0]);
+          const lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+          // Restrict to India
+          const cc = String(props.countrycode || '').toUpperCase();
+          const inIndiaBounds = lat >= 6.5 && lat <= 37.5 && lng >= 68.0 && lng <= 97.5;
+          if (cc && cc !== 'IN') continue;
+          if (!cc && !inIndiaBounds) continue;
+
+          const mainText = String(
+            props.name || props.street || props.locality || props.district || props.city || query
+          ).trim();
+          const metaParts = [props.street, props.locality, props.district, props.city, props.county, props.state]
+            .map((v) => (v ? String(v).trim() : ''))
+            .filter(Boolean);
+          const uniqueMeta: string[] = [];
+          for (const part of metaParts) {
+            if (part.toLowerCase() === mainText.toLowerCase()) continue;
+            if (!uniqueMeta.some((u) => u.toLowerCase() === part.toLowerCase())) {
+              uniqueMeta.push(part);
+            }
+          }
+          const secondaryText = uniqueMeta.slice(0, 3).join(', ') || 'Tamil Nadu';
+          results.push({
+            placeId: `ph_${props.osm_id || i}_${lat.toFixed(4)}`,
+            description: [mainText, ...uniqueMeta, props.country || 'India'].filter(Boolean).join(', '),
+            mainText,
+            secondaryText,
+            lat,
+            lng,
+          });
+        }
+        return results;
+      }
+    } catch {
+      // Ignored
+    }
+    return [];
+  }
+
+  private approxKmFromZone(lat: number, lng: number): number {
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat - ZONE_CENTER.lat);
+    const dLng = toRad(lng - ZONE_CENTER.lng);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(ZONE_CENTER.lat)) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  private mergePredictions(lists: PlacePrediction[][], rawQuery: string): PlacePrediction[] {
+    const allowDistantCity = /\b(chennai|madurai|bangalore|bengaluru|trichy|hosur|kochi|ernakulam|mysore|mysuru|hyderabad|mumbai|delhi)\b/i.test(
+      rawQuery
+    );
+    const merged: PlacePrediction[] = [];
+    const seenCoordKeys: Array<{ lat: number; lng: number }> = [];
+
+    for (const item of lists.flat()) {
+      if (item.lat == null || item.lng == null || !Number.isFinite(item.lat) || !Number.isFinite(item.lng)) {
+        continue;
+      }
+      const distKm = this.approxKmFromZone(item.lat, item.lng);
+      // Filter out irrelevant out-of-state noise (e.g. Nagpur 1554 km away) unless user explicitly searched a distant city
+      if (!allowDistantCity && distKm > 180) continue;
+
+      // Deduplicate only physically overlapping map pins (~150m), NEVER distinct places sharing a common name
+      const isNearDup = seenCoordKeys.some(
+        (p) => Math.abs(p.lat - item.lat!) < 0.0014 && Math.abs(p.lng - item.lng!) < 0.0014
+      );
+      if (isNearDup) continue;
+      seenCoordKeys.push({ lat: item.lat, lng: item.lng });
+      merged.push(item);
+    }
+
+    return merged.sort((a, b) => {
+      const dA = a.lat != null && a.lng != null ? this.approxKmFromZone(a.lat, a.lng) : 9999;
+      const dB = b.lat != null && b.lng != null ? this.approxKmFromZone(b.lat, b.lng) : 9999;
+      return dA - dB;
+    });
+  }
+
+  private async fallbackSearch(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
+    const [nomResults, photonResults] = await Promise.all([
+      this.fetchNominatim(query, signal),
+      this.fetchPhoton(query, signal),
+    ]);
+
+    let merged = this.mergePredictions([photonResults, nomResults], query);
+
+    // If raw landmark/compound query returned 0 regional Tamil Nadu results (e.g. "Bhavanisagar Dam"),
+    // retry cleanly with Tamil Nadu qualifier AND core place token ("Bhavanisagar")!
+    if (merged.length === 0) {
+      const retryQueries: string[] = [];
+      if (!/tamil\s*nadu/i.test(query)) {
+        retryQueries.push(`${query}, Tamil Nadu`);
+      }
+      const stripped = query
+        .replace(/\b(dam|reservoir|bus\s*stand|stop|junction|nagar|colony|road|street)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (stripped.length >= 3 && stripped.toLowerCase() !== query.toLowerCase()) {
+        retryQueries.push(stripped);
+      }
+
+      if (retryQueries.length > 0) {
+        const retrySets = await Promise.all(
+          retryQueries.flatMap((rq) => [this.fetchPhoton(rq, signal), this.fetchNominatim(rq, signal)])
+        );
+        merged = this.mergePredictions(retrySets, query);
+      }
+    }
+
+    return merged;
+  }
+
   private async fallbackReverseGeocode(lat: number, lng: number, signal?: AbortSignal): Promise<string> {
     try {
       const res = await fetch(
         `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
         {
-          headers: { 'User-Agent': 'QuickoraWeb/1.0', 'Accept-Language': 'en' },
+          headers: { 'Accept-Language': 'en' },
           signal,
         }
       );

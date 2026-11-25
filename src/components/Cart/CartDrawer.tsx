@@ -52,6 +52,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const {
     items,
     store,
+    stores,
+    storeGroups,
+    feeBreakdown,
+    multiStoreConfig,
     deliveryLocation,
     setDeliveryLocation,
     savedAddresses,
@@ -75,6 +79,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setIsOpen,
     setIsLocationModalOpen,
     removeItem,
+    removeStore,
     updateQuantity,
     clearCart,
   } = useCart();
@@ -164,8 +169,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const cleanPhone = phoneInput.replace(/\D/g, '');
   const isPhoneValid = cleanPhone.length === 10;
-  const storeMinOrder = store?.minOrder || 0;
-  const isMinOrderSatisfied = storeMinOrder === 0 || subtotal >= storeMinOrder;
+  const isMultiStore = storeGroups.length > 1;
+  const failedMinGroup = storeGroups.find((g) => !g.isMinSatisfied) || null;
+  const storeMinOrder = failedMinGroup ? failedMinGroup.minRequired : store?.minOrder || 0;
+  const isMinOrderSatisfied = !failedMinGroup;
   const canProceedToCheckout =
     items.length > 0 &&
     isPhoneValid &&
@@ -290,30 +297,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setPlacing(true);
       try {
         // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
-        const initialOrder = await CatalogService.placeOrder({
+        const initialOrder = await CatalogService.placeMultiStoreOrder({
           userId: user.id,
-          domain: items[0]?.domain || 'food',
-          storeId: store?.id,
-          storeName: store?.name || items[0]?.storeName,
-          items,
-          subtotal,
-          deliveryFee,
-          gst: gstAmount,
-          discount,
-          total,
+          storeGroups: storeGroups.map((g) => ({ store: g.store, items: g.items })),
           deliveryAddress: `${activeTagNormalized}: ${formattedSavedAddress}`,
           deliveryAddressId: selectedSavedAddress.id,
           deliveryLat: selectedSavedAddress.lat,
           deliveryLng: selectedSavedAddress.lng,
-          storeLat: store?.latitude,
-          storeLng: store?.longitude,
           customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
           customerPhone: cleanPhone,
           deliveryNotes,
           paymentMethod: 'upi',
           appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
           appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,
-          distanceKm,
+          appliedCouponStoreId: discount > 0 ? appliedCoupon?.store_id : undefined,
         });
 
         // 2. Call Edge Function cashfree-create-order
@@ -424,30 +421,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     // ── Cash on Delivery Path ───────────────────────────────────────────────
     setPlacing(true);
     try {
-      const order = await CatalogService.placeOrder({
+      const order = await CatalogService.placeMultiStoreOrder({
         userId: user.id,
-        domain: items[0]?.domain || 'food',
-        storeId: store?.id,
-        storeName: store?.name || items[0]?.storeName,
-        items,
-        subtotal,
-        deliveryFee,
-        gst: gstAmount,
-        discount,
-        total,
+        storeGroups: storeGroups.map((g) => ({ store: g.store, items: g.items })),
         deliveryAddress: `${activeTagNormalized}: ${formattedSavedAddress}`,
         deliveryAddressId: selectedSavedAddress.id,
         deliveryLat: selectedSavedAddress.lat,
         deliveryLng: selectedSavedAddress.lng,
-        storeLat: store?.latitude,
-        storeLng: store?.longitude,
         customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
         customerPhone: cleanPhone,
         deliveryNotes,
         paymentMethod: 'cod',
         appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
         appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,
-        distanceKm,
+        appliedCouponStoreId: discount > 0 ? appliedCoupon?.store_id : undefined,
       });
 
       confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
@@ -538,31 +525,79 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
             ) : (
               <div className="cart-scroll-content">
-                {/* Store Header Card matching Android restCard */}
-                <div className="cart-store-card">
-                  <div className="cart-store-icon-wrap">
-                    {isGrocery ? (
-                      <ShoppingBag size={20} color="#9E00B5" />
-                    ) : (
-                      <UtensilsCrossed size={20} color="#9E00B5" />
+                {/* Store Header / Multi-Store Route & Savings Banner */}
+                {isMultiStore ? (
+                  <div className="cart-ms-banner">
+                    <div className="cart-ms-banner-top">
+                      <span className="cart-ms-badge">
+                        <Sparkles size={13} aria-hidden="true" />
+                        <span>
+                          {lang === 'ta'
+                            ? `${storeGroups.length}-கடை கூட்டு டெலிவரி`
+                            : `${storeGroups.length}-Stop Multi-Store Delivery`}
+                        </span>
+                      </span>
+                      {feeBreakdown.multiStoreSavings > 0 && (
+                        <span className="cart-ms-save-pill">
+                          {lang === 'ta'
+                            ? `₹${Math.round(feeBreakdown.multiStoreSavings)} சேமிப்பு`
+                            : `Save ₹${Math.round(feeBreakdown.multiStoreSavings)}`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="cart-ms-route-line">
+                      {feeBreakdown.orderedStops.map((st, idx) => (
+                        <React.Fragment key={st.id}>
+                          <span className="cart-ms-stop-tag">
+                            {idx + 1}. {st.name}
+                          </span>
+                          <ArrowRight size={12} className="cart-ms-arrow" aria-hidden="true" />
+                        </React.Fragment>
+                      ))}
+                      <span className="cart-ms-stop-tag you">{lang === 'ta' ? 'நீங்கள்' : 'You'}</span>
+                    </div>
+                    <span className="cart-ms-route-meta">
+                      {feeBreakdown.optimalRouteKm} km optimal route • {feeBreakdown.deliveryTime}
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="cart-store-card">
+                      <div className="cart-store-icon-wrap">
+                        {isGrocery ? (
+                          <ShoppingBag size={20} color="#9E00B5" />
+                        ) : (
+                          <UtensilsCrossed size={20} color="#9E00B5" />
+                        )}
+                      </div>
+                      <div className="cart-store-info">
+                        <span className="cart-store-name">
+                          {store?.name || items[0]?.storeName || 'Quickora Merchant'}
+                        </span>
+                        <span className="cart-store-sub">
+                          {isGrocery ? 'Grocery Essentials' : 'Instant Food Delivery'} • {feeBreakdown.deliveryTime}
+                        </span>
+                      </div>
+                    </div>
+                    {multiStoreConfig.enabled && stores.length < multiStoreConfig.maxStores && (
+                      <div className="cart-ms-tip-pill">
+                        <Sparkles size={13} aria-hidden="true" />
+                        <span>
+                          {lang === 'ta'
+                            ? `அருகிலுள்ள மேலும் ${multiStoreConfig.maxStores - stores.length} கடைகளை +₹${multiStoreConfig.extraStopFee}/கடை கட்டணத்தில் இதே ஆர்டரில் சேர்க்கலாம்!`
+                            : `Add up to ${multiStoreConfig.maxStores - stores.length} more nearby stores in this order for just +₹${multiStoreConfig.extraStopFee}/stop!`}
+                        </span>
+                      </div>
                     )}
-                  </div>
-                  <div className="cart-store-info">
-                    <span className="cart-store-name">
-                      {store?.name || items[0]?.storeName || 'Quickora Merchant'}
-                    </span>
-                    <span className="cart-store-sub">
-                      {isGrocery ? 'Grocery Essentials' : 'Instant Food Delivery'} • ~20-25 mins
-                    </span>
-                  </div>
-                </div>
+                  </>
+                )}
 
                 {/* Offer Guidance / Savings Banner matching Android savingsBanner */}
                 {discount > 0 ? (
                   <div className="cart-savings-banner applied">
                     <Sparkles size={16} color="#9E00B5" />
                     <span className="cart-savings-txt">
-                      🎉 {lang === 'ta' ? `இந்த ஆர்டரில் ₹${discount} சேமிக்கிறீர்கள்!` : `You are saving ₹${discount} on this order!`}
+                      {lang === 'ta' ? `இந்த ஆர்டரில் ₹${discount} கூப்பன் தள்ளுபடி!` : `You are saving ₹${discount} with your coupon!`}
                     </span>
                   </div>
                 ) : (
@@ -574,84 +609,135 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 )}
 
-                {/* Items Section */}
+                {/* Items Section — Grouped cleanly per Store */}
                 <div className="cart-section-box">
                   <h4 className="cart-section-title">
-                    {lang === 'ta' ? 'கூடையில் உள்ளவை' : 'Items in Cart'}
+                    {isMultiStore
+                      ? lang === 'ta'
+                        ? `கூடையில் உள்ளவை (${storeGroups.length} கடைகள்)`
+                        : `Items in Cart (${storeGroups.length} Stores)`
+                      : lang === 'ta'
+                      ? 'கூடையில் உள்ளவை'
+                      : 'Items in Cart'}
                   </h4>
-                  <div className="cart-items-list">
-                    {items.map(cartItem => {
-                      const itemTotal = cartItem.item.price * cartItem.quantity;
-                      const hasDiscount = cartItem.item.originalPrice && cartItem.item.originalPrice > cartItem.item.price;
 
+                  <div className="cart-ms-groups">
+                    {storeGroups.map((group, groupIdx) => {
+                      const stopIndex = Math.max(
+                        1,
+                        feeBreakdown.orderedStops.findIndex((s) => s.id === group.store.id) + 1
+                      );
                       return (
-                        <div key={cartItem.item.id} className="cart-item-row">
-                          {/* Item Image with Fallback */}
-                          <div className="cart-item-img-wrap">
-                            {cartItem.item.imageUrl ? (
-                              <img
-                                src={cartItem.item.imageUrl}
-                                alt={cartItem.item.name}
-                                className="cart-item-img"
-                              />
-                            ) : (
-                              <div className="cart-item-img-placeholder">
-                                <UtensilsCrossed size={18} color="#94A3B8" />
+                        <div key={group.store.id} className={`cart-ms-group ${isMultiStore ? 'multi' : ''}`}>
+                          {isMultiStore && (
+                            <div className="cart-ms-group-head">
+                              <div className="cart-ms-group-title">
+                                <span className="cart-ms-stop-num">Stop {stopIndex || groupIdx + 1}</span>
+                                <strong>{group.store.name}</strong>
+                                <span className="cart-ms-domain-tag">
+                                  {group.store.domain === 'grocery' ? 'Grocery' : 'Food'}
+                                </span>
                               </div>
-                            )}
-                          </div>
+                              <div className="cart-ms-group-right">
+                                <span className="cart-ms-group-sub">₹{group.subtotal.toFixed(0)}</span>
+                                <button
+                                  type="button"
+                                  className="cart-ms-remove-store"
+                                  onClick={() => removeStore(group.store.id)}
+                                  aria-label={`Remove ${group.store.name}`}
+                                  title={`Remove ${group.store.name}`}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
-                          {/* Item Details */}
-                          <div className="cart-item-details">
-                            <div className="cart-veg-badge-wrap">
-                              <span
-                                className={'cart-veg-badge ' + (cartItem.item.isVeg ? 'veg' : 'non-veg')}
-                                title={cartItem.item.isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
-                              >
-                                <span className="cart-veg-dot" />
+                          {!group.isMinSatisfied && (
+                            <div className="cart-ms-min-warn">
+                              <AlertTriangle size={13} aria-hidden="true" />
+                              <span>
+                                {lang === 'ta'
+                                  ? `${group.store.name}-ல் இன்னும் ₹${Math.ceil(group.minRequired - group.subtotal)} சேர்க்கவும் (குறைந்தபட்சம் ₹${group.minRequired})`
+                                  : `Add ₹${Math.ceil(group.minRequired - group.subtotal)} more from ${group.store.name} (min ₹${group.minRequired})`}
                               </span>
                             </div>
-                            <span className="cart-item-name">{cartItem.item.name}</span>
-                            {cartItem.item.unit && (
-                              <span className="cart-item-unit">{cartItem.item.unit}</span>
-                            )}
-                            <div className="cart-item-price-wrap">
-                              <span className="cart-item-price">₹{itemTotal}</span>
-                              {hasDiscount && (
-                                <span className="cart-item-old-price">
-                                  ₹{(cartItem.item.originalPrice || 0) * cartItem.quantity}
-                                </span>
-                              )}
-                            </div>
-                          </div>
+                          )}
 
-                          {/* Stepper matching Android qtyRow */}
-                          <div className="cart-qty-stepper">
-                            <button
-                              className="cart-qty-btn"
-                              onClick={() => {
-                                if (cartItem.quantity === 1) {
-                                  removeItem(cartItem.item.id);
-                                } else {
-                                  updateQuantity(cartItem.item.id, -1);
-                                }
-                              }}
-                              aria-label="Decrease quantity"
-                            >
-                              {cartItem.quantity === 1 ? (
-                                <Trash2 size={13} color="#EF4444" />
-                              ) : (
-                                <Minus size={13} />
-                              )}
-                            </button>
-                            <span className="cart-qty-num">{cartItem.quantity}</span>
-                            <button
-                              className="cart-qty-btn"
-                              onClick={() => updateQuantity(cartItem.item.id, 1)}
-                              aria-label="Increase quantity"
-                            >
-                              <Plus size={13} />
-                            </button>
+                          <div className="cart-items-list">
+                            {group.items.map(cartItem => {
+                              const itemTotal = cartItem.item.price * cartItem.quantity;
+                              const hasDiscount = cartItem.item.originalPrice && cartItem.item.originalPrice > cartItem.item.price;
+
+                              return (
+                                <div key={cartItem.item.id} className="cart-item-row">
+                                  <div className="cart-item-img-wrap">
+                                    {cartItem.item.imageUrl ? (
+                                      <img
+                                        src={cartItem.item.imageUrl}
+                                        alt={cartItem.item.name}
+                                        className="cart-item-img"
+                                      />
+                                    ) : (
+                                      <div className="cart-item-img-placeholder">
+                                        <UtensilsCrossed size={18} color="#94A3B8" />
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="cart-item-details">
+                                    <div className="cart-veg-badge-wrap">
+                                      <span
+                                        className={'cart-veg-badge ' + (cartItem.item.isVeg ? 'veg' : 'non-veg')}
+                                        title={cartItem.item.isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
+                                      >
+                                        <span className="cart-veg-dot" />
+                                      </span>
+                                    </div>
+                                    <span className="cart-item-name">{cartItem.item.name}</span>
+                                    {cartItem.item.unit && (
+                                      <span className="cart-item-unit">{cartItem.item.unit}</span>
+                                    )}
+                                    <div className="cart-item-price-wrap">
+                                      <span className="cart-item-price">₹{itemTotal}</span>
+                                      {hasDiscount && (
+                                        <span className="cart-item-old-price">
+                                          ₹{(cartItem.item.originalPrice || 0) * cartItem.quantity}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="cart-qty-stepper">
+                                    <button
+                                      className="cart-qty-btn"
+                                      onClick={() => {
+                                        if (cartItem.quantity === 1) {
+                                          removeItem(cartItem.item.id);
+                                        } else {
+                                          updateQuantity(cartItem.item.id, -1);
+                                        }
+                                      }}
+                                      aria-label="Decrease quantity"
+                                    >
+                                      {cartItem.quantity === 1 ? (
+                                        <Trash2 size={13} color="#EF4444" />
+                                      ) : (
+                                        <Minus size={13} />
+                                      )}
+                                    </button>
+                                    <span className="cart-qty-num">{cartItem.quantity}</span>
+                                    <button
+                                      className="cart-qty-btn"
+                                      onClick={() => updateQuantity(cartItem.item.id, 1)}
+                                      aria-label="Increase quantity"
+                                    >
+                                      <Plus size={13} />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -1010,15 +1096,40 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     )}
 
                     <div className="cart-receipt-row">
-                      <span className="cart-receipt-label">{t('cart.delivery_fee')}</span>
-                      <span className="cart-receipt-val">
-                        {deliveryFee === 0 ? t('cart.free') : `₹${deliveryFee.toFixed(2)}`}
+                      <span className="cart-receipt-label">
+                        {t('cart.delivery_fee')} ({feeBreakdown.primaryIncludedKm} km base)
                       </span>
+                      <span className="cart-receipt-val">₹{feeBreakdown.primaryBaseFee.toFixed(2)}</span>
                     </div>
+
+                    {isMultiStore && feeBreakdown.extraStopFeeTotal > 0 && (
+                      <div className="cart-receipt-row">
+                        <span className="cart-receipt-label">
+                          Extra Store Pickup ({feeBreakdown.stopCount - 1} {feeBreakdown.stopCount - 1 === 1 ? 'stop' : 'stops'} · +{((feeBreakdown.stopCount - 1) * feeBreakdown.extraStopIncludedKm).toFixed(0)} km)
+                        </span>
+                        <span className="cart-receipt-val">+₹{feeBreakdown.extraStopFeeTotal.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                    {feeBreakdown.extraKm > 0 && (
+                      <div className="cart-receipt-row">
+                        <span className="cart-receipt-label muted">
+                          Extra Distance ({feeBreakdown.extraKm.toFixed(1)} km × ₹{feeBreakdown.perKmRate})
+                        </span>
+                        <span className="cart-receipt-val muted">+₹{feeBreakdown.extraDistanceFee.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                    {isMultiStore && feeBreakdown.multiStoreSavings > 0 && (
+                      <div className="cart-receipt-row discount">
+                        <span className="cart-receipt-label green">Multi-Store Delivery Savings</span>
+                        <span className="cart-receipt-val green">Saved ₹{feeBreakdown.multiStoreSavings.toFixed(0)}</span>
+                      </div>
+                    )}
 
                     {gstAmount > 0 && (
                       <div className="cart-receipt-row">
-                        <span className="cart-receipt-label muted">GST on Delivery (18%)</span>
+                        <span className="cart-receipt-label muted">GST on Delivery ({feeBreakdown.gstPercentage}%)</span>
                         <span className="cart-receipt-val muted">₹{gstAmount.toFixed(2)}</span>
                       </div>
                     )}
@@ -1036,11 +1147,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
 
                 {/* Minimum Order Warning matching Android minOrderWarning */}
-                {!isMinOrderSatisfied && (
+                {!isMinOrderSatisfied && failedMinGroup && (
                   <div className="cart-min-order-warning">
                     <AlertTriangle size={16} color="#B45309" />
                     <span className="cart-min-order-txt">
-                      Minimum order is ₹{storeMinOrder}. Add ₹{(storeMinOrder - subtotal).toFixed(2)} more to proceed.
+                      {isMultiStore
+                        ? `Minimum for ${failedMinGroup.store.name} is ₹${failedMinGroup.minRequired}. Add ₹${Math.ceil(failedMinGroup.minRequired - failedMinGroup.subtotal)} more to proceed.`
+                        : `Minimum order is ₹${storeMinOrder}. Add ₹${(storeMinOrder - subtotal).toFixed(2)} more to proceed.`}
                     </span>
                   </div>
                 )}
@@ -1291,7 +1404,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   )}
 
                   <div className="cart-receipt-row">
-                    <span className="cart-receipt-label">Delivery Fee (~{distanceKm.toFixed(1)} km)</span>
+                    <span className="cart-receipt-label">
+                      {isMultiStore
+                        ? `Multi-Store Delivery (${storeGroups.length} stops · ~${distanceKm.toFixed(1)} km)`
+                        : `Delivery Fee (~${distanceKm.toFixed(1)} km)`}
+                    </span>
                     <span className="cart-receipt-val">
                       {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee.toFixed(2)}`}
                     </span>
@@ -1402,13 +1519,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             {/* Delivery Partner Mini Card */}
             <div className="confirmation-delivery-card">
-              <div className="confirmation-delivery-icon">🛵</div>
+              <div className="confirmation-delivery-icon">
+                <ShoppingBag size={20} color="#9E00B5" aria-hidden="true" />
+              </div>
               <div className="confirmation-delivery-info">
                 <span className="confirmation-delivery-name">
-                  {placedOrder.driver_name || 'Murugan (Verified Quickora Partner)'}
+                  {placedOrder.driver_name || 'Assigning nearby Quickora Partner'}
                 </span>
                 <span className="confirmation-delivery-sub">
-                  Estimated Arrival: <strong>~{placedOrder.eta_mins || 22} mins</strong>
+                  Estimated Arrival: <strong>{feeBreakdown.deliveryTime}</strong>
                 </span>
               </div>
             </div>

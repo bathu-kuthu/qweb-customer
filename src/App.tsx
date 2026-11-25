@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Zap } from 'lucide-react';
 import { LanguageProvider } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider, useCart } from './context/CartContext';
@@ -74,6 +75,25 @@ export function AppContent() {
     return () => window.removeEventListener('storage', checkOrder);
   }, []);
 
+  // Automatically open Quickora Assistant (Tanglish default) right after login / app launch
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user?.id) {
+      try {
+        sessionStorage.removeItem('quickora_ai_auto_opened');
+      } catch {}
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('quickora_ai_auto_opened') !== '1') {
+        sessionStorage.setItem('quickora_ai_auto_opened', '1');
+        setChatModalOpen(true);
+      }
+    } catch {
+      setChatModalOpen(true);
+    }
+  }, [authLoading, user?.id]);
+
   const handleSelectStore = (store: Store) => {
     setActiveStoreForMenu(store);
     setIsViewingActiveOrder(false);
@@ -98,15 +118,19 @@ export function AppContent() {
     return (
       <div className="app-auth-splash">
         <div className="app-auth-splash-card">
-          <div className="auth-brand-badge">⚡ Quickora</div>
-          <div className="app-auth-spinner" />
+          <div className="auth-brand-badge">
+            <Zap size={14} aria-hidden="true" />
+            <span>Quickora</span>
+          </div>
+          <div className="app-auth-spinner" aria-hidden="true" />
           <p>Preparing your Quickora experience...</p>
         </div>
       </div>
     );
   }
 
-  if (!user) {
+  const hasValidUserPhone = Boolean(user?.phone && user.phone.replace(/\D/g, '').length >= 10);
+  if (!user || !hasValidUserPhone) {
     return <AuthModal isOpen={true} onClose={() => {}} isGate={true} />;
   }
 
@@ -284,6 +308,15 @@ export function AppContent() {
       <ChatModal
         isOpen={chatModalOpen}
         onClose={() => setChatModalOpen(false)}
+        onSelectStore={handleSelectStore}
+        onTrackRide={() => {
+          setChatModalOpen(false);
+          setIsViewingActiveOrder(false);
+          setActiveStoreForMenu(null);
+          setDomain('transport');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        openAuthModal={() => setAuthModalOpen(true)}
       />
 
       <TermsModal
@@ -316,12 +349,14 @@ export function AppContent() {
         isViewingActiveOrder={isViewingActiveOrder}
         activeOrder={activeOrder}
         offersModalOpen={offersModalOpen}
+        chatModalOpen={chatModalOpen}
         onNavigateHome={() => {
           setDomain('home');
           setActiveStoreForMenu(null);
           setIsViewingActiveOrder(false);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenChat={() => setChatModalOpen(true)}
         onOpenOffers={() => handleOpenOffers('all')}
         onNavigateOrders={() => {
           if (activeOrder && !isViewingActiveOrder) {

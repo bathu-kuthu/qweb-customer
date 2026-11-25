@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { normalizePhone10, useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { supabase } from '../../config/supabase';
 import { SavedAddressesModal } from './SavedAddressesModal';
@@ -55,6 +55,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   // Form states for Edit Profile
   const [newName, setNewName] = useState(user?.name || '');
   const [newEmail, setNewEmail] = useState(user?.email || '');
+  const [newPhone, setNewPhone] = useState(normalizePhone10(user?.phone) || '');
   const [updating, setUpdating] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -141,11 +142,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       return;
     }
 
+    const cleanPhone = normalizePhone10(newPhone);
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      showToast('Please enter a valid 10-digit mobile number.', 'error');
+      return;
+    }
+
     setUpdating(true);
     try {
       const ok = await updateProfile({
         name: cleanName,
         email: cleanEmail || undefined,
+        phone: cleanPhone,
       });
       if (ok) {
         showToast(t('profile.update_success'), 'success');
@@ -367,7 +375,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {user?.name || 'Guest User'}
                 </h3>
                 <span className="profile-user-phone">
-                  {user?.phone ? `+91 ${user.phone}` : 'No phone set'}
+                  {normalizePhone10(user?.phone) ? `+91 ${normalizePhone10(user?.phone)}` : 'No phone set'}
                 </span>
               </div>
 
@@ -376,6 +384,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 onClick={() => {
                   setNewName(user?.name || '');
                   setNewEmail(user?.email || '');
+                  setNewPhone(normalizePhone10(user?.phone) || '');
                   setEditModal(true);
                 }}
               >
@@ -500,6 +509,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 />
               </div>
               <div className="inner-form-group">
+                <label>{lang === 'ta' ? 'கைபேசி எண் (10 இலக்கம்)' : 'Mobile Number (10 digits)'}</label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  required
+                  placeholder="9876543210"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                />
+              </div>
+              <div className="inner-form-group">
                 <label>{lang === 'ta' ? 'மின்னஞ்சல்' : 'Email Address'}</label>
                 <input
                   type="email"
@@ -555,7 +576,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
               <div className="personal-info-item">
                 <Phone size={18} color="#9E00B5" />
-                <span>{user?.phone ? `+91 ${user.phone}` : '—'}</span>
+                <span>{normalizePhone10(user?.phone) ? `+91 ${normalizePhone10(user?.phone)}` : '—'}</span>
               </div>
               <div className="personal-info-item">
                 <Star size={18} color="#F59E0B" />

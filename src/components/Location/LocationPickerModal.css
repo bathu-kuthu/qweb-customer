@@ -958,3 +958,64 @@
   cursor: not-allowed;
   transform: none;
 }
+
+/* ── Mobile Guarantee: >= 52% Clean Map Viewport Across Every Phone Screen ── */
+@media (max-width: 640px) {
+  .location-picker-overlay {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .location-picker-modal {
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .location-modal-header {
+    padding: max(10px, env(safe-area-inset-top, 10px)) 14px 10px;
+  }
+
+  .location-modal-title {
+    font-size: 15.5px;
+  }
+
+  .location-modal-sub {
+    display: none;
+  }
+
+  .location-search-container {
+    padding: 8px 14px;
+  }
+
+  .location-search-input-box {
+    padding: 8px 12px;
+  }
+
+  .location-search-input {
+    font-size: 16px;
+  }
+
+  .location-quick-chips-bar {
+    margin-top: 7px;
+  }
+
+  .map-viewport-wrapper {
+    flex: 1 1 54dvh;
+    min-height: 52dvh;
+  }
+
+  .olamaps-map-canvas {
+    touch-action: none;
+  }
+
+  .map-footer-container {
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 9px;
+  }
+
+  .confirm-location-cta-btn {
+    min-height: 46px;
+    padding: 11px 16px;
+  }
+}
