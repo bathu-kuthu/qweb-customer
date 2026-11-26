@@ -52,6 +52,8 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     store: cartStore,
     setIsOpen: openCartDrawer,
     deliveryLocation,
+    hasConfirmedAddress,
+    loadingAddresses,
     setIsLocationModalOpen,
     stageCoupon,
   } = useCart();
@@ -190,6 +192,14 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     loadGroceryStores();
   }, [loadGroceryStores]);
 
+  // Automatically prompt user to set their delivery address (Map / GPS + Name, Phones, Door, Street, Landmark)
+  // when entering Grocery page without a confirmed address
+  useEffect(() => {
+    if (!loadingAddresses && !hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
+  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
+
   // Clamp promo index when promotions array length changes
   const safePromoIndex = promotions.length > 0 ? currentPromoIndex % promotions.length : 0;
 
@@ -305,6 +315,10 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   const handleSelectStoreInternal = (store: Store) => {
     const isStoreOpen = store.is_active !== false && store.isActive !== false;
     if (!isStoreOpen) return;
+    if (!hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+      return;
+    }
     TrendingService.recordStoreVisit(store.id);
     if (onSelectStore) {
       onSelectStore(store);

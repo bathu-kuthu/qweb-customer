@@ -31,7 +31,7 @@ import { ErrorBoundary } from './components/Common/ErrorBoundary';
 
 export function AppContent() {
   const { user, loading: authLoading } = useAuth();
-  const { isLocationModalOpen, setIsLocationModalOpen } = useCart();
+  const { isLocationModalOpen, setIsLocationModalOpen, hasConfirmedAddress, loadingAddresses } = useCart();
   const [domain, setDomain] = useState<DomainType>('home');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -104,6 +104,9 @@ export function AppContent() {
     setActiveStoreForMenu(store);
     setIsViewingActiveOrder(false);
     setDomain(store.category === 'grocery' ? 'grocery' : 'food');
+    if (!loadingAddresses && !hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 

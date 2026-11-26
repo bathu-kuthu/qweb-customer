@@ -5,6 +5,7 @@ export interface FoodAddress {
   user_id: string;
   name: string;
   phone: string;
+  secondary_phone?: string | null;
   door_flat: string;
   street: string;
   landmark?: string | null;
@@ -22,6 +23,7 @@ export interface FoodAddress {
 export interface CreateAddressInput {
   name: string;
   phone: string;
+  secondary_phone?: string;
   door_flat: string;
   street: string;
   landmark?: string;
@@ -30,6 +32,59 @@ export interface CreateAddressInput {
   lng: number;
   is_default?: boolean;
   label?: string;
+}
+
+const SECONDARY_PHONE_STORAGE_KEY = 'quickora_addr_secondary_phones_v1';
+
+function readSecondaryPhoneMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(SECONDARY_PHONE_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSecondaryPhoneForAddress(addressId: string, secondaryPhone?: string | null) {
+  if (!addressId) return;
+  try {
+    const map = readSecondaryPhoneMap();
+    const clean = (secondaryPhone || '').replace(/\D/g, '').slice(-10);
+    if (clean.length === 10) {
+      map[addressId] = clean;
+      localStorage.setItem('quickora_web_secondary_phone', clean);
+    } else {
+      delete map[addressId];
+    }
+    localStorage.setItem(SECONDARY_PHONE_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function extractEmbeddedSecondaryPhone(landmark?: string | null): {
+  cleanLandmark: string | null;
+  secondaryPhone: string | null;
+} {
+  if (!landmark) return { cleanLandmark: null, secondaryPhone: null };
+  const match = landmark.match(/\s*\[Alt:\s*(\d{10})\]\s*$/i);
+  if (match) {
+    const cleanLandmark = landmark.replace(/\s*\[Alt:\s*\d{10}\]\s*$/i, '').trim() || null;
+    return { cleanLandmark, secondaryPhone: match[1] };
+  }
+  return { cleanLandmark: landmark, secondaryPhone: null };
+}
+
+function enrichAddressWithSecondaryPhone(addr: FoodAddress): FoodAddress {
+  const map = readSecondaryPhoneMap();
+  const { cleanLandmark, secondaryPhone: embeddedAlt } = extractEmbeddedSecondaryPhone(addr.landmark);
+  const resolvedSecondary = addr.secondary_phone || embeddedAlt || map[addr.id] || null;
+  if (resolvedSecondary && addr.id && !map[addr.id]) {
+    saveSecondaryPhoneForAddress(addr.id, resolvedSecondary);
+  }
+  return {
+    ...addr,
+    landmark: cleanLandmark,
+    secondary_phone: resolvedSecondary,
+  };
 }
 
 const SELECT_COLS =
@@ -115,7 +170,7 @@ export const AddressService = {
         return _cachedAddresses ?? [];
       }
 
-      const list = (data ?? []) as FoodAddress[];
+      const list = ((data ?? []) as FoodAddress[]).map(enrichAddressWithSecondaryPhone);
       _cachedAddresses = list;
       _cachedUserId = user.id;
       try {
@@ -169,6 +224,17 @@ export const AddressService = {
       throw new Error('Invalid longitude coordinates.');
     }
 
+    const cleanSecondary = input.secondary_phone?.replace(/\D/g, '').slice(-10) || '';
+    if (input.secondary_phone && input.secondary_phone.trim() && cleanSecondary.length !== 10) {
+      throw new Error('Please enter a valid 10-digit secondary mobile number.');
+    }
+
+    const baseLandmark = input.landmark?.trim() ? input.landmark.trim().slice(0, 130) : '';
+    const landmarkWithSecondary =
+      cleanSecondary.length === 10
+        ? `${baseLandmark ? baseLandmark + ' ' : ''}[Alt: ${cleanSecondary}]`
+        : baseLandmark || null;
+
     const validLabels = ['home', 'work', 'other'];
     let safeLabel = input.label?.trim().toLowerCase() || 'home';
     if (!validLabels.includes(safeLabel)) {
@@ -199,7 +265,7 @@ export const AddressService = {
           phone: cleanPhone,
           door_no: door,
           street: street,
-          landmark: input.landmark?.trim() ? input.landmark.trim().slice(0, 150) : null,
+          landmark: landmarkWithSecondary,
           city: city,
           latitude: input.lat,
           longitude: input.lng,
@@ -215,8 +281,13 @@ export const AddressService = {
         if (import.meta.env.DEV) console.warn('[AddressService] create error:', error.message);
         throw new Error('Failed to save address. Please try again.');
       }
+      const created = enrichAddressWithSecondaryPhone(data as FoodAddress);
+      if (cleanSecondary.length === 10) {
+        saveSecondaryPhoneForAddress(created.id, cleanSecondary);
+        created.secondary_phone = cleanSecondary;
+      }
       this.clearCache(user.id);
-      return data as FoodAddress;
+      return created;
     } catch (err: any) {
       clearTimeout(timer);
       if (import.meta.env.DEV) console.warn('[AddressService] create exception:', err?.message);
@@ -273,8 +344,28 @@ export const AddressService = {
       updatePayload.city = city;
     }
 
-    if (input.landmark !== undefined) {
-      updatePayload.landmark = input.landmark?.trim() ? input.landmark.trim().slice(0, 150) : null;
+    const cleanSecondary =
+      input.secondary_phone !== undefined
+        ? input.secondary_phone.replace(/\D/g, '').slice(-10)
+        : undefined;
+    if (
+      input.secondary_phone !== undefined &&
+      input.secondary_phone.trim() &&
+      cleanSecondary?.length !== 10
+    ) {
+      throw new Error('Please enter a valid 10-digit secondary mobile number.');
+    }
+
+    if (input.landmark !== undefined || cleanSecondary !== undefined) {
+      const baseLandmark = input.landmark?.trim() ? input.landmark.trim().slice(0, 130) : '';
+      const existingAlt = readSecondaryPhoneMap()[id] || '';
+      const effectiveAlt = cleanSecondary !== undefined ? cleanSecondary : existingAlt;
+      if (input.landmark !== undefined) {
+        updatePayload.landmark =
+          effectiveAlt.length === 10
+            ? `${baseLandmark ? baseLandmark + ' ' : ''}[Alt: ${effectiveAlt}]`
+            : baseLandmark || null;
+      }
     }
 
     if (input.lat !== undefined) {
@@ -333,8 +424,13 @@ export const AddressService = {
         if (import.meta.env.DEV) console.warn('[AddressService] update error:', error.message);
         throw new Error('Failed to update address. Please try again.');
       }
+      const updated = enrichAddressWithSecondaryPhone(data as FoodAddress);
+      if (cleanSecondary !== undefined) {
+        saveSecondaryPhoneForAddress(updated.id, cleanSecondary);
+        updated.secondary_phone = cleanSecondary || null;
+      }
       this.clearCache(user.id);
-      return data as FoodAddress;
+      return updated;
     } catch (err: any) {
       clearTimeout(timer);
       if (import.meta.env.DEV) console.warn('[AddressService] update exception:', err?.message);

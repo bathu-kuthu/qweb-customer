@@ -35,11 +35,13 @@ import {
   AiResolvedPlace,
   AiRideProposal,
   analyzeUserMessage,
+  autoResolveCurrentPickup,
   buildRideProposal,
   detectGpsPickup,
   detectMessageLanguage,
   fetchLiveMultiStoreSummary,
   getNearbyVillageSuggestions,
+  normalizeVoiceAndTanglish,
   resolveNearbyPlaces,
   searchLiveDishes,
   shouldShowPlacePicker,
@@ -202,12 +204,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     totalItems,
     total: cartTotal,
     setIsOpen: setCartOpen,
+    deliveryLocation,
+    hasConfirmedAddress,
+    setIsLocationModalOpen,
   } = useCart();
 
   const pois = useLocalPois();
 
   // Starts in Tanglish; automatically mirrors whatever language (Tanglish / Tamil / English) the user types or speaks!
   const [aiLang, setAiLang] = useState<AiLang>('tanglish');
+  // Voice recognizer locale: 'ta-IN' understands Tamil & Tanglish speech natively; 'en-IN' for English/Tanglish
+  const [voiceLocale, setVoiceLocale] = useState<'ta-IN' | 'en-IN'>('ta-IN');
 
   const [liveStores, setLiveStores] = useState<Store[]>([]);
   const [liveItems, setLiveItems] = useState<CatalogItem[]>([]);
@@ -383,6 +390,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     setIsThinking(true);
     try {
       const proposal = await buildRideProposal(pickup, drop, vehicleHint || preferredVehicleId);
+      const selectedQuote =
+        proposal.quotes.find((q) => q.vehicle.id === proposal.selectedVehicleId && q.allowed) ||
+        proposal.quotes.find((q) => q.allowed);
       setRidePickup(pickup);
       setRideDrop(drop);
       setAwaitingField(null);
@@ -391,11 +401,17 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         role: 'assistant',
         kind: 'ride_quote',
         rideProposal: proposal,
-        text: pickCopy(lang, {
-          tanglish: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
-          ta: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} கி.மீ (~${proposal.durationMin} நிமிடம்)`,
-          en: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
-        }),
+        text: selectedQuote
+          ? pickCopy(lang, {
+              tanglish: `${pickup.name} → ${drop.name} (${proposal.distanceKm} km) · ${selectedQuote.vehicle.name} ₹${selectedQuote.fare}. Confirm pannava?`,
+              ta: `${pickup.name} → ${drop.name} (${proposal.distanceKm} கி.மீ) · ${selectedQuote.vehicle.nameTa} ₹${selectedQuote.fare}. புக் செய்யவா?`,
+              en: `${pickup.name} → ${drop.name} (${proposal.distanceKm} km) · ${selectedQuote.vehicle.name} ₹${selectedQuote.fare}. Confirm booking?`,
+            })
+          : pickCopy(lang, {
+              tanglish: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
+              ta: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} கி.மீ (~${proposal.durationMin} நிமிடம்)`,
+              en: `${pickup.name} → ${drop.name} · ${proposal.distanceKm} km (~${proposal.durationMin} min)`,
+            }),
         timestamp: nowLabel(),
       });
     } finally {
@@ -428,16 +444,13 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       else promptForDrop(place, lang);
     } else {
       setRideDrop(place);
-      if (ridePickup) await finalizeRideProposal(ridePickup, place, lang, preferredVehicleId);
-      else {
-        promptForPickup(
-          lang,
-          pickCopy(lang, {
-            tanglish: `Drop: ${place.name}. Enga pick pannanum?`,
-            ta: `டிராப்: ${place.name}. எங்க பிக்கப் பண்ணணும்?`,
-            en: `Drop: ${place.name}. Where should we pick you up?`,
-          })
-        );
+      if (ridePickup) {
+        await finalizeRideProposal(ridePickup, place, lang, preferredVehicleId);
+      } else {
+        setIsThinking(true);
+        const autoPickup = await autoResolveCurrentPickup(pois, deliveryLocation);
+        setIsThinking(false);
+        await finalizeRideProposal(autoPickup, place, lang, preferredVehicleId);
       }
     }
   };
@@ -610,44 +623,68 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   };
 
   const runLiveFoodSearch = async (query: string, lang: AiLang = aiLang, customIntro?: string) => {
+    // Gate food/grocery ordering on confirmed delivery address first!
+    if (!hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
+
     setIsThinking(true);
     try {
-      const { matches, liveStores: freshStores, liveItems: freshItems } = await searchLiveDishes(
-        query,
-        liveStores,
-        liveItems
-      );
+      const {
+        matches,
+        liveStores: freshStores,
+        liveItems: freshItems,
+        cleanedQuery,
+        isRelatedFallback,
+      } = await searchLiveDishes(query, liveStores, liveItems);
       if (freshStores.length > 0) setLiveStores(freshStores);
       if (freshItems.length > 0) setLiveItems(freshItems);
       setCatalogLoaded(true);
 
-      if (matches.length > 0) {
+      // Never trap future messages in awaitingField === 'dish'
+      setAwaitingField(null);
+
+      const displayQuery = cleanedQuery || query;
+
+      if (matches.length > 0 && !isRelatedFallback) {
         const uniqueHotels = new Set(matches.map((m) => m.store.name)).size;
-        setAwaitingField(null);
         appendMessages({
           id: uid('dishes'),
           role: 'assistant',
           kind: 'dish_results',
           dishMatches: matches,
-          dishQuery: query,
+          dishQuery: displayQuery,
           text:
             customIntro ||
             pickCopy(lang, {
-              tanglish: `"${query}" ${uniqueHotels} open ${uniqueHotels === 1 ? 'hotel-la' : 'hotels-la'} irukku:`,
-              ta: `"${query}" ${uniqueHotels} திறந்த ஹோட்டலில் கிடைக்கிறது:`,
-              en: `Found "${query}" at ${uniqueHotels} open ${uniqueHotels === 1 ? 'store' : 'stores'}:`,
+              tanglish: `"${displayQuery}" ${uniqueHotels} open ${uniqueHotels === 1 ? 'store-la' : 'stores-la'} irukku:`,
+              ta: `"${displayQuery}" ${uniqueHotels} திறந்த கடையில் கிடைக்கிறது:`,
+              en: `Found "${displayQuery}" at ${uniqueHotels} open ${uniqueHotels === 1 ? 'store' : 'stores'}:`,
             }),
+          timestamp: nowLabel(),
+        });
+      } else if (matches.length > 0 && isRelatedFallback) {
+        appendMessages({
+          id: uid('dishes_related'),
+          role: 'assistant',
+          kind: 'dish_results',
+          dishMatches: matches,
+          dishQuery: displayQuery,
+          text: pickCopy(lang, {
+            tanglish: `"${displayQuery}" ippo menu-la illa — aana open stores-la ippo ready-aa irukka top items idho:`,
+            ta: `"${displayQuery}" தற்போது மெனுவில் இல்லை — இப்போது உடனடியாகக் கிடைக்கும் உணவுகள் இதோ:`,
+            en: `"${displayQuery}" isn't on today's menu — here are top live items available right now:`,
+          }),
           timestamp: nowLabel(),
         });
       } else {
         const suggested = getSuggestedLiveDishNames(freshItems);
-        setAwaitingField('dish');
         appendMessages({
           id: uid('dishes_empty'),
           role: 'assistant',
           kind: 'dish_results',
           dishMatches: [],
-          dishQuery: query,
+          dishQuery: displayQuery,
           suggestedDishChips: suggested,
           text:
             freshItems.length === 0
@@ -657,9 +694,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   en: 'No active store menus right now.',
                 })
               : pickCopy(lang, {
-                  tanglish: `"${query}" ippo illa. Live items keela paaru:`,
-                  ta: `"${query}" தற்போது இல்லை. கிடைக்கும் உணவுகள்:`,
-                  en: `"${query}" isn't available right now. Live items:`,
+                  tanglish: `"${displayQuery}" ippo illa. Live items keela paaru:`,
+                  ta: `"${displayQuery}" தற்போது இல்லை. கிடைக்கும் உணவுகள்:`,
+                  en: `"${displayQuery}" isn't available right now. Live items:`,
                 }),
           timestamp: nowLabel(),
         });
@@ -748,16 +785,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         else promptForDrop(top, lang);
       } else {
         setRideDrop(top);
-        if (ridePickup) await finalizeRideProposal(ridePickup, top, lang, vehicleHint);
-        else {
-          promptForPickup(
-            lang,
-            pickCopy(lang, {
-              tanglish: `Drop: ${top.name}. Enga pick pannanum?`,
-              ta: `டிராப்: ${top.name}. எங்க பிக்கப் பண்ணணும்?`,
-              en: `Drop: ${top.name}. Where should we pick you up?`,
-            })
-          );
+        if (ridePickup) {
+          await finalizeRideProposal(ridePickup, top, lang, vehicleHint);
+        } else {
+          // 2-Step Magic: Auto-detect user's current pickup (GPS -> Saved Address -> Puliyampatti Hub)
+          // and immediately calculate fare to confirm!
+          setIsThinking(true);
+          const autoPickup = await autoResolveCurrentPickup(pois, deliveryLocation);
+          setIsThinking(false);
+          await finalizeRideProposal(autoPickup, top, lang, vehicleHint);
         }
       }
       return;
@@ -819,6 +855,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       });
 
       if (ai.vehicleHint) setPreferredVehicleId(ai.vehicleHint);
+
+      // Instant voice/text Ride Confirmation ("ok", "confirm", "book pannu", "சரி")
+      if (ai.intent === 'confirm_ride') {
+        const latestQuoteMsg = [...messages].reverse().find((m) => m.kind === 'ride_quote' && m.rideProposal);
+        if (latestQuoteMsg && latestQuoteMsg.rideProposal) {
+          setIsThinking(false);
+          await handleBookRideFromCard(latestQuoteMsg.id, latestQuoteMsg.rideProposal);
+          return;
+        }
+      }
 
       if (ai.intent === 'multi_store_info') {
         setIsThinking(false);
@@ -884,15 +930,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         }
         if (!bestPickup && bestDrop) {
           setRideDrop(bestDrop);
+          const autoPickup = await autoResolveCurrentPickup(pois, deliveryLocation);
           setIsThinking(false);
-          promptForPickup(
-            detectedLang,
-            pickCopy(detectedLang, {
-              tanglish: `Drop: ${bestDrop.name}. Enga pick pannanum?`,
-              ta: `டிராப்: ${bestDrop.name}. எங்க பிக்கப் பண்ணணும்?`,
-              en: `Drop: ${bestDrop.name}. Where should we pick you up?`,
-            })
-          );
+          await finalizeRideProposal(autoPickup, bestDrop, detectedLang, ai.vehicleHint);
           return;
         }
       }
@@ -912,7 +952,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       if (ai.intent === 'ride_booking') {
         setIsThinking(false);
         if (ridePickup && !rideDrop) promptForDrop(ridePickup, detectedLang);
-        else promptForPickup(detectedLang);
+        else handleStartRideFlow();
         return;
       }
 
@@ -925,8 +965,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       if (ai.intent === 'food_search') {
         if (!ai.dishQuery) {
           setIsThinking(false);
+          if (!hasConfirmedAddress) {
+            setIsLocationModalOpen(true);
+          }
           const suggested = getSuggestedLiveDishNames(liveItems);
-          setAwaitingField('dish');
+          setAwaitingField(null);
           appendMessages({
             id: uid('ask_dish'),
             role: 'assistant',
@@ -964,17 +1007,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         return;
       }
 
-      // General query -> check live dishes first, then live map places
+      // General query -> check live places first if it matches a location, otherwise live dishes
       if (ai.dishQuery) {
-        const { matches, liveStores: freshStores, liveItems: freshItems } = await searchLiveDishes(
-          ai.dishQuery,
-          liveStores,
-          liveItems
-        );
+        const placeCandidates = await resolveNearbyPlaces(ai.dishQuery, pois);
+        if (placeCandidates.length > 0 && placeCandidates[0].inZone) {
+          setIsThinking(false);
+          await handlePlaceResolution(ai.dishQuery, 'drop', detectedLang, ai.vehicleHint);
+          return;
+        }
+
+        const {
+          matches,
+          liveStores: freshStores,
+          liveItems: freshItems,
+          isRelatedFallback,
+        } = await searchLiveDishes(ai.dishQuery, liveStores, liveItems);
         if (freshStores.length > 0) setLiveStores(freshStores);
         if (freshItems.length > 0) setLiveItems(freshItems);
-        if (matches.length > 0) {
+        if (matches.length > 0 && !isRelatedFallback) {
           setIsThinking(false);
+          if (!hasConfirmedAddress) {
+            setIsLocationModalOpen(true);
+          }
           appendMessages({
             id: uid('gen_dish'),
             role: 'assistant',
@@ -991,7 +1045,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           return;
         }
 
-        const placeCandidates = await resolveNearbyPlaces(ai.dishQuery, pois);
         if (placeCandidates.length > 0) {
           setIsThinking(false);
           await handlePlaceResolution(ai.dishQuery, 'drop', detectedLang, ai.vehicleHint);
@@ -1040,18 +1093,47 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     try {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       const rec = new SpeechRec();
-      rec.lang = aiLang === 'ta' ? 'ta-IN' : 'en-IN';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
+      // 'ta-IN' natively recognizes Tamil & Tanglish speech in Tamil Nadu; 'en-IN' recognizes Indian English & Tanglish
+      rec.lang = voiceLocale;
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 5;
+
+      let finalTranscript = '';
 
       rec.onstart = () => setIsListening(true);
-      rec.onend = () => setIsListening(false);
+      rec.onend = () => {
+        setIsListening(false);
+        if (finalTranscript.trim()) {
+          const toSend = finalTranscript.trim();
+          finalTranscript = '';
+          handleSend(toSend);
+        }
+      };
       rec.onerror = () => setIsListening(false);
       rec.onresult = (event: any) => {
-        const transcript = event?.results?.[0]?.[0]?.transcript;
-        if (transcript && typeof transcript === 'string') {
+        let interim = '';
+        for (let i = event.resultIndex || 0; i < (event.results?.length || 0); i++) {
+          const res = event.results[i];
+          const text = res?.[0]?.transcript || '';
+          if (res.isFinal) {
+            finalTranscript += ' ' + text;
+          } else {
+            interim += ' ' + text;
+          }
+        }
+        const livePreview = (finalTranscript || interim).trim();
+        if (livePreview) {
+          setInputText(livePreview);
+        }
+        if (finalTranscript.trim()) {
+          const toSend = finalTranscript.trim();
+          finalTranscript = '';
+          try {
+            rec.stop();
+          } catch {}
           setIsListening(false);
-          handleSend(transcript);
+          handleSend(toSend);
         }
       };
 
@@ -1065,10 +1147,32 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const handleStartRideFlow = () => {
     setRidePickup(null);
     setRideDrop(null);
-    promptForPickup(aiLang);
+    setAwaitingField('drop');
+    const nearby = getNearbyVillageSuggestions(pois, undefined, 5);
+    appendMessages({
+      id: uid('ask_drop_direct'),
+      role: 'assistant',
+      kind: 'place_picker',
+      pickerTarget: 'drop',
+      pickerMode: 'villages',
+      showLocationButtons: true,
+      placeOptions: nearby,
+      text: pickCopy(aiLang, {
+        tanglish: 'Enga poganum sollunga (Unga location automatic-aa detect aagi fare varum):',
+        ta: 'எங்கே போகணும் சொல்லுங்கள் (உங்கள் இடத்தை தானாக கண்டறிந்து கட்டணம் காட்டும்):',
+        en: 'Where would you like to go? (We auto-detect your pickup & calculate fare):',
+      }),
+      hint: voiceTypeHint(aiLang),
+      timestamp: nowLabel(),
+    });
   };
 
   const handleStartFoodFlow = async () => {
+    // Gate food & grocery ordering on setting delivery address first!
+    if (!hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
+
     let itemsPool = liveItems;
     if (!catalogLoaded || itemsPool.length === 0) {
       setIsThinking(true);
@@ -1083,18 +1187,24 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       setIsThinking(false);
     }
     const suggested = getSuggestedLiveDishNames(itemsPool);
-    setAwaitingField('dish');
+    setAwaitingField(null);
     appendMessages({
       id: uid('start_food'),
       role: 'assistant',
       kind: 'dish_results',
       dishMatches: [],
       suggestedDishChips: suggested,
-      text: pickCopy(aiLang, {
-        tanglish: 'Enna food / grocery venum?',
-        ta: 'என்ன உணவு / மளிகை வேண்டும்?',
-        en: 'What would you like to order?',
-      }),
+      text: !hasConfirmedAddress
+        ? pickCopy(aiLang, {
+            tanglish: 'First Map / GPS-la delivery address set pannitu, enna food / grocery venum-nu sollunga:',
+            ta: 'முதலில் மேப் / GPS-ல் டெலிவரி முகவரியை அமைத்துவிட்டு, என்ன உணவு / மளிகை வேண்டும் என்று சொல்லுங்கள்:',
+            en: 'Set your delivery address on Map / GPS first, then tell me what food or grocery you want:',
+          })
+        : pickCopy(aiLang, {
+            tanglish: 'Enna food / grocery venum?',
+            ta: 'என்ன உணவு / மளிகை வேண்டும்?',
+            en: 'What would you like to order?',
+          }),
       hint: voiceTypeHint(aiLang),
       timestamp: nowLabel(),
     });
@@ -1572,6 +1682,53 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               {/* 6. Live Dish Results Card */}
               {m.kind === 'dish_results' && (
                 <div className="qai-card qai-dishes-card">
+                  {!hasConfirmedAddress && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        padding: '10px 12px',
+                        marginBottom: '10px',
+                        borderRadius: '12px',
+                        background: '#FFFBEB',
+                        border: '1px dashed #F59E0B',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <MapPin size={15} color="#D97706" style={{ flexShrink: 0 }} />
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#92400E', lineHeight: 1.35 }}>
+                          {pickCopy(aiLang, {
+                            tanglish: 'Food add panna first Delivery Address (Map/GPS) set pannunga',
+                            ta: 'உணவு சேர்க்க முதலில் டெலிவரி முகவரியை (Map/GPS) அமைக்கவும்',
+                            en: 'Set your Delivery Address (Map/GPS) first to add items',
+                          })}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsLocationModalOpen(true)}
+                        style={{
+                          padding: '6px 11px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          background: '#9E00B5',
+                          color: '#FFFFFF',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {pickCopy(aiLang, {
+                          tanglish: 'Set Address',
+                          ta: 'முகவரி சேர்',
+                          en: 'Set Address',
+                        })}
+                      </button>
+                    </div>
+                  )}
                   {m.dishMatches && m.dishMatches.length > 0 ? (
                     <div className="qai-dish-list">
                       {m.dishMatches.map(({ item, store }) => {
@@ -1769,15 +1926,41 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           />
 
           {speechSupported && (
-            <button
-              type="button"
-              className={`qai-mic-btn ${isListening ? 'listening' : ''}`}
-              onClick={toggleVoiceInput}
-              aria-label={isListening ? 'Stop voice input' : 'Voice input'}
-              aria-pressed={isListening}
-            >
-              {isListening ? <MicOff size={17} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setVoiceLocale((prev) => (prev === 'ta-IN' ? 'en-IN' : 'ta-IN'))}
+                title={
+                  voiceLocale === 'ta-IN'
+                    ? 'Voice Mode: Tamil & Tanglish (Tap to switch to English)'
+                    : 'Voice Mode: English & Tanglish (Tap to switch to Tamil)'
+                }
+                style={{
+                  padding: '0 8px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  border: '1px solid rgba(158, 0, 181, 0.25)',
+                  background: voiceLocale === 'ta-IN' ? '#FBF0FD' : '#F8FAFC',
+                  color: '#7C008E',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {voiceLocale === 'ta-IN' ? '🎤 தமிழ்/Tanglish' : '🎤 EN/Tanglish'}
+              </button>
+              <button
+                type="button"
+                className={`qai-mic-btn ${isListening ? 'listening' : ''}`}
+                onClick={toggleVoiceInput}
+                aria-label={isListening ? 'Stop voice input' : 'Voice input'}
+                aria-pressed={isListening}
+              >
+                {isListening ? <MicOff size={17} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}
+              </button>
+            </>
           )}
 
           <button

@@ -237,6 +237,12 @@ export interface DeliveryLocation {
   address: string;
   label?: string;
   addressId?: string;
+  recipientName?: string;
+  primaryPhone?: string;
+  secondaryPhone?: string;
+  doorFlat?: string;
+  street?: string;
+  landmark?: string;
 }
 
 export interface CartStoreInfo {

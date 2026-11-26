@@ -44,6 +44,7 @@ export type AiIntent =
   | 'ride_booking'
   | 'set_pickup'
   | 'set_drop'
+  | 'confirm_ride'
   | 'food_search'
   | 'restaurant_list'
   | 'multi_store_info'
@@ -109,28 +110,172 @@ export interface AiIntentOutput {
 }
 
 const DISH_SYNONYMS: Record<string, string[]> = {
-  biryani: ['briyani', 'biriyani', 'birani', 'பிரியாணி'],
-  chicken: ['chiken', 'chikken', 'chkn', 'சிக்கன்', 'கோழி'],
-  mutton: ['muton', 'மட்டன்', 'ஆட்டுக்கறி'],
-  parotta: ['parota', 'parata', 'barotta', 'பரோட்டா'],
-  dosa: ['dosai', 'dhosa', 'roast', 'தோசை', 'ரோஸ்ட்'],
-  idli: ['idly', 'iddli', 'இட்லி'],
-  meals: ['sapadu', 'saapadu', 'lunch', 'thali', 'சாப்பாடு', 'மீல்ஸ்'],
-  rice: ['fried rice', 'arisi', 'சாதம்', 'அரிசி'],
-  noodles: ['noodle', 'hakka', 'நூடுல்ஸ்'],
+  paneer: ['panner', 'panneer', 'panir', 'pannir', 'pan ear', 'cottage cheese', 'பன்னீர்', 'பனீர்'],
+  gravy: ['grevy', 'gravey', 'masala', 'curry', 'kulambu', 'kuzhambu', 'kurma', 'kuruma', 'chettinad', 'butter masala', 'கிரேவி', 'குழம்பு', 'மசாலா', 'குருமா'],
+  biryani: ['briyani', 'biriyani', 'birani', 'biryani', 'பிரியாணி', 'பிரியானி'],
+  chicken: ['chiken', 'chikken', 'chkn', 'kozhi', 'koli', 'சிக்கன்', 'கோழி'],
+  mutton: ['muton', 'aatu', 'aattukkari', 'மட்டன்', 'ஆட்டுக்கறி'],
+  parotta: ['parota', 'parata', 'barotta', 'porotta', 'பரோட்டா', 'புரோட்டா'],
+  dosa: ['dosai', 'dhosa', 'roast', 'ghee roast', 'masala dosa', 'kal dosa', 'தோசை', 'ரோஸ்ட்'],
+  idli: ['idly', 'iddli', 'itli', 'இட்லி'],
+  meals: ['sapadu', 'saapadu', 'lunch', 'thali', 'full meals', 'சாப்பாடு', 'மீல்ஸ்'],
+  rice: ['fried rice', 'arisi', 'ponni', 'sadham', 'sadam', 'சாதம்', 'அரிசி', 'பொன்னி', 'ஃப்ரைடு ரைஸ்'],
+  noodles: ['noodle', 'hakka', 'maggi', 'maggie', 'நூடுல்ஸ்', 'மேகி'],
   soup: ['soop', 'சூப்'],
-  grill: ['tandoori', 'bbq', 'shawarma', 'al faham', 'கிரில்'],
-  chapati: ['chappathi', 'roti', 'சப்பாத்தி'],
+  grill: ['tandoori', 'bbq', 'shawarma', 'al faham', 'alfaham', 'கிரில்', 'தந்தூரி', 'ஷவர்மா'],
+  chapati: ['chappathi', 'chapathi', 'roti', 'naan', 'phulka', 'சப்பாத்தி', 'ரொட்டி', 'நான்'],
   poori: ['puri', 'பூரி'],
-  pongal: ['பொங்கல்'],
-  vada: ['vadai', 'வடை'],
-  milk: ['paal', 'aavin', 'பால்'],
-  tomato: ['thakkali', 'தக்காளி'],
-  onion: ['vengayam', 'வெங்காயம்'],
-  egg: ['muttai', 'eggs', 'முட்டை'],
-  coffee: ['kaapi', 'காபி'],
-  tea: ['chai', 'டீ'],
+  pongal: ['ven pongal', 'பொங்கல்'],
+  vada: ['vadai', 'medhu vadai', 'வடை'],
+  mushroom: ['kalan', 'kaalan', 'காளான்'],
+  gobi: ['cauliflower', 'manchurian', 'gobi 65', 'கோபி', 'காலிஃபிளவர்'],
+  milk: ['paal', 'pal', 'aavin', 'dairy', 'பால்', 'ஆவின்'],
+  tomato: ['thakkali', 'takali', 'takkali', 'தக்காளி'],
+  onion: ['vengayam', 'chinna vengayam', 'periya vengayam', 'வெங்காயம்'],
+  potato: ['urulai', 'urulaikilangu', 'urulaikizhangu', 'உருளைக்கிழங்கு', 'உருளை'],
+  egg: ['muttai', 'mutta', 'eggs', 'omelette', 'omlet', 'முட்டை', 'ஆம்லெட்'],
+  oil: ['ennai', 'yennai', 'sunflower oil', 'gold winner', 'cooking oil', 'எண்ணெய்'],
+  banana: ['vazhaipazham', 'valaipalam', 'yelakki', 'pazham', 'வாழைப்பழம்', 'பழம்'],
+  apple: ['apples', 'fruit', 'fruits', 'ஆப்பிள்'],
+  coffee: ['kaapi', 'kapi', 'filter coffee', 'காபி'],
+  tea: ['chai', 'chaya', 'டீ'],
 };
+
+const TAMIL_WORD_TRANSLATIONS: Array<[RegExp, string]> = [
+  [/பன்னீர்|பனீர்/g, ' paneer '],
+  [/கிரேவி|குழம்பு|மசாலா|குருமா/g, ' gravy '],
+  [/பிரியாணி|பிரியானி/g, ' biryani '],
+  [/சிக்கன்|கோழி/g, ' chicken '],
+  [/மட்டன்|ஆட்டுக்கறி/g, ' mutton '],
+  [/பரோட்டா|புரோட்டா/g, ' parotta '],
+  [/தோசை|ரோஸ்ட்/g, ' dosa '],
+  [/இட்லி/g, ' idli '],
+  [/சாப்பாடு|மீல்ஸ்/g, ' meals '],
+  [/ஃப்ரைடு ரைஸ்/g, ' fried rice '],
+  [/சாதம்|அரிசி|பொன்னி/g, ' rice '],
+  [/நூடுல்ஸ்|மேகி/g, ' noodles '],
+  [/சப்பாத்தி|ரொட்டி|நான்/g, ' chapati '],
+  [/பூரி/g, ' poori '],
+  [/பொங்கல்/g, ' pongal '],
+  [/வடை/g, ' vada '],
+  [/காளான்/g, ' mushroom '],
+  [/காலிஃபிளவர்/g, ' gobi '],
+  [/தக்காளி/g, ' tomato '],
+  [/வெங்காயம்/g, ' onion '],
+  [/உருளைக்கிழங்கு|உருளை/g, ' potato '],
+  [/பால்|ஆவின்/g, ' milk '],
+  [/முட்டை|ஆம்லெட்/g, ' egg '],
+  [/எண்ணெய்/g, ' oil '],
+  [/வாழைப்பழம்/g, ' banana '],
+  [/ஆப்பிள்/g, ' apple '],
+  [/காபி/g, ' coffee '],
+  [/டீ/g, ' tea '],
+  [/புஞ்சை புளியம்பட்டி|புளியம்பட்டி/g, ' punjai puliyampatti '],
+  [/காவிலிபாளையம்|காவிலிப்பாளையம்/g, ' kavilipalayam '],
+  [/டேம்சிட்டி|டேம் சிட்டி/g, ' damcity '],
+  [/வடுகபாளையம்/g, ' vadugapalayam '],
+  [/கொப்பம்பாளையம்/g, ' koppampalayam '],
+  [/புங்கம்பள்ளி/g, ' pungampalli '],
+  [/முதுதுறை/g, ' muduthurai '],
+  [/நல்லூர்/g, ' nallur '],
+  [/மாதம்பாளையம்/g, ' madhampalayam '],
+  [/சத்தியமங்கலம்|சத்தி/g, ' sathyamangalam '],
+  [/அன்னூர்/g, ' annur '],
+  [/அவிநாசி/g, ' avinashi '],
+  [/கோபிசெட்டிபாளையம்/g, ' gobichettipalayam '],
+  [/மேட்டுப்பாளையம்/g, ' mettupalayam '],
+  [/பவானிசாகர்/g, ' bhavanisagar '],
+  [/பண்ணாரி/g, ' bannari '],
+  [/சிறுமுகை/g, ' sirumugai '],
+  [/கருமத்தம்பட்டி/g, ' karumathampatti '],
+  [/திருப்பூர்/g, ' tiruppur '],
+  [/ஈரோடு/g, ' erode '],
+  [/கோயம்புத்தூர்|கோவை/g, ' coimbatore '],
+  [/பஸ் ஸ்டாண்ட்|பேருந்து நிலையம்/g, ' bus stand '],
+  [/மருத்துவமனை|ஹாஸ்பிடல்/g, ' hospital '],
+  [/கோவில்/g, ' temple '],
+  [/போகணும்|போகவேண்டும்|போகனும்|போனும்/g, ' poganum '],
+  [/வேணும்|வேண்டும்/g, ' venum '],
+  [/இருந்து/g, ' irundhu '],
+  [/ஆட்டோ/g, ' auto '],
+  [/பைக்/g, ' bike '],
+  [/கார்|கேப்|டாக்ஸி/g, ' cab '],
+];
+
+const TAMIL_VOWELS: Record<string, string> = {
+  அ: 'a', ஆ: 'aa', இ: 'i', ஈ: 'ee', உ: 'u', ஊ: 'oo',
+  எ: 'e', ஏ: 'e', ஐ: 'ai', ஒ: 'o', ஓ: 'o', ஔ: 'au',
+};
+
+const TAMIL_CONSONANTS: Record<string, string> = {
+  க: 'k', ங: 'ng', ச: 's', ஞ: 'ny', ட: 't', ண: 'n',
+  த: 'th', ந: 'n', ப: 'p', ம: 'm', ய: 'y', ர: 'r',
+  ல: 'l', வ: 'v', ழ: 'zh', ள: 'l', ற: 'r', ன: 'n',
+  ஜ: 'j', ஷ: 'sh', ஸ: 's', ஹ: 'h',
+};
+
+const TAMIL_MATRAS: Record<string, string> = {
+  'ா': 'aa', 'ி': 'i', 'ீ': 'ee', 'ு': 'u', 'ூ': 'oo',
+  'ெ': 'e', 'ே': 'e', 'ை': 'ai', 'ொ': 'o', 'ோ': 'o', 'ௌ': 'au',
+};
+
+/**
+ * Converts Tamil script and speech-to-text Tanglish homophones into canonical searchable text
+ * so Tamil voice (`ta-IN`), Tanglish voice (`ta-IN` / `en-IN`), and typed Tanglish all work seamlessly.
+ */
+export function normalizeVoiceAndTanglish(raw: string): string {
+  if (!raw) return '';
+  let text = raw.trim();
+
+  // 1. Replace known Tamil words with canonical Latin tokens while keeping original words too
+  for (const [pattern, replacement] of TAMIL_WORD_TRANSLATIONS) {
+    text = text.replace(pattern, replacement);
+  }
+
+  // 2. Phonetic transliteration for any remaining Tamil Unicode characters
+  if (TAMIL_SCRIPT_RE.test(text)) {
+    let out = '';
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      const next = text[i + 1];
+      if (TAMIL_VOWELS[ch]) {
+        out += TAMIL_VOWELS[ch];
+      } else if (TAMIL_CONSONANTS[ch]) {
+        const base = TAMIL_CONSONANTS[ch];
+        if (next === '்') {
+          out += base;
+          i++;
+        } else if (next && TAMIL_MATRAS[next]) {
+          out += base + TAMIL_MATRAS[next];
+          i++;
+        } else {
+          out += base + 'a';
+        }
+      } else if (!TAMIL_MATRAS[ch] && ch !== '்' && ch !== 'ஃ') {
+        out += ch;
+      }
+    }
+    text = out;
+  }
+
+  // 3. Fix common en-IN / ta-IN speech-to-text homophones for Tanglish
+  text = text
+    .replace(/\b(in a coup|in a ku|yenakku|enaku|ena ku)\b/gi, 'enakku')
+    .replace(/\b(pan ear|panner|panneer|panir|pannir|funny)\b/gi, 'paneer')
+    .replace(/\b(grevy|gravey|kirevi|kuzhambu|kulambu)\b/gi, 'gravy')
+    .replace(/\b(venom|when um|veenum|venam\s+illa)\b/gi, 'venum')
+    .replace(/\b(poga\s*num|poke\s*a\s*num|pokanum|poganam|ponum|po\s*num|bogano|boganum)\b/gi, 'poganum')
+    .replace(/\b(cavalry\s*palayam|kavali\s*palayam|kavili\s*palayam|kavilipalyam|kavilipalaiyam|kavilipalam)\b/gi, 'kavilipalayam')
+    .replace(/\b(puliya\s*patti|puliampatti|puliyampati|puliyambatti)\b/gi, 'puliyampatti')
+    .replace(/\b(vaduga\s*palayam|vadugapalyam)\b/gi, 'vadugapalayam')
+    .replace(/\b(koppam\s*palayam|kopam\s*palayam|koppampalyam)\b/gi, 'koppampalayam')
+    .replace(/\b(sathy\s*mangalam|sathymangalam|sathiyamangalam)\b/gi, 'sathyamangalam')
+    .replace(/\b(briyani|biriyani|birani)\b/gi, 'biryani')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return text;
+}
 
 const VEHICLE_KEYWORDS: Array<{ id: string; patterns: string[] }> = [
   { id: 'taxi_bike', patterns: ['bike', 'two wheeler', '2 wheeler', 'scooter', 'பைக்'] },
@@ -225,12 +370,25 @@ function detectVehicleHint(text: string): string | null {
 }
 
 function stripVehicleAndFillerWords(raw: string): string {
-  return raw
+  const normalized = normalizeVoiceAndTanglish(raw);
+  return normalized
     .replace(
-      /\b(book|need|want|venum|vendum|please|pls|la|irundhu|irunthu|from|to|poganum|ponum|pokanum|drop|pickup|pick up|pick|ride|bike|auto|cab|car|taxi|tata ace|truck|nearby|near|place|location|spot|go|going|want to go|send|me|a|an|the|for|at|in|on)\b/gi,
+      /\b(enakku|enaku|yenakku|naa|naan|ipo|ippo|book|need|want|venum|vendum|please|pls|la|ku|irundhu|irunthu|from|to|poganum|ponum|pokanum|poga|drop|pickup|pick up|pick|ride|bike|auto|cab|car|taxi|tata ace|truck|nearby|near|place|location|spot|go|going|want to go|send|me|a|an|the|for|at|in|on|oru)\b/gi,
       ' '
     )
-    .replace(/(இருந்து|போகணும்|போகவேண்டும்|ஆட்டோ|பைக்|கார்|வேண்டும்|வேணும்|டிராப்|பிக்கப்)/g, ' ')
+    .replace(/(எனக்கு|நான்|இப்போ|இருந்து|போகணும்|போகவேண்டும்|ஆட்டோ|பைக்|கார்|வேண்டும்|வேணும்|டிராப்|பிக்கப்)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function stripDishFillerWords(raw: string): string {
+  const normalized = normalizeVoiceAndTanglish(raw);
+  return normalized
+    .replace(
+      /\b(enakku|enaku|yenakku|naa|naan|oru|rendu|moonu|konjam|find|search|show|where|is|can|i|get|want|need|venum|vendum|vaanganum|vanganum|kudu|kudunga|enga|irukku|iruka|irukka|endha|entha|hotel|restaurant|shop|kadai|la|irundhu|order|book|pannu|pannunga|pannanum|dish|food|grocery|groceries|eat|hungry|saapda|sapda|sapadu|saapadu|me|a|an|the|some|please|pls|add|to|cart)\b/gi,
+      ' '
+    )
+    .replace(/(எனக்கு|நான்|ஒரு|இரண்டு|கொஞ்சம்|எங்க|இருக்கு|எந்த|ஹோட்டல்|கடை|வேணும்|வேண்டும்|வாங்கணும்|கொடு|கொடுங்க|ஆர்டர்|பண்ணு|பண்ணுங்க|உணவு|மளிகை|சாப்பிட)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -260,15 +418,38 @@ function parseIntentLocally(
   liveStores: Store[],
   lang: AiLang
 ): AiIntentOutput {
-  const trimmed = message.trim();
+  const rawTrimmed = message.trim();
+  const normalizedMsg = normalizeVoiceAndTanglish(rawTrimmed);
+  const trimmed = normalizedMsg || rawTrimmed;
   const lower = trimmed.toLowerCase();
-  const vehicleHint = detectVehicleHint(lower);
+  const vehicleHint = detectVehicleHint(lower) || detectVehicleHint(rawTrimmed.toLowerCase());
 
-  // 0. Multi-store delivery fee / rules query
+  // 0a. Instant Ride Confirmation ("ok", "confirm", "book pannu", "yes", "sari", "சரி", "புக் பண்ணு")
+  if (
+    /^(ok|okay|yes|confirm|book|sari|seri|done|sure|go ahead|book\s+pannu|book\s+pannunga|confirm\s+pannu|confirm\s+pannunga|ride\s+confirm|auto\s+book\s+pannu|cab\s+book\s+pannu|சரி|ஓகே|புக்|புக்\s*பண்ணு|புக்\s*செய்|உறுதி|போலாம்)$/i.test(
+      rawTrimmed
+    ) ||
+    /^(ok|okay|yes|confirm|book|sari|seri|done|sure|book\s+pannu|book\s+pannunga|confirm\s+pannu|confirm\s+pannunga)$/i.test(
+      lower
+    )
+  ) {
+    return {
+      intent: 'confirm_ride',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  // 0b. Multi-store delivery fee / rules query
   const isMultiStoreQuery =
     /\b(multi[\s-]?store|2\s*stores?|3\s*stores?|two\s*stores?|three\s*stores?|rendu\s*(?:kadai|hotel|shop|store)|moonu\s*(?:kadai|hotel|shop|store)|extra\s*stop|extra\s*store|delivery\s*(?:charge|fee)|base\s*fee|combine\s*order|same\s*cart)\b/i.test(
       lower
-    ) || /(இரண்டு\s*கடை|மூன்று\s*கடை|டெலிவரி\s*கட்டணம்|கூட்டு\s*ஆர்டர்)/.test(trimmed);
+    ) || /(இரண்டு\s*கடை|மூன்று\s*கடை|டெலிவரி\s*கட்டணம்|கூட்டு\s*ஆர்டர்)/.test(rawTrimmed);
 
   if (isMultiStoreQuery) {
     return {
@@ -285,7 +466,7 @@ function parseIntentLocally(
 
   const isGpsPhrase =
     /\b(gps|current location|my location|live location|here|near me|ippo irukka|en location)\b/i.test(lower) ||
-    /(என் இடம்|தற்போதைய இடம்)/.test(trimmed);
+    /(என் இடம்|தற்போதைய இடம்)/.test(rawTrimmed);
 
   // 1. Direct GPS request
   if (isGpsPhrase && (awaitingField === 'pickup' || !awaitingField || /pickup|ride|book/i.test(lower))) {
@@ -331,12 +512,12 @@ function parseIntentLocally(
     }
   }
 
-  // 3. Explicit "Y poganum" / "drop Y"
+  // 3. Explicit "Y poganum" / "Y ku poganum" / "drop Y" / "go to Y"
   const dropPhrase =
-    trimmed.match(/(.+?)\s+(?:poganum|ponum|pokanum|poga\s+venum|drop\s+venum|போகணும்|போகவேண்டும்)/i) ||
-    trimmed.match(/(?:drop\s+(?:at|to|is)?|going\s+to|go\s+to)\s+(.+)/i);
+    trimmed.match(/(.+?)(?:ku|kku)?\s+(?:poganum|ponum|pokanum|poga\s+venum|poga|drop\s+venum|போகணும்|போகவேண்டும்)/i) ||
+    trimmed.match(/(?:drop\s+(?:at|to|is)?|going\s+to|go\s+to|ride\s+to|auto\s+to|cab\s+to|bike\s+to)\s+(.+)/i);
   if (dropPhrase) {
-    const dClean = stripVehicleAndFillerWords(dropPhrase[1]);
+    const dClean = stripVehicleAndFillerWords(dropPhrase[1]).replace(/(?:ku|kku)$/i, '').trim();
     if (dClean.length >= 2) {
       return {
         intent: 'set_drop',
@@ -368,19 +549,29 @@ function parseIntentLocally(
     }
   }
 
-  // 4. Context-aware reply when waiting for Pickup or Drop
+  // 4. Direct place name check (Check BEFORE food fallback so place names like "Kavilipalayam" or "Annur" are NEVER mistaken for dishes!)
+  const strippedPlaceCandidate = stripVehicleAndFillerWords(trimmed).replace(/(?:ku|kku)$/i, '').trim();
+  const directPoiHit = matchLocalPois([...FALLBACK_POIS, ...pois], strippedPlaceCandidate || trimmed, 1);
+  const isKnownPlace =
+    (directPoiHit.length > 0 && directPoiHit[0].score >= 0.74) ||
+    EXTERNAL_TOWN_RE.test(lower) ||
+    LOCAL_LANDMARK_RE.test(lower);
+
   const looksLikeFoodKeyword =
-    /\b(food|dish|biryani|briyani|parotta|parota|dosa|dosai|idli|idly|meals|sapadu|soup|hotel|restaurant|mess|menu|chicken|mutton|veg|egg|milk|paal|tomato|onion|grocery|groceries|snack|juice|coffee|tea|order\s+food|hungry|saapda)\b/i.test(
+    /\b(food|dish|biryani|briyani|parotta|parota|dosa|dosai|idli|idly|meals|sapadu|saapadu|soup|hotel|restaurant|mess|menu|chicken|mutton|paneer|panner|gravy|masala|curry|kulambu|kuzhambu|chapati|roti|naan|poori|pongal|vada|vadai|mushroom|noodles|maggi|fried\s*rice|veg|egg|muttai|milk|paal|tomato|thakkali|onion|vengayam|potato|urulai|oil|banana|apple|grocery|groceries|snack|juice|coffee|tea|order\s+food|hungry|saapda|sapda)\b/i.test(
       lower
-    ) || /(பிரியாணி|தோசை|பரோட்டா|இட்லி|சாப்பாடு|சிக்கன்|உணவு|ஹோட்டல்|மளிகை)/.test(trimmed);
+    ) ||
+    /(பிரியாணி|பன்னீர்|கிரேவி|குழம்பு|மசாலா|தோசை|பரோட்டா|இட்லி|சாப்பாடு|சிக்கன்|மட்டன்|உணவு|ஹோட்டல்|மளிகை|தக்காளி|வெங்காயம்|பால்|முட்டை|அரிசி)/.test(
+      rawTrimmed
+    );
 
   const looksLikeRideKeyword =
     Boolean(vehicleHint) ||
     /\b(ride|book\s+ride|drop|pickup|travel|poganum|ponum|transport|parcel|village)\b/i.test(lower) ||
-    /(பயணம்|ரைடு|டிராப்|பிக்கப்)/.test(trimmed);
+    /(பயணம்|ரைடு|டிராப்|பிக்கப்|போகணும்)/.test(rawTrimmed);
 
   if (awaitingField === 'pickup' && !looksLikeFoodKeyword) {
-    const cleaned = stripVehicleAndFillerWords(trimmed) || trimmed;
+    const cleaned = strippedPlaceCandidate || trimmed;
     return {
       intent: 'set_pickup',
       reply: '',
@@ -394,12 +585,26 @@ function parseIntentLocally(
   }
 
   if (awaitingField === 'drop' && !looksLikeFoodKeyword) {
-    const cleaned = stripVehicleAndFillerWords(trimmed) || trimmed;
+    const cleaned = strippedPlaceCandidate || trimmed;
     return {
       intent: 'set_drop',
       reply: '',
       pickupQuery: null,
       dropQuery: cleaned,
+      dishQuery: null,
+      vehicleHint,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  // If user mentioned a known place (and not a food dish like "gobi manchurian"), treat as set_drop immediately!
+  if (isKnownPlace && !looksLikeFoodKeyword) {
+    return {
+      intent: 'set_drop',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: strippedPlaceCandidate || trimmed,
       dishQuery: null,
       vehicleHint,
       useGpsPickup: false,
@@ -426,24 +631,45 @@ function parseIntentLocally(
     };
   }
 
-  // 6. Food / Dish search (also match live Supabase dish/store names)
+  // 6. Greeting (checked before awaitingField === 'dish' so "hi" / "vanakkam" never triggers dish not found)
+  if (/^(hi|hello|hey|vanakkam|வணக்கம்|good\s+(morning|afternoon|evening))\b/i.test(lower)) {
+    return {
+      intent: 'greeting',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  // 7. General Ride intent (checked before awaitingField === 'dish' so "auto venum" / "ride book pannu" works anytime)
+  if (looksLikeRideKeyword && !looksLikeFoodKeyword) {
+    return {
+      intent: 'ride_booking',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  // 8. Food / Dish / Grocery search
+  const cleanedDishCandidate = stripDishFillerWords(trimmed);
+  const searchDishStr = cleanedDishCandidate || trimmed;
   const matchesLiveDishOrStore =
     liveItems.some((item) => {
       const n = item.name.toLowerCase();
-      return lower.length >= 3 && (n.includes(lower) || lower.includes(n));
-    }) || liveStores.some((s) => lower.length >= 3 && s.name.toLowerCase().includes(lower));
+      return searchDishStr.length >= 3 && (n.includes(searchDishStr.toLowerCase()) || searchDishStr.toLowerCase().includes(n));
+    }) || liveStores.some((s) => searchDishStr.length >= 3 && s.name.toLowerCase().includes(searchDishStr.toLowerCase()));
 
-  if (awaitingField === 'dish' || looksLikeFoodKeyword || matchesLiveDishOrStore) {
-    const cleanedDish = trimmed
-      .replace(
-        /\b(find|search|show|where|is|can|i|get|want|need|venum|vendum|enga|irukku|iruka|irukka|endha|entha|hotel|restaurant|shop|la|order|book|dish|food|eat|hungry|saapda|me|a|some|please|pls)\b/gi,
-        ' '
-      )
-      .replace(/(எங்க|இருக்கு|எந்த|ஹோட்டல்|வேணும்|வேண்டும்|உணவு)/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    if (!cleanedDish && /\b(food|dish|hungry|eat|order\s+food|sapadu|saapda)\b/i.test(lower)) {
+  if (looksLikeFoodKeyword || matchesLiveDishOrStore || awaitingField === 'dish') {
+    if (!cleanedDishCandidate && /\b(food|dish|hungry|eat|order\s+food|sapadu|saapda|saapadu|grocery|groceries)\b/i.test(lower)) {
       return {
         intent: 'food_search',
         reply: '',
@@ -461,55 +687,7 @@ function parseIntentLocally(
       reply: '',
       pickupQuery: null,
       dropQuery: null,
-      dishQuery: cleanedDish || trimmed,
-      vehicleHint: null,
-      useGpsPickup: false,
-      provider: 'local',
-    };
-  }
-
-  // 7. Direct place name typed (either local POI or known external Tamil Nadu town/landmark!)
-  const directPoiHit = matchLocalPois([...FALLBACK_POIS, ...pois], trimmed, 1);
-  if ((directPoiHit.length > 0 && directPoiHit[0].score >= 0.72) || EXTERNAL_TOWN_RE.test(lower) || LOCAL_LANDMARK_RE.test(lower)) {
-    return {
-      intent: 'set_drop',
-      reply: '',
-      pickupQuery: null,
-      dropQuery: trimmed,
-      dishQuery: null,
-      vehicleHint,
-      useGpsPickup: false,
-      provider: 'local',
-    };
-  }
-
-  // 8. General Ride intent
-  if (looksLikeRideKeyword) {
-    return {
-      intent: 'ride_booking',
-      reply: '',
-      pickupQuery: null,
-      dropQuery: null,
-      dishQuery: null,
-      vehicleHint,
-      useGpsPickup: false,
-      provider: 'local',
-    };
-  }
-
-  // 9. Greeting
-  if (/^(hi|hello|hey|vanakkam|வணக்கம்|good\s+(morning|afternoon|evening))\b/i.test(lower)) {
-    return {
-      intent: 'greeting',
-      reply:
-        lang === 'ta'
-          ? 'வணக்கம்! பிக்கப் & டிராப் சொல்லி ரைடு புக் பண்ணலாம், அல்லது ஒரே டெலிவரியில் 3 கடைகளில் உணவு/மளிகை ஆர்டர் செய்யலாம்.'
-          : lang === 'en'
-          ? 'Hello! Book a ride around Punjai Puliyampatti or order from up to 3 nearby stores in one delivery.'
-          : 'Vanakkam! Enga poganum-nu sonna udane ride book pannalam, illa 3 stores varaikkum ore delivery-la food & grocery order pannalam.',
-      pickupQuery: null,
-      dropQuery: null,
-      dishQuery: null,
+      dishQuery: cleanedDishCandidate || rawTrimmed,
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
@@ -521,7 +699,7 @@ function parseIntentLocally(
     reply: '',
     pickupQuery: null,
     dropQuery: null,
-    dishQuery: trimmed.length >= 2 ? trimmed : null,
+    dishQuery: cleanedDishCandidate.length >= 2 ? cleanedDishCandidate : trimmed.length >= 2 ? trimmed : null,
     vehicleHint,
     useGpsPickup: false,
     provider: 'local',
@@ -536,7 +714,8 @@ export function matchLocalPois(
   rawQuery: string,
   limit = 5
 ): Array<{ poi: Poi; score: number; distFromZoneKm: number }> {
-  const cleanRaw = normalizeText(rawQuery);
+  const normalizedQuery = normalizeVoiceAndTanglish(rawQuery);
+  const cleanRaw = normalizeText(normalizedQuery || rawQuery);
   if (!cleanRaw) return [];
   const aliased = PLACE_ALIASES[cleanRaw] ? normalizeText(PLACE_ALIASES[cleanRaw]) : cleanRaw;
 
@@ -888,13 +1067,85 @@ export async function fetchLiveMultiStoreSummary(): Promise<AiMultiStoreFeeSumma
 }
 
 /**
+ * Automatically detect user's current pickup location in < 2.5 seconds for 2-step instant ride quotes:
+ * 1) Saved/confirmed deliveryLocation if inside the 10 km service zone
+ * 2) Browser live GPS (with a fast 2.4s timeout race) if inside the 10 km service zone
+ * 3) Default Punjai Puliyampatti hub so the user gets an instant fare calculation to confirm!
+ */
+export async function autoResolveCurrentPickup(
+  pois: Poi[],
+  savedLocation?: { lat?: number; lng?: number; address?: string; label?: string; addressId?: string } | null
+): Promise<AiResolvedPlace> {
+  // 1. Try fast live GPS first (2.4s max wait)
+  try {
+    const gpsPromise = detectGpsPickup(pois);
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2400));
+    const gpsPlace = await Promise.race([gpsPromise, timeoutPromise]);
+    if (gpsPlace && gpsPlace.inZone) {
+      return gpsPlace;
+    }
+  } catch {
+    // Fall through to savedLocation or Puliyampatti hub
+  }
+
+  // 2. Try user's saved deliveryLocation if inside 10 km service zone
+  if (
+    savedLocation &&
+    typeof savedLocation.lat === 'number' &&
+    typeof savedLocation.lng === 'number' &&
+    Number.isFinite(savedLocation.lat) &&
+    Number.isFinite(savedLocation.lng) &&
+    isInsideServiceZone(savedLocation.lat, savedLocation.lng)
+  ) {
+    const dist = Number(haversineKm(savedLocation.lat, savedLocation.lng, ZONE_CENTER.lat, ZONE_CENTER.lng).toFixed(1));
+    const closest = getClosestPoi([...FALLBACK_POIS, ...pois], savedLocation.lat, savedLocation.lng);
+    const cleanAddr = savedLocation.address?.trim() || closest?.name || 'Punjai Puliyampatti';
+    const shortName =
+      savedLocation.addressId && cleanAddr
+        ? cleanAddr.split(',')[0].trim()
+        : closest?.name || 'Punjai Puliyampatti';
+    return {
+      name: shortName,
+      nameTa: closest?.nameTa,
+      subtitle: savedLocation.addressId ? 'Your Saved Location' : 'Current Area',
+      address: cleanAddr,
+      lat: savedLocation.lat,
+      lng: savedLocation.lng,
+      distanceFromZoneKm: dist,
+      inZone: true,
+      source: 'local_poi',
+    };
+  }
+
+  // 3. Fallback to Punjai Puliyampatti center hub
+  return {
+    name: DEFAULT_PUNJAI_PULIYAMPATTI.name,
+    nameTa: DEFAULT_PUNJAI_PULIYAMPATTI.nameTa,
+    subtitle: 'Punjai Puliyampatti Hub',
+    address: 'Punjai Puliyampatti, Tamil Nadu',
+    lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
+    lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
+    distanceFromZoneKm: 0,
+    inZone: true,
+    source: 'local_poi',
+  };
+}
+
+/**
  * Search LIVE active Supabase stores & available catalog items (ZERO mock data)
+ * Supports Tanglish, Tamil script, spelling variations ("panner gravy" -> Paneer / Gravy), and multi-item voice queries.
  */
 export async function searchLiveDishes(
   query: string,
   preloadedStores?: Store[],
   preloadedItems?: CatalogItem[]
-): Promise<{ matches: AiDishMatch[]; liveStores: Store[]; liveItems: CatalogItem[] }> {
+): Promise<{
+  matches: AiDishMatch[];
+  liveStores: Store[];
+  liveItems: CatalogItem[];
+  cleanedQuery: string;
+  isRelatedFallback?: boolean;
+}> {
   const [liveStores, liveItems] = await Promise.all([
     preloadedStores && preloadedStores.length > 0 ? Promise.resolve(preloadedStores) : CatalogService.fetchLiveStores(),
     preloadedItems && preloadedItems.length > 0 ? Promise.resolve(preloadedItems) : CatalogService.fetchLiveItems(),
@@ -905,11 +1156,13 @@ export async function searchLiveDishes(
     storeMap.set(s.id, s);
   }
 
-  const cleanQuery = normalizeText(query);
+  const stripped = stripDishFillerWords(query);
+  const cleanQuery = normalizeText(stripped || normalizeVoiceAndTanglish(query) || query);
   if (!cleanQuery) {
-    return { matches: [], liveStores, liveItems };
+    return { matches: [], liveStores, liveItems, cleanedQuery: query.trim() };
   }
 
+  const primaryTokens = cleanQuery.split(' ').filter((t) => t.length >= 2);
   const tokens = expandDishTokens(cleanQuery);
   const matches: AiDishMatch[] = [];
 
@@ -928,23 +1181,25 @@ export async function searchLiveDishes(
     if (hayName === cleanQuery || (hayTa && hayTa === cleanQuery)) {
       score = 100;
     } else if (hayName.includes(cleanQuery) || (hayTa && hayTa.includes(cleanQuery))) {
-      score = 88;
+      score = 90;
     } else {
       let tokenHits = 0;
       for (const t of tokens) {
+        const isPrimary = primaryTokens.includes(t);
+        const weight = isPrimary ? 1.25 : 1.0;
         if (hayName.includes(t) || (hayTa && hayTa.includes(t))) {
-          score += 36;
+          score += Math.round(36 * weight);
           tokenHits++;
         } else if (hayCat.includes(t) || hayStore.includes(t)) {
-          score += 22;
+          score += Math.round(22 * weight);
           tokenHits++;
         } else if (hayDesc.includes(t)) {
-          score += 12;
+          score += Math.round(14 * weight);
           tokenHits++;
         } else {
           const words = hayName.split(' ');
-          if (words.some((w) => w.length >= 4 && similarity(t, w) >= 0.72)) {
-            score += 26;
+          if (words.some((w) => w.length >= 3 && similarity(t, w) >= 0.7)) {
+            score += Math.round(28 * weight);
             tokenHits++;
           }
         }
@@ -952,17 +1207,39 @@ export async function searchLiveDishes(
       if (tokenHits === 0) score = 0;
     }
 
-    if (score >= 22) {
+    if (score >= 18) {
       matches.push({ item, store, score });
     }
   }
 
   matches.sort((a, b) => b.score - a.score || (b.item.orderCount || 0) - (a.item.orderCount || 0));
 
+  if (matches.length > 0) {
+    return {
+      matches: matches.slice(0, 6),
+      liveStores,
+      liveItems,
+      cleanedQuery: stripped || cleanQuery,
+      isRelatedFallback: false,
+    };
+  }
+
+  // Smart fallback: if exact dish isn't stocked today, return top popular live dishes from open stores
+  // so the user always gets actionable 1-tap items instead of an empty dead-end!
+  const popularFallback: AiDishMatch[] = [];
+  for (const item of liveItems) {
+    const store = storeMap.get(item.storeId);
+    if (!store) continue;
+    popularFallback.push({ item, store, score: item.orderCount || 10 });
+  }
+  popularFallback.sort((a, b) => b.score - a.score);
+
   return {
-    matches: matches.slice(0, 6),
+    matches: popularFallback.slice(0, 5),
     liveStores,
     liveItems,
+    cleanedQuery: stripped || cleanQuery,
+    isRelatedFallback: popularFallback.length > 0,
   };
 }
 

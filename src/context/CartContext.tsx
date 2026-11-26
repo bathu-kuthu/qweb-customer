@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { CartItem, CatalogItem, AppliedCoupon, DeliveryLocation, CartStoreInfo, DeliveryFeeConfig } from '../types';
 import { CatalogService } from '../services/catalogService';
 import { AddressService, FoodAddress } from '../services/addressService';
@@ -57,11 +57,15 @@ interface CartContextType {
   multiStoreConfig: MultiStoreRuleConfig;
   deliveryLocation: DeliveryLocation;
   setDeliveryLocation: (loc: DeliveryLocation) => void;
+  hasConfirmedAddress: boolean;
+  requireDeliveryAddress: () => boolean;
   savedAddresses: FoodAddress[];
   loadingAddresses: boolean;
   refreshSavedAddresses: () => Promise<FoodAddress[]>;
   customerPhone: string;
   setCustomerPhone: (phone: string) => void;
+  secondaryPhone: string;
+  setSecondaryPhone: (phone: string) => void;
   appliedCoupon: AppliedCoupon | null;
   stagedCoupon: string | null;
   applyCoupon: (code: string) => Promise<{ success: boolean; message?: string }>;
@@ -127,11 +131,15 @@ const CartContext = createContext<CartContextType>({
   multiStoreConfig: DEFAULT_RULE_CONFIG,
   deliveryLocation: UNSELECTED_LOCATION,
   setDeliveryLocation: () => {},
+  hasConfirmedAddress: false,
+  requireDeliveryAddress: () => false,
   savedAddresses: [],
   loadingAddresses: false,
   refreshSavedAddresses: async () => [],
   customerPhone: '',
   setCustomerPhone: () => {},
+  secondaryPhone: '',
+  setSecondaryPhone: () => {},
   appliedCoupon: null,
   stagedCoupon: null,
   applyCoupon: async () => ({ success: false }),
@@ -227,6 +235,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return '';
     }
   });
+
+  const [secondaryPhone, setSecondaryPhoneState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('quickora_web_secondary_phone') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const pendingAddressItemRef = useRef<{
+    item: CatalogItem;
+    storeName: string;
+    domain: 'food' | 'grocery';
+    storeDetails?: Partial<CartStoreInfo>;
+    quantity?: number;
+  } | null>(null);
 
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(() => {
     try {
@@ -327,6 +351,33 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   }, []);
 
+  const setSecondaryPhone = useCallback((phone: string) => {
+    const digits = phone.replace(/\D/g, '').slice(0, 10);
+    setSecondaryPhoneState(digits);
+    try {
+      if (digits) localStorage.setItem('quickora_web_secondary_phone', digits);
+      else localStorage.removeItem('quickora_web_secondary_phone');
+    } catch {}
+  }, []);
+
+  const hasConfirmedAddress = useMemo(
+    () =>
+      Boolean(
+        deliveryLocation?.addressId &&
+          typeof deliveryLocation?.address === 'string' &&
+          deliveryLocation.address.trim().length > 0 &&
+          Number.isFinite(deliveryLocation.lat) &&
+          Number.isFinite(deliveryLocation.lng)
+      ),
+    [deliveryLocation]
+  );
+
+  const requireDeliveryAddress = useCallback((): boolean => {
+    if (hasConfirmedAddress) return true;
+    setIsLocationModalOpen(true);
+    return false;
+  }, [hasConfirmedAddress]);
+
   const refreshSavedAddresses = useCallback(async (): Promise<FoodAddress[]> => {
     if (!user?.id) {
       setSavedAddresses([]);
@@ -351,6 +402,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           address: formatted,
           label: chosen.label || 'Home',
           addressId: chosen.id,
+          recipientName: chosen.name,
+          primaryPhone: chosen.phone,
+          secondaryPhone: chosen.secondary_phone || undefined,
+          doorFlat: chosen.door_flat,
+          street: chosen.street,
+          landmark: chosen.landmark || undefined,
         };
       });
       const firstPhoneSource = list.find((a) => a.is_default) || list[0];
@@ -358,13 +415,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const clean = firstPhoneSource.phone.replace(/\D/g, '').slice(-10);
         if (clean.length === 10) setCustomerPhone(clean);
       }
+      if (firstPhoneSource?.secondary_phone) {
+        const cleanSec = firstPhoneSource.secondary_phone.replace(/\D/g, '').slice(-10);
+        if (cleanSec.length === 10) setSecondaryPhone(cleanSec);
+      }
       return list;
     } catch {
       return [];
     } finally {
       setLoadingAddresses(false);
     }
-  }, [user?.id, customerPhone, setCustomerPhone]);
+  }, [user?.id, customerPhone, setCustomerPhone, setSecondaryPhone]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -385,6 +446,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storeDetails?: Partial<CartStoreInfo>,
     quantity: number = 1
   ) => {
+    // STRICT GATE: User must set/confirm their delivery address before adding any food or grocery item!
+    if (!hasConfirmedAddress) {
+      pendingAddressItemRef.current = {
+        item,
+        storeName,
+        domain,
+        storeDetails,
+        quantity,
+      };
+      setIsLocationModalOpen(true);
+      return;
+    }
+
     const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
     const incomingStoreId = item.storeId || storeDetails?.id || `store_${storeName.toLowerCase().trim()}`;
     const incomingStoreName = storeName || item.storeName || storeDetails?.name || 'Quickora Store';
@@ -792,6 +866,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [stagedCoupon, items.length, subtotal, appliedCoupon?.code, applyCoupon]);
 
+  // Auto-add any queued item immediately once the user sets and saves their delivery address
+  useEffect(() => {
+    if (!hasConfirmedAddress || !pendingAddressItemRef.current) return;
+    const queued = pendingAddressItemRef.current;
+    pendingAddressItemRef.current = null;
+    addItem(queued.item, queued.storeName, queued.domain, queued.storeDetails, queued.quantity);
+  }, [hasConfirmedAddress]);
+
   return (
     <CartContext.Provider
       value={{
@@ -803,11 +885,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         multiStoreConfig,
         deliveryLocation,
         setDeliveryLocation,
+        hasConfirmedAddress,
+        requireDeliveryAddress,
         savedAddresses,
         loadingAddresses,
         refreshSavedAddresses,
         customerPhone,
         setCustomerPhone,
+        secondaryPhone,
+        setSecondaryPhone,
         appliedCoupon,
         stagedCoupon,
         applyCoupon,

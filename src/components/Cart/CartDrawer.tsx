@@ -63,6 +63,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     refreshSavedAddresses,
     customerPhone,
     setCustomerPhone,
+    secondaryPhone,
     appliedCoupon,
     stagedCoupon,
     applyCoupon,
@@ -306,7 +307,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           deliveryLng: selectedSavedAddress.lng,
           customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
           customerPhone: cleanPhone,
-          deliveryNotes,
+          deliveryNotes: [
+            selectedSavedAddress.secondary_phone || secondaryPhone
+              ? `Alt Phone: +91 ${selectedSavedAddress.secondary_phone || secondaryPhone}`
+              : '',
+            deliveryNotes,
+          ]
+            .filter(Boolean)
+            .join(' | '),
           paymentMethod: 'upi',
           appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
           appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,
@@ -430,7 +438,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         deliveryLng: selectedSavedAddress.lng,
         customerName: selectedSavedAddress.name || user.name || user.email || 'Customer',
         customerPhone: cleanPhone,
-        deliveryNotes,
+        deliveryNotes: [
+          selectedSavedAddress.secondary_phone || secondaryPhone
+            ? `Alt Phone: +91 ${selectedSavedAddress.secondary_phone || secondaryPhone}`
+            : '',
+          deliveryNotes,
+        ]
+          .filter(Boolean)
+          .join(' | '),
         paymentMethod: 'cod',
         appliedCouponId: discount > 0 ? appliedCoupon?.id : undefined,
         appliedCouponCode: discount > 0 ? appliedCoupon?.code : undefined,

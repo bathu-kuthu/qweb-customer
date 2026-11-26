@@ -49,11 +49,21 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     addItem,
     updateQuantity,
     setIsOpen,
+    hasConfirmedAddress,
+    loadingAddresses,
+    setIsLocationModalOpen,
     appliedCoupon,
     stagedCoupon,
     stageCoupon,
     discount,
   } = useCart();
+
+  // Prompt user to set delivery address if they open a store menu directly without a confirmed address
+  useEffect(() => {
+    if (!loadingAddresses && !hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
+  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
   const { isStoreInWishlist, toggleStoreWishlist, isInWishlist, toggleWishlist } = useWishlist();
 
   const [dishes, setDishes] = useState<CatalogItem[]>(() =>

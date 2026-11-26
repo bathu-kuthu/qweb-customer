@@ -94,6 +94,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const { isStoreInWishlist, toggleStoreWishlist } = useWishlist();
   const {
     deliveryLocation,
+    hasConfirmedAddress,
+    loadingAddresses,
     setIsLocationModalOpen,
     totalItems,
     setIsOpen: openCartDrawer,
@@ -156,7 +158,19 @@ export const FoodView: React.FC<FoodViewProps> = ({
     loadData();
   }, []);
 
+  // Automatically prompt user to set their delivery address (Map / GPS + Name, Phones, Door, Street, Landmark)
+  // when entering Food page without a confirmed address
+  useEffect(() => {
+    if (!loadingAddresses && !hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+    }
+  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
+
   const handleSelectStore = (store: Store) => {
+    if (!hasConfirmedAddress) {
+      setIsLocationModalOpen(true);
+      return;
+    }
     if (onSelectStore) {
       onSelectStore(store);
     } else {

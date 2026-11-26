@@ -71,7 +71,15 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   onClose,
   openAuthModal,
 }) => {
-  const { deliveryLocation, setDeliveryLocation, customerPhone, refreshSavedAddresses } = useCart();
+  const {
+    deliveryLocation,
+    setDeliveryLocation,
+    customerPhone,
+    setCustomerPhone,
+    secondaryPhone,
+    setSecondaryPhone,
+    refreshSavedAddresses,
+  } = useCart();
   const { user } = useAuth();
   const { lang } = useLanguage();
   const localPois = useLocalPois();
@@ -96,6 +104,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   );
   const [isMapMoving, setIsMapMoving] = useState(false);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
 
   // Place Autocomplete search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -105,6 +114,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   // Address Details Form State
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
+  const [formSecondaryPhone, setFormSecondaryPhone] = useState('');
   const [formDoor, setFormDoor] = useState('');
   const [formStreet, setFormStreet] = useState('');
   const [formLandmark, setFormLandmark] = useState('');
@@ -145,8 +155,21 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       const list = await AddressService.list(true);
       setSavedAddresses(list);
 
-      // If no deliveryLocation addressId is set yet, pre-select default address
-      if (!selectedAddressIdRef.current && list.length > 0) {
+      // If user has no saved addresses yet, open Map/GPS selector directly so they can pin or fetch GPS in 1 tap!
+      if (list.length === 0) {
+        setEditAddressId(null);
+        setFormName(user?.name || '');
+        const fallbackPhone = user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : customerPhone || '';
+        setFormPhone(fallbackPhone);
+        setFormSecondaryPhone(secondaryPhone || '');
+        setFormDoor('');
+        setFormStreet('');
+        setFormLandmark('');
+        setFormCity('Punjai Puliyampatti');
+        setFormLabel('home');
+        setFormIsDefault(true);
+        setMode('map');
+      } else if (!selectedAddressIdRef.current) {
         const def = list.find(a => a.is_default) || list[0];
         setSelectedAddressId(def.id);
       }
@@ -392,15 +415,16 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     }
   };
 
-  // GPS Locate Me
+  // GPS Locate Me (fetches live GPS + reverse geocodes street & locality automatically)
   const handleLocateMe = () => {
     if (!navigator.geolocation) {
       alert(lang === 'ta' ? 'ஜிபிஎஸ் ஆதரிக்கப்படவில்லை' : 'Geolocation is not supported by your browser.');
       return;
     }
 
+    setIsLocatingGps(true);
     navigator.geolocation.getCurrentPosition(
-      pos => {
+      async pos => {
         const { latitude, longitude } = pos.coords;
         setMapLat(latitude);
         setMapLng(longitude);
@@ -408,11 +432,25 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         if (mapInstanceRef.current) {
           mapInstanceRef.current.flyTo({ center: [longitude, latitude], zoom: 16, duration: 800 });
         }
+        try {
+          setIsReverseGeocoding(true);
+          const addr = await olaMapsService.reverseGeocode(latitude, longitude);
+          if (addr && addr.length > 3) {
+            setPreviewAddress(addr);
+            setFormStreet(addr.split(',')[0]?.trim() || addr);
+          }
+        } catch {
+          // Keep current preview
+        } finally {
+          setIsReverseGeocoding(false);
+          setIsLocatingGps(false);
+        }
       },
       () => {
+        setIsLocatingGps(false);
         alert(lang === 'ta' ? 'இருப்பிடத்தை பெற முடியவில்லை' : 'Unable to retrieve your current location.');
       },
-      { timeout: 7000, enableHighAccuracy: true }
+      { timeout: 8000, enableHighAccuracy: true }
     );
   };
 
@@ -427,6 +465,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     const formatted = `${cleanName}, Punjai Puliyampatti`;
     setPreviewAddress(formatted);
     setFormStreet(cleanName);
+    if (!formLandmark) setFormLandmark(`Near ${cleanName}`);
     if (mapInstanceRef.current) {
       mapInstanceRef.current.flyTo({ center: [poi.lng, poi.lat], zoom: 16, duration: 800 });
     }
@@ -443,6 +482,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     // Pre-populate form state from existing address
     setFormName(addr.name || user?.name || '');
     setFormPhone(addr.phone || user?.phone || '');
+    setFormSecondaryPhone(addr.secondary_phone || secondaryPhone || '');
     setFormDoor(addr.door_flat || '');
     setFormStreet(addr.street || '');
     setFormLandmark(addr.landmark || '');
@@ -471,8 +511,16 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       address: formatted,
       label: addr.label || 'Home',
       addressId: addr.id,
+      recipientName: addr.name,
+      primaryPhone: addr.phone,
+      secondaryPhone: addr.secondary_phone || undefined,
+      doorFlat: addr.door_flat,
+      street: addr.street,
+      landmark: addr.landmark || undefined,
     };
 
+    if (addr.phone) setCustomerPhone(addr.phone);
+    if (addr.secondary_phone) setSecondaryPhone(addr.secondary_phone);
     setDeliveryLocation(finalLocation);
     try {
       localStorage.setItem('quickora_web_delivery_location', JSON.stringify(finalLocation));
@@ -492,6 +540,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     setFormName(user?.name || '');
     const fallbackPhone = user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : (customerPhone || '');
     setFormPhone(fallbackPhone);
+    setFormSecondaryPhone(secondaryPhone || '');
     setFormDoor('');
     setFormStreet('');
     setFormLandmark('');
@@ -582,13 +631,23 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       return;
     }
 
+    if (!formName.trim()) {
+      setFormError('Please enter recipient full name.');
+      return;
+    }
+
     if (!formDoor.trim()) {
-      setFormError('Please enter house / flat / block number.');
+      setFormError('Please enter house / flat / door number.');
       return;
     }
 
     if (!formStreet.trim()) {
       setFormError('Please enter street or locality.');
+      return;
+    }
+
+    if (!formLandmark.trim()) {
+      setFormError('Please enter a nearby landmark (e.g. Near Bus Stand / Temple).');
       return;
     }
 
@@ -599,7 +658,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
     const cleanPhone = formPhone.replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) {
-      setFormError('Please enter a valid 10-digit mobile number.');
+      setFormError('Please enter a valid 10-digit primary mobile number.');
+      return;
+    }
+
+    const cleanSecondary = formSecondaryPhone.replace(/\D/g, '').slice(-10);
+    if (!cleanSecondary || cleanSecondary.length !== 10) {
+      setFormError('Please enter a valid 10-digit secondary / alternate mobile number.');
       return;
     }
 
@@ -608,9 +673,10 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       const newAddr = await AddressService.create({
         name: formName.trim() || user.name || 'Quickora Customer',
         phone: cleanPhone,
+        secondary_phone: cleanSecondary,
         door_flat: formDoor.trim(),
         street: formStreet.trim(),
-        landmark: formLandmark.trim() || undefined,
+        landmark: formLandmark.trim(),
         city: formCity.trim(),
         lat: mapLat,
         lng: mapLng,
@@ -628,9 +694,17 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         address: formatted,
         label: newAddr.label ? newAddr.label.toUpperCase() : 'Home',
         addressId: newAddr.id,
+        recipientName: newAddr.name,
+        primaryPhone: cleanPhone,
+        secondaryPhone: cleanSecondary,
+        doorFlat: newAddr.door_flat,
+        street: newAddr.street,
+        landmark: newAddr.landmark || formLandmark.trim(),
       };
 
-      // Set universal delivery address
+      // Set universal delivery address & phones
+      setCustomerPhone(cleanPhone);
+      setSecondaryPhone(cleanSecondary);
       setDeliveryLocation(finalLocation);
       await loadSavedAddresses();
       await refreshSavedAddresses();
@@ -759,7 +833,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                       </div>
 
                       <p className="card-recipient-txt">
-                        {addr.name} • {addr.phone}
+                        {addr.name} • +91 {addr.phone}
+                        {addr.secondary_phone ? ` / Alt: +91 ${addr.secondary_phone}` : ''}
                       </p>
 
                       <p className="card-full-address-txt">
@@ -935,7 +1010,46 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 );
               })()}
 
-              {/* Quick POI Chips Bar */}
+              {/* Prominent 1-Tap Live GPS Bar + Quick POI Chips Bar */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleLocateMe}
+                  disabled={isLocatingGps}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '7px 13px',
+                    borderRadius: '9999px',
+                    background: 'linear-gradient(135deg, #9E00B5 0%, #7C008E 100%)',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(158, 0, 181, 0.22)',
+                    flexShrink: 0,
+                  }}
+                >
+                  {isLocatingGps ? <Loader2 size={14} className="animate-spin" /> : <Crosshair size={14} />}
+                  <span>
+                    {isLocatingGps
+                      ? lang === 'ta'
+                        ? 'GPS கண்டறிகிறது...'
+                        : 'Fetching GPS...'
+                      : lang === 'ta'
+                      ? 'என் தற்போதைய GPS இடம்'
+                      : 'Use My Live GPS Location'}
+                  </span>
+                </button>
+                <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600 }}>
+                  {lang === 'ta'
+                    ? 'அல்லது மேப்பில் பின்னை நகர்த்தி இடத்தை தேர்வு செய்யவும்'
+                    : 'or drag the map pin to your exact doorstep'}
+                </span>
+              </div>
+
               <div className="location-quick-chips-bar">
                 <span className="quick-chips-label">Popular Local Spots:</span>
                 <div className="quick-chips-scroll">
@@ -1089,11 +1203,71 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               </div>
             </div>
 
-            {/* Form Fields */}
+            {/* Form Fields: Name, Primary Phone (already added), Secondary Phone, Door, Street, Landmark, City */}
             <div className="details-form-grid">
+              <div className="details-input-wrap full-width">
+                <label className="details-input-label">
+                  {lang === 'ta' ? 'முழு பெயர் (Full Name)' : 'Your Full Name'} <span>*</span>
+                </label>
+                <input
+                  type="text"
+                  className="details-input-field"
+                  placeholder={lang === 'ta' ? 'உங்கள் பெயர்' : 'Enter your full name'}
+                  value={formName}
+                  onChange={e => setFormName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="details-input-wrap">
+                <label className="details-input-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                  <span>
+                    {lang === 'ta' ? 'முதன்மை போன் எண்' : 'Primary Phone No.'} <span>*</span>
+                  </span>
+                  {formPhone.length === 10 && (
+                    <span
+                      style={{
+                        fontSize: '9.5px',
+                        fontWeight: 800,
+                        color: '#15803D',
+                        background: '#DCFCE7',
+                        padding: '1px 6px',
+                        borderRadius: '9999px',
+                      }}
+                    >
+                      {lang === 'ta' ? 'சேர்க்கப்பட்டது' : 'ADDED'}
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="tel"
+                  className="details-input-field"
+                  placeholder="10-digit primary phone"
+                  maxLength={10}
+                  value={formPhone}
+                  onChange={e => setFormPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  required
+                />
+              </div>
+
               <div className="details-input-wrap">
                 <label className="details-input-label">
-                  Flat / House / Door No. <span>*</span>
+                  {lang === 'ta' ? 'இரண்டாம் போன் எண் (Secondary)' : 'Secondary Phone No.'} <span>*</span>
+                </label>
+                <input
+                  type="tel"
+                  className="details-input-field"
+                  placeholder="10-digit alternate number"
+                  maxLength={10}
+                  value={formSecondaryPhone}
+                  onChange={e => setFormSecondaryPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  required
+                />
+              </div>
+
+              <div className="details-input-wrap">
+                <label className="details-input-label">
+                  {lang === 'ta' ? 'வீட்டு எண் / கதவு எண் (Door No.)' : 'Door / Flat / House No.'} <span>*</span>
                 </label>
                 <input
                   type="text"
@@ -1106,19 +1280,22 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               </div>
 
               <div className="details-input-wrap">
-                <label className="details-input-label">Landmark (Optional)</label>
+                <label className="details-input-label">
+                  {lang === 'ta' ? 'அடையாளம் (Landmark)' : 'Landmark'} <span>*</span>
+                </label>
                 <input
                   type="text"
                   className="details-input-field"
-                  placeholder="e.g. Near Bus Stand"
+                  placeholder="e.g. Near Bus Stand / Temple"
                   value={formLandmark}
                   onChange={e => setFormLandmark(e.target.value)}
+                  required
                 />
               </div>
 
-              <div className="details-input-wrap full-width">
+              <div className="details-input-wrap">
                 <label className="details-input-label">
-                  Street / Locality <span>*</span>
+                  {lang === 'ta' ? 'தெரு / பகுதி (Street)' : 'Street / Area / Locality'} <span>*</span>
                 </label>
                 <input
                   type="text"
@@ -1132,42 +1309,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
               <div className="details-input-wrap">
                 <label className="details-input-label">
-                  City / Town <span>*</span>
+                  {lang === 'ta' ? 'ஊர் / நகரம் (City)' : 'City / Town'} <span>*</span>
                 </label>
                 <input
                   type="text"
                   className="details-input-field"
                   value={formCity}
                   onChange={e => setFormCity(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="details-input-wrap">
-                <label className="details-input-label">
-                  Full Name <span>*</span>
-                </label>
-                <input
-                  type="text"
-                  className="details-input-field"
-                  placeholder="Recipient Name"
-                  value={formName}
-                  onChange={e => setFormName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="details-input-wrap full-width">
-                <label className="details-input-label">
-                  Mobile Number <span>*</span>
-                </label>
-                <input
-                  type="tel"
-                  className="details-input-field"
-                  placeholder="10-digit mobile number"
-                  maxLength={10}
-                  value={formPhone}
-                  onChange={e => setFormPhone(e.target.value.replace(/\D/g, ''))}
                   required
                 />
               </div>
