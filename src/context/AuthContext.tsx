@@ -334,7 +334,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mounted) setLoading(false);
     }, 2500);
 
-    // 0. Check if user tapped the instant WhatsApp reply login link (?wa_sid=...&wa_tok=...)
+    // 0. If this window is a Google OAuth popup child window, close it immediately once session is captured!
+    const isGooglePopupWindow =
+      typeof window !== 'undefined' &&
+      (window.name === 'quickora_google_popup' ||
+        new URLSearchParams(window.location.search).get('popup') === '1');
+
+    if (
+      isGooglePopupWindow &&
+      (window.location.hash.includes('access_token=') || window.location.search.includes('code='))
+    ) {
+      supabase.auth.getSession().finally(() => {
+        try {
+          window.close();
+        } catch {}
+      });
+    }
+
+    // 0b. Check if user tapped the instant WhatsApp reply login link (?wa_sid=...&wa_tok=...)
     const searchParams = new URLSearchParams(window.location.search);
     const waSid = searchParams.get('wa_sid');
     const waTok = searchParams.get('wa_tok');
@@ -393,6 +410,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           session.user.email,
           session.user.user_metadata
         );
+        if (window.name === 'quickora_google_popup') {
+          try {
+            window.close();
+          } catch {}
+        }
         // Defer DB profile enrichment outside the onAuthStateChange lock
         window.setTimeout(() => {
           if (!mounted) return;
@@ -688,17 +710,84 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signInWithGoogle = async () => {
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const redirectUrl = `${window.location.origin}/?popup=1`;
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: redirectUrl,
+          skipBrowserRedirect: true,
           queryParams: {
             access_type: 'offline',
             prompt: 'select_account',
-          }
-        }
+          },
+        },
       });
-      if (error) throw error;
+      if (error || !data?.url) throw error || new Error('Could not start Google Sign-In');
+
+      // Open centered in-page popup so main page NEVER redirects and uses Supabase's pre-registered Google origin!
+      const width = 500;
+      const height = 640;
+      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+      const popup = window.open(
+        data.url,
+        'quickora_google_popup',
+        `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`
+      );
+
+      if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+        // Fallback if browser blocked popup
+        window.location.assign(data.url);
+        return;
+      }
+
+      // Listen for storage / session completion from the popup and close it cleanly
+      const checkTimer = window.setInterval(async () => {
+        if (popup.closed) {
+          window.clearInterval(checkTimer);
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.user) {
+            applyImmediateAuthUser(
+              session.user.id,
+              session.user.email,
+              session.user.user_metadata
+            );
+            void fetchProfile(
+              session.user.id,
+              session.user.email,
+              session.user.user_metadata,
+              true
+            );
+          }
+          return;
+        }
+        try {
+          // Once popup lands back on our origin, read its session and close popup immediately
+          if (popup.location && popup.location.origin === window.location.origin) {
+            const href = popup.location.href;
+            if (href.includes('access_token=') || href.includes('code=') || href.includes('popup=1')) {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session?.user) {
+                window.clearInterval(checkTimer);
+                popup.close();
+                applyImmediateAuthUser(
+                  session.user.id,
+                  session.user.email,
+                  session.user.user_metadata
+                );
+                void fetchProfile(
+                  session.user.id,
+                  session.user.email,
+                  session.user.user_metadata,
+                  true
+                );
+              }
+            }
+          }
+        } catch {
+          // Cross-origin while user is choosing account on accounts.google.com — expected
+        }
+      }, 300);
     } catch (err: any) {
       if (import.meta.env.DEV) console.error('[Google OAuth Error]', err);
       alert('Google Sign-In failed. Please check your connection and try again.');
