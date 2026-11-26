@@ -14,7 +14,13 @@ declare global {
             callback: (response: { credential?: string }) => void;
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
+            itp_support?: boolean;
+            use_fedcm_for_prompt?: boolean;
           }) => void;
+          prompt: (momentListener?: (notification: {
+            isNotDisplayed?: () => boolean;
+            isSkippedMoment?: () => boolean;
+          }) => void) => void;
           renderButton: (
             parent: HTMLElement,
             options: {
@@ -37,7 +43,7 @@ declare global {
 export const GOOGLE_WEB_CLIENT_ID = (
   import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID ||
   import.meta.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
-  ''
+  '462402237958-cpu79v5c1b0n24gp3d88950427f81d26.apps.googleusercontent.com'
 ).trim();
 
 let gisScriptPromise: Promise<boolean> | null = null;
@@ -115,21 +121,36 @@ export async function mountGoogleSignInButton(
       },
       auto_select: false,
       cancel_on_tap_outside: true,
+      itp_support: true,
+      use_fedcm_for_prompt: true,
     });
     gisInitialized = true;
   }
 
-  const targetWidth = options.width || Math.min(360, Math.max(260, container.clientWidth || 320));
+  const targetWidth = options.width || Math.min(400, Math.max(260, container.clientWidth || 340));
   idApi.renderButton(container, {
     type: 'standard',
     theme: 'outline',
     size: 'large',
     text: 'continue_with',
-    shape: 'rectangular',
+    shape: 'pill',
     logo_alignment: 'center',
     width: targetWidth,
   });
 
+  // Also display the floating in-page Google One-Tap account chooser automatically!
+  try {
+    idApi.prompt();
+  } catch {
+    // Ignore One-Tap cooldown if dismissed recently
+  }
+
   return true;
+}
+
+export function triggerGoogleOneTapPrompt(): void {
+  try {
+    window.google?.accounts?.id?.prompt();
+  } catch {}
 }
 

@@ -334,6 +334,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mounted) setLoading(false);
     }, 2500);
 
+    // 0. Check if user tapped the instant WhatsApp reply login link (?wa_sid=...&wa_tok=...)
+    const searchParams = new URLSearchParams(window.location.search);
+    const waSid = searchParams.get('wa_sid');
+    const waTok = searchParams.get('wa_tok');
+    if (waSid && waTok) {
+      // Clean URL parameters immediately so bookmarking/refreshing stays clean
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState(null, '', cleanUrl || '/');
+      void pollWhatsAppLogin(waSid, waTok).finally(() => {
+        window.clearTimeout(loadingGuard);
+        if (mounted) setLoading(false);
+      });
+    }
+
     // 1. Initial Session Check — hydrate user immediately from JWT metadata in 0ms,
     //    then enrich from public.users in the background!
     supabase.auth
@@ -539,8 +553,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startWhatsAppLogin = async (): Promise<WhatsAppLoginStartResult> => {
     try {
+      const returnOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://quickora.net';
       const { data, error } = await supabase.functions.invoke('whatsapp-auth-start', {
-        body: {},
+        body: { returnOrigin },
       });
       if (error) {
         return {
