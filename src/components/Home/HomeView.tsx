@@ -71,12 +71,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Dynamic Trending Stores & Promotions from live Supabase database
-  const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>([]);
-  const [trendingGroceries, setTrendingGroceries] = useState<Store[]>([]);
-  const [loadingHome, setLoadingHome] = useState(true);
+  // Dynamic Trending Stores & Promotions from live Supabase database (seeded from SWR cache for 0ms render!)
+  const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>(() =>
+    TrendingService.getCachedTrendingStores('food')
+  );
+  const [trendingGroceries, setTrendingGroceries] = useState<Store[]>(() =>
+    TrendingService.getCachedTrendingStores('grocery')
+  );
+  const [loadingHome, setLoadingHome] = useState<boolean>(
+    () =>
+      TrendingService.getCachedTrendingStores('food').length === 0 &&
+      TrendingService.getCachedTrendingStores('grocery').length === 0
+  );
 
-  const [livePromos, setLivePromos] = useState<OfferItem[]>([]);
+  const [livePromos, setLivePromos] = useState<OfferItem[]>(() =>
+    OfferService.getCachedOffers('all')
+  );
   const [currentPromoIdx, setCurrentPromoIdx] = useState(0);
   const [isPromoPaused, setIsPromoPaused] = useState(false);
   const [copiedPromoCode, setCopiedPromoCode] = useState<string | null>(null);

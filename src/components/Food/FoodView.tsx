@@ -120,9 +120,9 @@ export const FoodView: React.FC<FoodViewProps> = ({
     { id: 'desserts', name: 'Desserts & Bakes', nameTa: 'இனிப்புகள்', icon: '🍰', domain: 'food' },
   ]);
 
-  const [stores, setStores] = useState<Store[]>([]);
-  const [foodPromos, setFoodPromos] = useState<OfferItem[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [stores, setStores] = useState<Store[]>(() => CatalogService.getCachedStores('food'));
+  const [foodPromos, setFoodPromos] = useState<OfferItem[]>(() => OfferService.getCachedOffers('food'));
+  const [loading, setLoading] = useState<boolean>(() => CatalogService.getCachedStores('food').length === 0);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = async () => {

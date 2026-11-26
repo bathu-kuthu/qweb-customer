@@ -598,6 +598,30 @@ export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
 ];
 
 let _cachedDeliveryFeeConfigs: Record<string, DeliveryFeeConfig> = {};
+const _storesCache: Map<string, { data: Store[]; ts: number }> = new Map();
+const _categoriesCache: Map<string, { data: CategoryItem[]; ts: number }> = new Map();
+const _itemsCache: Map<string, { data: CatalogItem[]; ts: number }> = new Map();
+const _inFlightStores: Map<string, Promise<Store[]>> = new Map();
+const _inFlightItems: Map<string, Promise<CatalogItem[]>> = new Map();
+const CATALOG_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
+
+function readPersistentCache<T>(key: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.data) && Date.now() - (parsed.ts || 0) < 600_000) {
+      return parsed.data as T;
+    }
+  } catch {}
+  return null;
+}
+
+function writePersistentCache<T>(key: string, data: T): void {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }));
+  } catch {}
+}
 
 const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
   base_fee: 30,
@@ -861,81 +885,156 @@ export const CatalogService = {
     };
   },
 
-  // ─── REALTIME SUPABASE DATA LOADERS ───────────────────────────────────────
-  async fetchLiveCategories(domain: 'food' | 'grocery' = 'food'): Promise<CategoryItem[]> {
-    try {
-      const { data, error } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('store_type', domain)
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true });
-
-      if (!error && data && data.length > 0) {
-        return data.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          nameTa: c.name_ta || c.name,
-          icon: c.icon || (domain === 'food' ? '🍲' : '🛒'),
-          domain,
-        }));
-      }
-    } catch (e) {
-      console.warn('[Live Categories Fetch Notice]', e);
-    }
-    return CATEGORIES.filter(c => c.domain === domain || c.domain === 'all');
+  // ─── REALTIME SUPABASE DATA LOADERS (WITH FAST SWR CACHE) ─────────────────
+  getCachedStores(domain: 'food' | 'grocery' = 'food'): Store[] {
+    const mem = _storesCache.get(domain);
+    if (mem && mem.data.length > 0) return mem.data;
+    return readPersistentCache<Store[]>(`qkr_cache_stores_${domain}`) || [];
   },
 
-  async fetchLiveStores(domain?: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
-    try {
-      const feeCfg = await this.fetchDeliveryFeeConfig(domain || 'food', false);
-      let query = supabase.from('stores').select('*').eq('is_active', true);
-      if (domain) {
-        query = query.eq('store_type', domain);
-      }
-      const { data, error } = await query.order('rating', { ascending: false });
-      if (!error && Array.isArray(data)) {
-        return data.map((d: any) => {
-          let dist = 1.5;
-          if (d.latitude && d.longitude) {
-            dist = this.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
-          }
-          const feeResult = this.calculateDeliveryFee(dist, feeCfg);
+  getCachedCategories(domain: 'food' | 'grocery' = 'food'): CategoryItem[] {
+    const mem = _categoriesCache.get(domain);
+    if (mem && mem.data.length > 0) return mem.data;
+    return readPersistentCache<CategoryItem[]>(`qkr_cache_cats_${domain}`) || [];
+  },
 
-          return {
-            id: d.id,
-            name: d.name,
-            nameTa: d.name_ta || d.name,
-            category: d.store_type || 'food',
-            rating: Number(d.rating) || 4.8,
-            ratingCount: d.order_count || 120,
-            deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
-            deliveryTime: feeResult.deliveryTime,
-            deliveryFee: feeResult.deliveryFee,
-            distanceKm: dist,
-            minOrder: d.min_order != null ? Number(d.min_order) : undefined,
-            cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
-            cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
-            imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
-            bannerUrl: d.banner_url || d.image_url,
-            address: d.address || 'Punjai Puliyampatti',
-            latitude: d.latitude,
-            longitude: d.longitude,
-            is_active: d.is_active,
-            isActive: d.is_active,
-            featured: true,
-            offers: Array.isArray(d.offers) && d.offers.length > 0 ? d.offers : undefined,
-            isPureVeg: resolveIsPureVeg(d.is_pure_veg, d.name),
-          };
-        });
-      }
-      if (error) {
-        throw error;
-      }
-    } catch (e) {
-      console.warn('[Live Stores Fetch Notice]', e);
+  getCachedItems(storeId?: string, domain?: 'food' | 'grocery'): CatalogItem[] {
+    const key = storeId ? `store:${storeId}` : `domain:${domain || 'all'}`;
+    const mem = _itemsCache.get(key);
+    if (mem && mem.data.length > 0) return mem.data;
+    return readPersistentCache<CatalogItem[]>(`qkr_cache_items_${key}`) || [];
+  },
+
+  async warmInitialCatalog(userLat = 11.3530, userLng = 77.1610): Promise<void> {
+    try {
+      await Promise.all([
+        this.fetchLiveStores('food', userLat, userLng),
+        this.fetchLiveStores('grocery', userLat, userLng),
+        this.fetchLiveCategories('food'),
+        this.fetchLiveCategories('grocery'),
+      ]);
+    } catch {
+      // Non-fatal background warm
     }
-    return [];
+  },
+
+  async fetchLiveCategories(domain: 'food' | 'grocery' = 'food', forceFresh = false): Promise<CategoryItem[]> {
+    const cached = _categoriesCache.get(domain);
+    if (!forceFresh && cached && Date.now() - cached.ts < CATALOG_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    const persisted = !forceFresh ? readPersistentCache<CategoryItem[]>(`qkr_cache_cats_${domain}`) : null;
+
+    const fetchTask = async (): Promise<CategoryItem[]> => {
+      try {
+        const { data, error } = await supabase
+          .from('categories')
+          .select('*')
+          .eq('store_type', domain)
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true });
+
+        if (!error && data && data.length > 0) {
+          const mapped = data.map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            nameTa: c.name_ta || c.name,
+            icon: c.icon || (domain === 'food' ? '🍲' : '🛒'),
+            domain,
+          }));
+          _categoriesCache.set(domain, { data: mapped, ts: Date.now() });
+          writePersistentCache(`qkr_cache_cats_${domain}`, mapped);
+          return mapped;
+        }
+      } catch (e) {
+        console.warn('[Live Categories Fetch Notice]', e);
+      }
+      return CATEGORIES.filter(c => c.domain === domain || c.domain === 'all');
+    };
+
+    if (persisted && persisted.length > 0) {
+      _categoriesCache.set(domain, { data: persisted, ts: Date.now() });
+      void fetchTask();
+      return persisted;
+    }
+
+    return fetchTask();
+  },
+
+  async fetchLiveStores(domain?: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610, forceFresh = false): Promise<Store[]> {
+    const cacheKey = domain || 'all';
+    const cached = _storesCache.get(cacheKey);
+    if (!forceFresh && cached && Date.now() - cached.ts < CATALOG_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    if (!forceFresh && _inFlightStores.has(cacheKey)) {
+      return _inFlightStores.get(cacheKey)!;
+    }
+
+    const promise = (async () => {
+      try {
+        // Fetch fee config and stores IN PARALLEL instead of sequentially!
+        let query = supabase.from('stores').select('*').eq('is_active', true);
+        if (domain) {
+          query = query.eq('store_type', domain);
+        }
+        const [feeCfg, { data, error }] = await Promise.all([
+          this.fetchDeliveryFeeConfig(domain || 'food', false),
+          query.order('rating', { ascending: false }),
+        ]);
+
+        if (!error && Array.isArray(data)) {
+          const mapped: Store[] = data.map((d: any) => {
+            let dist = 1.5;
+            if (d.latitude && d.longitude) {
+              dist = this.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
+            }
+            const feeResult = this.calculateDeliveryFee(dist, feeCfg);
+
+            return {
+              id: d.id,
+              name: d.name,
+              nameTa: d.name_ta || d.name,
+              category: d.store_type || 'food',
+              rating: Number(d.rating) || 4.8,
+              ratingCount: d.order_count || 120,
+              deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
+              deliveryTime: feeResult.deliveryTime,
+              deliveryFee: feeResult.deliveryFee,
+              distanceKm: dist,
+              minOrder: d.min_order != null ? Number(d.min_order) : undefined,
+              cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
+              cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
+              imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
+              bannerUrl: d.banner_url || d.image_url,
+              address: d.address || 'Punjai Puliyampatti',
+              latitude: d.latitude,
+              longitude: d.longitude,
+              is_active: d.is_active,
+              isActive: d.is_active,
+              featured: true,
+              offers: Array.isArray(d.offers) && d.offers.length > 0 ? d.offers : undefined,
+              isPureVeg: resolveIsPureVeg(d.is_pure_veg, d.name),
+            };
+          });
+          _storesCache.set(cacheKey, { data: mapped, ts: Date.now() });
+          writePersistentCache(`qkr_cache_stores_${cacheKey}`, mapped);
+          return mapped;
+        }
+        if (error) {
+          throw error;
+        }
+      } catch (e) {
+        console.warn('[Live Stores Fetch Notice]', e);
+      } finally {
+        _inFlightStores.delete(cacheKey);
+      }
+      return cached?.data || readPersistentCache<Store[]>(`qkr_cache_stores_${cacheKey}`) || [];
+    })();
+
+    _inFlightStores.set(cacheKey, promise);
+    return promise;
   },
 
   async fetchStoreDetails(storeId: string): Promise<Store | null> {
@@ -981,61 +1080,81 @@ export const CatalogService = {
     return this.getStoreById(storeId) || null;
   },
 
-  async fetchLiveItems(storeId?: string, domain?: 'food' | 'grocery'): Promise<CatalogItem[]> {
-    try {
-      let query = supabase
-        .from('catalog_items')
-        .select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)')
-        .eq('is_available', true)
-        .eq('stores.is_active', true);
-      if (storeId) {
-        query = query.eq('store_id', storeId);
-      }
-      if (domain) {
-        query = query.eq('stores.store_type', domain);
-      }
-      const { data, error } = await query.order('order_count', { ascending: false });
-      if (!error && data && data.length > 0) {
-        return data.map((d: any) => {
-          const basePrice = Number(d.price) || 0;
-          const selling = d.selling_price !== null && d.selling_price !== undefined ? Number(d.selling_price) : null;
-          const effectivePrice = selling !== null && !Number.isNaN(selling) ? selling : basePrice;
-          const origPrice =
-            selling !== null && basePrice > selling
-              ? basePrice
-              : d.original_price
-                ? Number(d.original_price)
-                : undefined;
-
-          return {
-            id: d.id,
-            storeId: d.store_id,
-            storeName: d.store?.name || 'Quickora Merchant',
-            name: d.name,
-            nameTa: d.name_ta || d.name,
-            description: d.description || '',
-            descriptionTa: d.description_ta || '',
-            price: effectivePrice,
-            originalPrice: origPrice,
-            discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
-            category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
-            categoryIcon: d.categories?.icon || null,
-            isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
-            unit: extractPackSize(d.unit, d.name, d.description),
-            rating: Number(d.rating) || 4.8,
-            orderCount: d.order_count ?? 0,
-            imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
-            isAvailable: true,
-          };
-        });
-      }
-      if (error) {
-        throw error;
-      }
-    } catch (e) {
-      console.warn('[Live Catalog Items Fetch Notice]', e);
+  async fetchLiveItems(storeId?: string, domain?: 'food' | 'grocery', forceFresh = false): Promise<CatalogItem[]> {
+    const cacheKey = storeId ? `store:${storeId}` : `domain:${domain || 'all'}`;
+    const cached = _itemsCache.get(cacheKey);
+    if (!forceFresh && cached && Date.now() - cached.ts < CATALOG_CACHE_TTL_MS) {
+      return cached.data;
     }
-    return [];
+
+    if (!forceFresh && _inFlightItems.has(cacheKey)) {
+      return _inFlightItems.get(cacheKey)!;
+    }
+
+    const promise = (async () => {
+      try {
+        let query = supabase
+          .from('catalog_items')
+          .select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)')
+          .eq('is_available', true)
+          .eq('stores.is_active', true);
+        if (storeId) {
+          query = query.eq('store_id', storeId);
+        }
+        if (domain) {
+          query = query.eq('stores.store_type', domain);
+        }
+        const { data, error } = await query.order('order_count', { ascending: false });
+        if (!error && data && data.length > 0) {
+          const mapped: CatalogItem[] = data.map((d: any) => {
+            const basePrice = Number(d.price) || 0;
+            const selling = d.selling_price !== null && d.selling_price !== undefined ? Number(d.selling_price) : null;
+            const effectivePrice = selling !== null && !Number.isNaN(selling) ? selling : basePrice;
+            const origPrice =
+              selling !== null && basePrice > selling
+                ? basePrice
+                : d.original_price
+                  ? Number(d.original_price)
+                  : undefined;
+
+            return {
+              id: d.id,
+              storeId: d.store_id,
+              storeName: d.store?.name || 'Quickora Merchant',
+              name: d.name,
+              nameTa: d.name_ta || d.name,
+              description: d.description || '',
+              descriptionTa: d.description_ta || '',
+              price: effectivePrice,
+              originalPrice: origPrice,
+              discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
+              category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
+              categoryIcon: d.categories?.icon || null,
+              isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
+              unit: extractPackSize(d.unit, d.name, d.description),
+              rating: Number(d.rating) || 4.8,
+              orderCount: d.order_count ?? 0,
+              imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
+              isAvailable: true,
+            };
+          });
+          _itemsCache.set(cacheKey, { data: mapped, ts: Date.now() });
+          writePersistentCache(`qkr_cache_items_${cacheKey}`, mapped);
+          return mapped;
+        }
+        if (error) {
+          throw error;
+        }
+      } catch (e) {
+        console.warn('[Live Catalog Items Fetch Notice]', e);
+      } finally {
+        _inFlightItems.delete(cacheKey);
+      }
+      return cached?.data || readPersistentCache<CatalogItem[]>(`qkr_cache_items_${cacheKey}`) || [];
+    })();
+
+    _inFlightItems.set(cacheKey, promise);
+    return promise;
   },
 
 

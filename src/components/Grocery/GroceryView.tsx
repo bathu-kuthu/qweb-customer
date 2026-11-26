@@ -80,13 +80,15 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     }
   });
 
-  // Live Data States
-  const [stores, setStores] = useState<Store[]>([]);
-  const [groceryItems, setGroceryItems] = useState<CatalogItem[]>([]);
+  // Live Data States (seeded from SWR cache for 0ms store display!)
+  const [stores, setStores] = useState<Store[]>(() => CatalogService.getCachedStores('grocery'));
+  const [groceryItems, setGroceryItems] = useState<CatalogItem[]>(() =>
+    CatalogService.getCachedItems(undefined, 'grocery')
+  );
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [currentPromoIndex, setCurrentPromoIndex] = useState(0);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => CatalogService.getCachedStores('grocery').length === 0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const promoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,12 +142,18 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
       const userLat = deliveryLocation.lat;
       const userLng = deliveryLocation.lng;
 
-      const [fetchedStores, fetchedPromos, fetchedItems, groceryFeeConfig] = await Promise.all([
+      // Only fetch all grocery catalog items when the user actually types a search query!
+      // This eliminates the massive catalog_items join on initial Grocery store list open.
+      const [fetchedStores, fetchedPromos, groceryFeeConfig] = await Promise.all([
         CatalogService.fetchLiveStores('grocery', userLat, userLng),
         CatalogService.fetchLivePromotions('grocery'),
-        CatalogService.fetchLiveItems(undefined, 'grocery'),
         CatalogService.fetchDeliveryFeeConfig('grocery', false),
       ]);
+
+      // Warm grocery items in the background without blocking store list render
+      void CatalogService.fetchLiveItems(undefined, 'grocery').then((items) => {
+        if (items && items.length > 0) setGroceryItems(items);
+      });
 
       // Calculate accurate real-time distance and delivery fee using live 'grocery' config
       const mapped = (fetchedStores || []).map((s) => {
@@ -164,7 +172,6 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
 
       setStores(mapped);
       setPromotions(fetchedPromos || []);
-      setGroceryItems(fetchedItems || []);
     } catch {
       setLoadError(
         lang === 'ta'

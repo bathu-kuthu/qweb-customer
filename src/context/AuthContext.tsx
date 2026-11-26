@@ -104,7 +104,82 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return null;
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => {
+    // If we already have a cached user and aren't in the middle of an OAuth callback, render in 0ms!
+    const hasOAuthCallback =
+      typeof window !== 'undefined' &&
+      (window.location.hash.includes('access_token=') ||
+        window.location.search.includes('code=') ||
+        window.location.hash.includes('error='));
+    if (hasOAuthCallback) return true;
+    return !localStorage.getItem('quickora_web_user');
+  });
+
+  const buildOptimisticUser = (
+    authId: string,
+    email?: string | null,
+    metadata?: any,
+    existing?: User | null
+  ): User => {
+    const publicEmail =
+      email && !email.toLowerCase().endsWith('@phone.quickora.net')
+        ? email
+        : existing?.email || null;
+    const waEmailPhone = extractPhoneFromWaEmail(email);
+    const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
+    const cachedPhone = normalizePhone10(existing?.phone);
+    const resolvedPhone = waEmailPhone || metaPhone || cachedPhone || null;
+
+    const rawMetaName = metadata?.full_name || metadata?.name || null;
+    const existingCleanName =
+      existing?.name && existing.name.trim().toLowerCase() !== 'quickora'
+        ? existing.name.trim()
+        : null;
+    const resolvedName =
+      rawMetaName ||
+      existingCleanName ||
+      publicEmail?.split('@')[0] ||
+      (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
+    const resolvedAvatar =
+      metadata?.avatar_url ||
+      metadata?.picture ||
+      existing?.avatar_url ||
+      existing?.avatar ||
+      null;
+
+    return {
+      ...(existing || {}),
+      id: authId,
+      name: resolvedName,
+      email: publicEmail,
+      phone: resolvedPhone,
+      avatar: resolvedAvatar,
+      avatar_url: resolvedAvatar,
+      total_rides: existing?.total_rides ?? 0,
+      total_spent: existing?.total_spent ?? 0,
+      rating: existing?.rating ?? 5.0,
+    };
+  };
+
+  const applyImmediateAuthUser = (
+    authId: string,
+    email?: string | null,
+    metadata?: any
+  ): User => {
+    let cachedUser: User | null = null;
+    try {
+      const raw = localStorage.getItem('quickora_web_user');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.id === authId) cachedUser = parsed;
+      }
+    } catch {}
+    const optimistic = buildOptimisticUser(authId, email, metadata, cachedUser);
+    setUser(optimistic);
+    localStorage.setItem('quickora_web_user', JSON.stringify(optimistic));
+    setLoading(false);
+    return optimistic;
+  };
 
   const fetchProfile = async (authId: string, email?: string, metadata?: any, isEmailVerified: boolean = false) => {
     try {
@@ -257,15 +332,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let mounted = true;
     const loadingGuard = window.setTimeout(() => {
       if (mounted) setLoading(false);
-    }, 4500);
+    }, 2500);
 
-    // 1. Initial Session Check
+    // 1. Initial Session Check — hydrate user immediately from JWT metadata in 0ms,
+    //    then enrich from public.users in the background!
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
         if (!mounted) return;
         if (session?.user) {
-          fetchProfile(
+          applyImmediateAuthUser(
+            session.user.id,
+            session.user.email,
+            session.user.user_metadata
+          );
+          void fetchProfile(
             session.user.id,
             session.user.email,
             session.user.user_metadata,
@@ -285,7 +366,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (mounted) setLoading(false);
       });
 
-    // 2. Real-time Auth State Subscription
+    // 2. Real-time Auth State Subscription — set optimistic user immediately without blocking!
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (event === 'TOKEN_REFRESHED') {
@@ -293,12 +374,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       if (session?.user) {
-        fetchProfile(
+        applyImmediateAuthUser(
           session.user.id,
           session.user.email,
-          session.user.user_metadata,
-          isTrustedEmailVerified(session.user)
+          session.user.user_metadata
         );
+        // Defer DB profile enrichment outside the onAuthStateChange lock
+        window.setTimeout(() => {
+          if (!mounted) return;
+          void fetchProfile(
+            session.user.id,
+            session.user.email,
+            session.user.user_metadata,
+            isTrustedEmailVerified(session.user)
+          );
+        }, 0);
       } else if (event === 'SIGNED_OUT' || !session) {
         setUser(null);
         localStorage.removeItem('quickora_web_user');
@@ -403,7 +493,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (verifyErr || !sessionData.user) {
           return { success: false, error: verifyErr?.message || 'Sign-in verification failed. Please resend code.' };
         }
-        await fetchProfile(
+        applyImmediateAuthUser(
+          sessionData.user.id,
+          sessionData.user.email,
+          sessionData.user.user_metadata
+        );
+        void fetchProfile(
           sessionData.user.id,
           sessionData.user.email,
           sessionData.user.user_metadata,
@@ -425,7 +520,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
-      await fetchProfile(
+      applyImmediateAuthUser(
+        data.user.id,
+        data.user.email,
+        data.user.user_metadata
+      );
+      void fetchProfile(
         data.user.id,
         data.user.email,
         data.user.user_metadata,
@@ -509,14 +609,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             error: verifyErr?.message || 'WhatsApp verification succeeded, but sign-in failed. Please retry.',
           };
         }
-        await fetchProfile(
+        const mergedMeta = {
+          ...sessionData.user.user_metadata,
+          phone: data.phone || sessionData.user.user_metadata?.phone,
+          full_name: data.name || sessionData.user.user_metadata?.full_name,
+        };
+        // Set authenticated user with verified 10-digit WhatsApp phone IMMEDIATELY (0ms UI transition!)
+        applyImmediateAuthUser(
           sessionData.user.id,
           sessionData.user.email,
-          {
-            ...sessionData.user.user_metadata,
-            phone: data.phone || sessionData.user.user_metadata?.phone,
-            full_name: data.name || sessionData.user.user_metadata?.full_name,
-          },
+          mergedMeta
+        );
+        // Enrich full DB profile in background without blocking the login modal transition
+        void fetchProfile(
+          sessionData.user.id,
+          sessionData.user.email,
+          mergedMeta,
           true
         );
         return {
@@ -546,7 +654,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: 'Invalid email or password.' };
       }
 
-      await fetchProfile(
+      applyImmediateAuthUser(
+        data.user.id,
+        data.user.email,
+        data.user.user_metadata
+      );
+      void fetchProfile(
         data.user.id,
         data.user.email,
         data.user.user_metadata,
@@ -588,7 +701,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: 'Google sign-in could not be completed. Please try again.' };
       }
 
-      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
+      applyImmediateAuthUser(data.user.id, data.user.email, data.user.user_metadata);
+      void fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
       return { success: true };
     } catch {
       return { success: false, error: 'Google sign-in failed. Please check your connection.' };
@@ -662,14 +776,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     const currentUserId = user?.id;
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
-    }
+    // Clear local session & UI state immediately in 0ms so logout is instantaneous!
     setUser(null);
     localStorage.removeItem('quickora_web_user');
     AddressService.clearCache(currentUserId);
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // ignore
+    }
+    void supabase.auth.signOut().catch(() => {});
   };
 
   return (

@@ -56,8 +56,12 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   } = useCart();
   const { isStoreInWishlist, toggleStoreWishlist, isInWishlist, toggleWishlist } = useWishlist();
 
-  const [dishes, setDishes] = useState<CatalogItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [dishes, setDishes] = useState<CatalogItem[]>(() =>
+    CatalogService.getCachedItems(store.id)
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => CatalogService.getCachedItems(store.id).length === 0
+  );
   const [error, setError] = useState<string | null>(null);
   const [storePromo, setStorePromo] = useState<OfferItem | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);

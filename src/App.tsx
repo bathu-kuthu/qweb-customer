@@ -75,6 +75,12 @@ export function AppContent() {
     return () => window.removeEventListener('storage', checkOrder);
   }, []);
 
+  // Background-warm stores, categories, and active offers while AuthModal or Home mounts
+  // so that the moment login completes, Home / Food / Grocery render in 0ms!
+  useEffect(() => {
+    void CatalogService.warmInitialCatalog();
+  }, []);
+
   // Automatically open Quickora Assistant (Tanglish default) right after login / app launch
   useEffect(() => {
     if (authLoading) return;
@@ -113,21 +119,6 @@ export function AppContent() {
     setActiveOrder(order);
     setIsViewingActiveOrder(true);
   };
-
-  if (authLoading) {
-    return (
-      <div className="app-auth-splash">
-        <div className="app-auth-splash-card">
-          <div className="auth-brand-badge">
-            <Zap size={14} aria-hidden="true" />
-            <span>Quickora</span>
-          </div>
-          <div className="app-auth-spinner" aria-hidden="true" />
-          <p>Preparing your Quickora experience...</p>
-        </div>
-      </div>
-    );
-  }
 
   const hasValidUserPhone = Boolean(user?.phone && user.phone.replace(/\D/g, '').length >= 10);
   if (!user || !hasValidUserPhone) {

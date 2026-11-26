@@ -96,6 +96,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
   const [waExpired, setWaExpired] = useState<boolean>(false);
   const [waCopied, setWaCopied] = useState<boolean>(false);
   const [waLoading, setWaLoading] = useState<boolean>(false);
+  const [waCompleting, setWaCompleting] = useState<boolean>(false);
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(normalizePhone10(user?.phone) || '');
   const [loading, setLoading] = useState(false);
@@ -186,14 +187,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
       });
     }, 1000);
 
-    // Fast 1.2s polling + immediate check on tab return
+    // Fast 700ms polling + immediate burst check on tab return
+    void checkWhatsAppStatus();
     const pollId = window.setInterval(() => {
       void checkWhatsAppStatus();
-    }, 1200);
+    }, 700);
 
+    let burstTimeout1: number | undefined;
+    let burstTimeout2: number | undefined;
     const onReturnFocus = () => {
       if (document.visibilityState === 'visible') {
+        setWaCompleting(true);
         void checkWhatsAppStatus();
+        burstTimeout1 = window.setTimeout(() => void checkWhatsAppStatus(), 350);
+        burstTimeout2 = window.setTimeout(() => {
+          void checkWhatsAppStatus();
+          setWaCompleting(false);
+        }, 900);
       }
     };
 
@@ -203,6 +213,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
     return () => {
       window.clearInterval(countdownId);
       window.clearInterval(pollId);
+      if (burstTimeout1) window.clearTimeout(burstTimeout1);
+      if (burstTimeout2) window.clearTimeout(burstTimeout2);
       window.removeEventListener('focus', onReturnFocus);
       document.removeEventListener('visibilitychange', onReturnFocus);
     };
@@ -614,6 +626,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
                   <span className="whatsapp-btn-label">
                     {waLoading
                       ? 'Opening WhatsApp...'
+                      : waCompleting
+                      ? 'Signing you in...'
                       : waListening
                       ? 'Tap Send in WhatsApp...'
                       : 'Continue with WhatsApp'}

@@ -30,17 +30,44 @@ const DEFAULT_FOOD_BG =
 const DEFAULT_GROCERY_BG =
   'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80';
 
+const _offersCache: Map<string, { data: OfferItem[]; ts: number }> = new Map();
+const _inFlightOffers: Map<string, Promise<OfferItem[]>> = new Map();
+const OFFERS_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
+
 function sanitizeHttpsUrl(url?: string | null): string | null {
   const clean = (url || '').trim();
   return /^https:\/\//i.test(clean) ? clean : null;
 }
 
 export const OfferService = {
+  getCachedOffers(domain: 'food' | 'grocery' | 'all' = 'all'): OfferItem[] {
+    const mem = _offersCache.get(domain);
+    if (mem && mem.data.length > 0) return mem.data;
+    try {
+      const raw = sessionStorage.getItem(`qkr_cache_offers_${domain}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data)) return parsed.data;
+      }
+    } catch {}
+    return [];
+  },
+
   /**
    * Fetches active promotional ads (public.promotions) and store offers (public.offers + offer_targets)
    * with linked restaurant branding and background images.
    */
-  async getActiveOffers(domain: 'food' | 'grocery' | 'all' = 'all'): Promise<OfferItem[]> {
+  async getActiveOffers(domain: 'food' | 'grocery' | 'all' = 'all', forceFresh = false): Promise<OfferItem[]> {
+    const cached = _offersCache.get(domain);
+    if (!forceFresh && cached && Date.now() - cached.ts < OFFERS_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    if (!forceFresh && _inFlightOffers.has(domain)) {
+      return _inFlightOffers.get(domain)!;
+    }
+
+    const promise = (async (): Promise<OfferItem[]> => {
     try {
       const nowMs = Date.now();
 
@@ -313,11 +340,21 @@ export const OfferService = {
         });
       }
 
+      _offersCache.set(domain, { data: items, ts: Date.now() });
+      try {
+        sessionStorage.setItem(`qkr_cache_offers_${domain}`, JSON.stringify({ data: items, ts: Date.now() }));
+      } catch {}
       return items;
     } catch (err: any) {
       console.warn('[OfferService] Failed to load live offers:', err?.message || err);
-      return [];
+      return cached?.data || [];
+    } finally {
+      _inFlightOffers.delete(domain);
     }
+    })();
+
+    _inFlightOffers.set(domain, promise);
+    return promise;
   },
 
   /**

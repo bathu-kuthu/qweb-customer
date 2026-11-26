@@ -18,6 +18,9 @@ interface StoreVisitRecord {
 }
 
 const STORAGE_KEY_VISITS = 'quickora_store_activity_metrics';
+const _trendingCache: Map<string, { data: Store[]; ts: number }> = new Map();
+const _inFlightTrending: Map<string, Promise<Store[]>> = new Map();
+const TRENDING_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
 
 /**
  * Returns current date string in Asia/Kolkata timezone (YYYY-MM-DD)
@@ -101,164 +104,160 @@ export const TrendingService = {
     }
   },
 
+  getCachedTrendingStores(domain: 'food' | 'grocery'): Store[] {
+    const mem = _trendingCache.get(domain);
+    if (mem && mem.data.length > 0) return mem.data;
+    try {
+      const raw = sessionStorage.getItem(`qkr_cache_trending_${domain}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data) && parsed.data.length > 0) return parsed.data;
+      }
+    } catch {}
+    return CatalogService.getCachedStores(domain);
+  },
+
   /**
    * Fetch and calculate daily trending rankings for a specific domain ('food' | 'grocery')
    * Refreshes every day based on Asia/Kolkata calendar date.
    */
-  async getTrendingStores(domain: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610): Promise<Store[]> {
+  async getTrendingStores(domain: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610, forceFresh = false): Promise<Store[]> {
+    const mem = _trendingCache.get(domain);
+    if (!forceFresh && mem && Date.now() - mem.ts < TRENDING_CACHE_TTL_MS) {
+      return mem.data;
+    }
+
+    if (!forceFresh && _inFlightTrending.has(domain)) {
+      return _inFlightTrending.get(domain)!;
+    }
+
     const todayIST = getKolkataDateString();
 
-    // 1. Fetch live active stores, orders volume & promotions concurrently from database
-    let dbStores: any[] = [];
-    const storeOrderCounts: Record<string, { total: number; delivered: number }> = {};
-    const storePromoMap: Record<string, string[]> = {};
+    const promise = (async () => {
+      // 1. Fetch live active stores & promotions concurrently (uses stores.order_count directly without scanning orders table!)
+      let dbStores: any[] = [];
+      const storePromoMap: Record<string, string[]> = {};
 
-    try {
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const [storesRes, ordersRes, promosRes] = await Promise.all([
-        supabase
-          .from('stores')
-          .select('*')
-          .eq('store_type', domain)
-          .eq('is_active', true),
-        supabase
-          .from('orders')
-          .select('store_id, status, created_at')
-          .eq('store_type', domain)
-          .gte('created_at', thirtyDaysAgo),
-        supabase
-          .from('promotions')
-          .select('store_id, title, subtitle')
-          .eq('is_active', true),
-      ]);
+      try {
+        const [storesRes, promosRes] = await Promise.all([
+          supabase
+            .from('stores')
+            .select('*')
+            .eq('store_type', domain)
+            .eq('is_active', true),
+          supabase
+            .from('promotions')
+            .select('store_id, title, subtitle')
+            .eq('is_active', true),
+        ]);
 
-      if (!storesRes.error && storesRes.data && storesRes.data.length > 0) {
-        dbStores = storesRes.data;
+        if (!storesRes.error && storesRes.data && storesRes.data.length > 0) {
+          dbStores = storesRes.data;
+        }
+
+        if (promosRes.data && promosRes.data.length > 0) {
+          promosRes.data.forEach((p: any) => {
+            if (!p.store_id) return;
+            const label = p.title ? `${p.title.toUpperCase()} OFFER` : p.subtitle;
+            if (label) {
+              if (!storePromoMap[p.store_id]) storePromoMap[p.store_id] = [];
+              storePromoMap[p.store_id].push(label);
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('[TrendingService] Failed to fetch stores from DB:', e);
+      } finally {
+        _inFlightTrending.delete(domain);
       }
 
-      if (ordersRes.data && ordersRes.data.length > 0) {
-        ordersRes.data.forEach(o => {
-          if (!o.store_id) return;
-          if (!storeOrderCounts[o.store_id]) {
-            storeOrderCounts[o.store_id] = { total: 0, delivered: 0 };
-          }
-          storeOrderCounts[o.store_id].total += 1;
-          if (o.status === 'delivered') {
-            storeOrderCounts[o.store_id].delivered += 1;
-          }
-        });
+      if (dbStores.length === 0) {
+        return mem?.data || [];
       }
 
-      if (promosRes.data && promosRes.data.length > 0) {
-        promosRes.data.forEach((p: any) => {
-          if (!p.store_id) return;
-          const label = p.title ? `${p.title.toUpperCase()} OFFER` : p.subtitle;
-          if (label) {
-            if (!storePromoMap[p.store_id]) storePromoMap[p.store_id] = [];
-            storePromoMap[p.store_id].push(label);
-          }
-        });
-      }
-    } catch (e) {
-      console.warn('[TrendingService] Failed to fetch stores from DB:', e);
-    }
+      // 2. Calculate dynamic trending score for each store
+      const scoredStores = dbStores.map(d => {
+        const storeId = String(d.id);
+        const rating = Number(d.rating) || 4.5;
+        const dbOrderCount = Number(d.order_count) || 0;
+        const visits = this.getStoreVisitCount(storeId);
+        const dailyFactor = getDailyHash(todayIST, storeId);
 
-    // 3. Return empty if database has no records for this domain (never show mock stores)
-    if (dbStores.length === 0) {
-      return [];
-    }
+        const ratingScore = rating * 6;
+        const ordersScore = Math.min(dbOrderCount * 0.4, 55);
+        const visitsScore = Math.min(visits.uniqueDaysCount * 2 + visits.totalVisits * 0.5, 10);
+        const dailyScore = dailyFactor * 5;
 
-    // 4. Calculate dynamic trending score for each store
-    const scoredStores = dbStores.map(d => {
-      const storeId = String(d.id);
-      const rating = Number(d.rating) || 4.5;
-      const dbOrderCount = Number(d.order_count) || 0;
-      const recentOrders = storeOrderCounts[storeId]?.total || 0;
-      const recentDelivered = storeOrderCounts[storeId]?.delivered || 0;
-      const visits = this.getStoreVisitCount(storeId);
+        const totalScore = ratingScore + ordersScore + visitsScore + dailyScore;
 
-      // Daily rotation factor (0.0 to 1.0) derived from Asia/Kolkata date and store ID
-      const dailyFactor = getDailyHash(todayIST, storeId);
+        let dist = 1.5;
+        if (d.latitude && d.longitude) {
+          dist = CatalogService.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
+        }
+        const feeResult = CatalogService.calculateDeliveryFee(dist);
 
-      /**
-       * Ranking Score Algorithm:
-       * - Base Rating weight: 30% (rating * 6) -> max ~30
-       * - Recent Completed Orders weight: 40% -> max ~40
-       * - Lifetime Orders weight: 15% -> max ~15
-       * - Verified Visits weight: 10% -> max ~10
-       * - Daily IST refresh adjustment: 5% -> max ~5
-       */
-      const ratingScore = rating * 6;
-      const ordersScore = Math.min(recentOrders * 2 + recentDelivered * 3, 40);
-      const lifetimeScore = Math.min(dbOrderCount * 0.1, 15);
-      const visitsScore = Math.min(visits.uniqueDaysCount * 2 + visits.totalVisits * 0.5, 10);
-      const dailyScore = dailyFactor * 5;
+        const liveOffers = storePromoMap[storeId];
+        const storeOffers =
+          liveOffers && liveOffers.length > 0
+            ? liveOffers
+            : Array.isArray(d.offers) && d.offers.length > 0
+            ? d.offers
+            : domain === 'grocery'
+            ? [`${d.delivery_time || feeResult.deliveryTime || '15 mins'} EXPRESS`]
+            : ['FLAT ₹50 OFF • Code: QUICKORA50'];
 
-      const totalScore = ratingScore + ordersScore + lifetimeScore + visitsScore + dailyScore;
+        const storeObj: Store = {
+          id: d.id,
+          name: d.name,
+          nameTa: d.name_ta || d.name,
+          category: d.store_type || domain,
+          rating: rating,
+          ratingCount: dbOrderCount || 120,
+          deliveryTimeMins: d.delivery_time_mins || parseInt(feeResult.deliveryTime) || 20,
+          deliveryTime: d.delivery_time || feeResult.deliveryTime,
+          deliveryFee: feeResult.deliveryFee,
+          distanceKm: dist,
+          minOrder: d.min_order ?? 80,
+          cuisine:
+            d.description ||
+            (d.store_type === 'grocery'
+              ? 'Fresh Groceries & Daily Essentials'
+              : 'South Indian, Biryani & Traditional Meals'),
+          cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
+          imageUrl:
+            d.image_url && d.image_url.startsWith('http') && !d.image_url.includes('localhost')
+              ? d.image_url
+              : domain === 'food'
+              ? 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80'
+              : 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
+          bannerUrl: d.banner_url || d.image_url,
+          address: d.address || 'Punjai Puliyampatti',
+          latitude: d.latitude,
+          longitude: d.longitude,
+          is_active: d.is_active,
+          isActive: d.is_active,
+          featured: true,
+          offers: storeOffers,
+          isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
+        };
 
-      // Distance calculation
-      let dist = 1.5;
-      if (d.latitude && d.longitude) {
-        dist = CatalogService.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
-      }
-      const feeResult = CatalogService.calculateDeliveryFee(dist);
+        return {
+          store: storeObj,
+          score: totalScore,
+        };
+      });
 
-      // Preserve authentic offers from DB promotions, fallback offers, or domain defaults
-      const liveOffers = storePromoMap[storeId];
-      const storeOffers =
-        liveOffers && liveOffers.length > 0
-          ? liveOffers
-          : Array.isArray(d.offers) && d.offers.length > 0
-          ? d.offers
-          : domain === 'grocery'
-          ? [`${d.delivery_time || feeResult.deliveryTime || '15 mins'} EXPRESS`]
-          : ['FLAT ₹50 OFF • Code: QUICKORA50'];
+      scoredStores.sort((a, b) => b.score - a.score);
+      const ranked = scoredStores.map(s => s.store);
+      _trendingCache.set(domain, { data: ranked, ts: Date.now() });
+      try {
+        sessionStorage.setItem(`qkr_cache_trending_${domain}`, JSON.stringify({ data: ranked, ts: Date.now() }));
+      } catch {}
+      return ranked;
+    })();
 
-      const storeObj: Store = {
-        id: d.id,
-        name: d.name,
-        nameTa: d.name_ta || d.name,
-        category: d.store_type || domain,
-        rating: rating,
-        ratingCount: dbOrderCount + recentOrders || 120,
-        deliveryTimeMins: d.delivery_time_mins || parseInt(feeResult.deliveryTime) || 20,
-        deliveryTime: d.delivery_time || feeResult.deliveryTime,
-        deliveryFee: feeResult.deliveryFee,
-        distanceKm: dist,
-        minOrder: d.min_order ?? 80,
-        cuisine:
-          d.description ||
-          (d.store_type === 'grocery'
-            ? 'Fresh Groceries & Daily Essentials'
-            : 'South Indian, Biryani & Traditional Meals'),
-        cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
-        imageUrl:
-          d.image_url && d.image_url.startsWith('http') && !d.image_url.includes('localhost')
-            ? d.image_url
-            : domain === 'food'
-            ? 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80'
-            : 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
-        bannerUrl: d.banner_url || d.image_url,
-        address: d.address || 'Punjai Puliyampatti',
-        latitude: d.latitude,
-        longitude: d.longitude,
-        is_active: d.is_active,
-        isActive: d.is_active,
-        featured: true,
-        offers: storeOffers,
-        isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
-      };
-
-      return {
-        store: storeObj,
-        score: totalScore,
-      };
-    });
-
-    // Sort stores by calculated trending score descending
-    scoredStores.sort((a, b) => b.score - a.score);
-
-    return scoredStores.map(s => s.store);
+    _inFlightTrending.set(domain, promise);
+    return promise;
   },
 };
 
