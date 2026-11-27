@@ -8,7 +8,7 @@
   background-color: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 9999;
+  z-index: 2600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -959,21 +959,24 @@
   transform: none;
 }
 
-/* ── Mobile Guarantee: >= 52% Clean Map Viewport Across Every Phone Screen ── */
+/* ── Mobile Guarantee: >= 52% Clean Map Viewport & Keypad-Safe Form Views ── */
 @media (max-width: 640px) {
   .location-picker-overlay {
     padding: 0;
     align-items: flex-end;
+    height: var(--vvh, 100dvh);
+    max-height: var(--vvh, 100dvh);
   }
 
   .location-picker-modal {
-    height: 100dvh;
-    max-height: 100dvh;
+    height: var(--vvh, 100dvh);
+    max-height: var(--vvh, 100dvh);
     border-radius: 0;
   }
 
   .location-modal-header {
     padding: max(10px, env(safe-area-inset-top, 10px)) 14px 10px;
+    flex-shrink: 0;
   }
 
   .location-modal-title {
@@ -986,6 +989,7 @@
 
   .location-search-container {
     padding: 8px 14px;
+    flex-shrink: 0;
   }
 
   .location-search-input-box {
@@ -1001,8 +1005,48 @@
   }
 
   .map-viewport-wrapper {
-    flex: 1 1 54dvh;
-    min-height: 52dvh;
+    flex: 1 1 52dvh;
+    min-height: 48dvh;
+  }
+
+  /* When typing in Map search on mobile, allow map area to compress cleanly so
+     autocomplete results and footer stay visible above the software keypad */
+  html.q-kb-open .location-picker-modal .map-viewport-wrapper {
+    flex: 1 1 140px;
+    min-height: 120px;
+  }
+
+  html.q-kb-open .location-picker-modal .location-quick-chips-bar {
+    display: none;
+  }
+
+  html.q-kb-open .location-picker-modal .map-footer-container {
+    display: none;
+  }
+
+  .details-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .details-input-wrap.full-width {
+    grid-column: auto;
+  }
+
+  .details-input-field {
+    font-size: 16px;
+    min-height: 46px;
+  }
+
+  .address-details-viewport {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: 84px;
+  }
+
+  .save-address-cta-btn {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    min-height: 50px;
   }
 
   .olamaps-map-canvas {
@@ -1012,6 +1056,7 @@
   .map-footer-container {
     padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
     gap: 9px;
+    flex-shrink: 0;
   }
 
   .confirm-location-cta-btn {

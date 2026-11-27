@@ -70,6 +70,10 @@
 }
 
 :root {
+  --vvh: 100dvh;
+  --navbar-height: 58px;
+  --grocery-header-height: 156px;
+
   /* ── 2. Quickora Primary Brand Tokens (#9E00B5 Deep Magenta & #AEF500 Neon Lime) ── */
   --primary: #9E00B5;
   --primary-light: #FBF0FD;
@@ -297,6 +301,49 @@ body {
 
   .app-root--transport .main-viewport {
     padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   GLOBAL VIRTUAL KEYBOARD & MOBILE VIEWPORT POSITIONING
+   ───────────────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+html.q-kb-open .home-fixed-bottom-nav,
+html.q-kb-open .food-mobile-bottom-nav,
+html.q-kb-open .grocery-cart-hud-floating,
+html.q-kb-open .food-cart-hud-floating,
+html.q-kb-open .menu-floating-cart-pill-wrap,
+html.q-kb-open .floating-order-banner {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .modal-backdrop,
+  .cart-drawer-backdrop,
+  .in-ride-chat-backdrop,
+  .review-modal-overlay {
+    height: var(--vvh, 100dvh);
+    max-height: var(--vvh, 100dvh);
+  }
+
+  .modal-backdrop .modal-card:not(.auth-gate-shell),
+  .modal-backdrop .profile-modal-sheet,
+  .modal-backdrop .address-modal-sheet,
+  .inner-modal-card {
+    max-height: calc(var(--vvh, 100dvh) - 20px);
+    overflow-y: auto;
+  }
+
+  .modal-backdrop.auth-gate-backdrop {
+    overflow-y: auto;
+    align-items: flex-start;
   }
 }
 
@@ -5447,6 +5494,10 @@ body {
 }
 
 /* Modal Backdrop */
+.modal-backdrop.auth-modal-backdrop {
+  z-index: 3500;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -5602,7 +5653,7 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 75%;
+  object-position: center 82%;
   opacity: 0.92;
 }
 
@@ -5612,7 +5663,8 @@ body {
   height: 102px;
   width: auto;
   object-fit: contain;
-  filter: drop-shadow(0 8px 18px rgba(45, 0, 56, 0.35));
+  transform: translateY(6px);
+  filter: drop-shadow(0 8px 14px rgba(45, 0, 56, 0.45));
 }
 
 .auth-panel-content {
@@ -6351,7 +6403,7 @@ body {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-2px);
   }
 }
 
@@ -6408,7 +6460,7 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 78%;
+  object-position: center 72%;
   pointer-events: none;
   user-select: none;
 }
@@ -6418,9 +6470,9 @@ body {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(52, 0, 64, 0.56) 0%,
-    rgba(92, 0, 110, 0.14) 42%,
-    rgba(46, 0, 56, 0.72) 100%
+    rgba(52, 0, 64, 0.52) 0%,
+    rgba(92, 0, 110, 0.1) 42%,
+    rgba(36, 0, 44, 0.82) 100%
   );
   pointer-events: none;
 }
@@ -6489,26 +6541,27 @@ body {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  margin: 4px auto 0;
+  margin: auto auto 2px;
+  transform: translateY(4px);
   width: 100%;
-  max-width: 310px;
+  max-width: 325px;
 }
 
 .auth-hero-rider-img {
   width: 100%;
   height: auto;
-  max-height: 150px;
+  max-height: 166px;
   object-fit: contain;
-  filter: drop-shadow(0 16px 26px rgba(34, 0, 44, 0.44));
+  filter: drop-shadow(0 10px 16px rgba(24, 0, 32, 0.55));
   animation: riderFloat 3.6s ease-in-out infinite;
   will-change: transform;
 }
 
 .auth-hero-footer {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6642,17 +6695,18 @@ body {
 
   .auth-hero-stage {
     min-height: 100%;
-    padding: 26px 26px 28px;
+    padding: 24px 26px 22px;
     justify-content: space-between;
   }
 
   .auth-hero-visual {
-    max-width: 420px;
-    margin: 10px auto;
+    max-width: 425px;
+    margin: auto auto 0px;
+    transform: translateY(6px);
   }
 
   .auth-hero-rider-img {
-    max-height: 270px;
+    max-height: 272px;
   }
 
   .auth-hero-tagline {
@@ -7493,8 +7547,8 @@ body {
 /* Category Navigation Bar */
 .menu-filter-nav-strip {
   position: sticky;
-  top: 58px;
-  z-index: 20;
+  top: var(--navbar-height, 58px);
+  z-index: 25;
   background-color: #FFFFFF;
   display: flex;
   align-items: center;
@@ -7880,7 +7934,13 @@ body {
   right: 16px;
   max-width: 500px;
   margin: 0 auto;
-  z-index: 100;
+  z-index: 110;
+}
+
+@media (max-width: 640px) {
+  .menu-floating-cart-pill-wrap {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .menu-floating-cart-pill {
@@ -8094,15 +8154,51 @@ body {
 /* Top Header */
 .grocery-top-header {
   position: sticky;
-  top: 58px;
-  z-index: 30;
+  top: var(--navbar-height, 58px);
+  z-index: 35;
   background-color: #FFFFFF;
   border-bottom: 1px solid #F0F2F5;
-  padding: 14px 16px 12px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+}
+
+.grocery-store-search-bar {
+  margin: 4px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: #F3F4F6;
+  border: 1px solid #E5E7EB;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.grocery-store-search-bar:focus-within {
+  border-color: #9E00B5;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(158, 0, 181, 0.1);
+}
+
+.grocery-store-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: #111827;
+  font-family: inherit;
+}
+
+@media (max-width: 900px) {
+  .grocery-store-search-input {
+    font-size: 16px;
+  }
 }
 
 .grocery-header-main-row {
@@ -8294,11 +8390,12 @@ body {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  max-height: calc(100vh - 200px);
+  max-height: calc(100vh - var(--navbar-height, 58px) - var(--grocery-header-height, 156px) - 20px);
   position: sticky;
-  top: 190px;
+  top: calc(var(--navbar-height, 58px) + var(--grocery-header-height, 156px));
   scrollbar-width: none;
   flex-shrink: 0;
+  z-index: 20;
 }
 
 .grocery-left-sidebar::-webkit-scrollbar {
@@ -8654,7 +8751,17 @@ body {
 
   /* Horizontal Category Scroll Rail on Mobile (Swiggy / Zepto / Blinkit style) */
   .grocery-top-header {
-    top: 92px;
+    top: var(--navbar-height, 58px);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .grocery-view-container {
+    padding-bottom: 148px;
+  }
+
+  .menu-store-container {
+    padding-bottom: 148px;
   }
 
   .grocery-left-sidebar {
@@ -8796,26 +8903,32 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+    flex-wrap: wrap;
   }
 
   .grocery-grid-price {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 800;
     color: #111827;
   }
 
   .g-add-btn {
-    padding: 6px 14px;
+    padding: 6px 12px;
     font-size: 12px;
     font-weight: 800;
     border-radius: 8px;
     background: #9E00B5;
     color: #FFFFFF;
+    min-height: 32px;
   }
 
   .g-qty-stepper-row {
-    padding: 2px 6px;
-    gap: 6px;
+    width: auto;
+    min-width: 68px;
+    height: 30px;
+    padding: 2px 5px;
+    gap: 4px;
+    flex-shrink: 0;
   }
 }
 
@@ -8850,7 +8963,7 @@ body {
   background-color: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  z-index: 1000;
+  z-index: 1800;
   display: flex;
   justify-content: flex-end;
   animation: cartFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -10118,7 +10231,7 @@ body {
   background-color: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  z-index: 1100;
+  z-index: 3600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10264,6 +10377,8 @@ body {
 @media (max-width: 640px) {
   .cart-drawer-card {
     max-width: 100%;
+    height: var(--vvh, 100%);
+    max-height: var(--vvh, 100dvh);
     border-radius: 20px 20px 0 0;
   }
   .cart-drawer-mobile-handle {
@@ -10274,9 +10389,18 @@ body {
   }
   .cart-scroll-content {
     padding: 10px 14px 130px 14px;
+    scroll-padding-bottom: 96px;
   }
   .cart-footer-bar {
     padding: 10px 14px 18px 14px;
+  }
+  html.q-kb-open .cart-drawer-card .cart-footer-bar {
+    position: static;
+    flex-shrink: 0;
+    padding: 10px 14px 12px;
+  }
+  html.q-kb-open .cart-drawer-card .cart-scroll-content {
+    padding-bottom: 20px;
   }
   .conflict-modal-overlay {
     align-items: flex-end;
@@ -13213,17 +13337,27 @@ body {
 
 /* ── Interactive Map Viewport in Saved Addresses Modal ── */
 .address-modal-sheet.map-active-sheet {
-  height: 85vh;
-  max-height: 680px;
+  height: min(85dvh, 720px);
+  max-height: var(--vvh, 90dvh);
   display: flex;
   flex-direction: column;
+}
+
+.address-map-top-controls {
+  padding: 10px 14px 8px;
+  background: #FFFFFF;
+  border-bottom: 1px solid #F1F5F9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .address-map-viewport {
   position: relative;
   flex: 1;
   width: 100%;
-  min-height: 420px;
+  min-height: 280px;
   overflow: hidden;
 }
 
@@ -13236,21 +13370,15 @@ body {
 }
 
 .address-floating-banner {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  right: 14px;
-  z-index: 1000;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-radius: 18px;
-  padding: 12px 14px;
+  position: relative;
+  z-index: 2;
+  background: #FBF0FD;
+  border-radius: 14px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  gap: 10px;
+  border: 1px solid #F3C4FA;
 }
 
 .floating-pin-icon-wrap {
@@ -13429,7 +13557,7 @@ body {
 }
 
 .map-confirm-btn:hover:not(:disabled) {
-  background: #0052CC;
+  background: #7C008E;
   transform: translateY(-1px);
 }
 
@@ -13485,11 +13613,16 @@ body {
     max-width: 100%;
     width: 100%;
     border-radius: 20px 20px 0 0;
-    max-height: 90vh;
+    max-height: calc(var(--vvh, 100dvh) - 12px);
   }
 
   .address-modal-sheet.map-active-sheet {
-    height: 90vh;
+    height: calc(var(--vvh, 100dvh) - 12px);
+  }
+
+  .form-group input {
+    font-size: 16px;
+    min-height: 46px;
   }
 
   .form-double-row {

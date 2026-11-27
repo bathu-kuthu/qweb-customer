@@ -111,6 +111,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [sortBy, setSortBy] = useState<'fastest' | 'rating' | 'cost' | 'distance'>('fastest');
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
   const [copiedPromo, setCopiedPromo] = useState(false);
+  const [suggestFeedback, setSuggestFeedback] = useState(false);
 
   const [categories, setCategories] = useState<CategoryItem[]>([
     { id: 'all', name: 'All', nameTa: 'அனைத்தும்', icon: '🔥', domain: 'all' },
@@ -554,16 +555,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
               const ribbonText = store.isPureVeg
                 ? '100% PURE VEGETARIAN'
                 : mins <= 15
-                ? 'HYPER DISPATCH ZONE'
-                : store.rating && store.rating >= 4.8
-                ? 'MUST-TRY BESTSELLER'
-                : 'POPULAR EVERYDAY';
+                  ? 'HYPER DISPATCH ZONE'
+                  : store.rating && store.rating >= 4.8
+                    ? 'MUST-TRY BESTSELLER'
+                    : 'POPULAR EVERYDAY';
 
               return (
                 <article
                   key={store.id}
                   className={`food-card ${isClosed ? 'closed' : ''}`}
                   onClick={() => handleSelectStore(store)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectStore(store);
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
                 >
@@ -699,11 +706,11 @@ export const FoodView: React.FC<FoodViewProps> = ({
             <button
               type="button"
               className="food-suggest-restaurant-btn"
-              onClick={() => {
-                alert('Thank you! Our restaurant onboarding team will reach out to partner kitchens.');
-              }}
+              onClick={() => setSuggestFeedback(true)}
             >
-              Suggest a Restaurant
+              {suggestFeedback
+                ? '✓ Request Received! Team Will Reach Out'
+                : 'Suggest a Restaurant'}
             </button>
           </div>
         </section>
@@ -714,6 +721,12 @@ export const FoodView: React.FC<FoodViewProps> = ({
         <aside
           className="food-cart-hud-floating"
           onClick={() => openCartDrawer(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openCartDrawer(true);
+            }
+          }}
           role="button"
           tabIndex={0}
           aria-label="Open Cart Drawer"

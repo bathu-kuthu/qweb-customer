@@ -142,6 +142,10 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   const inZone = isInsideServiceZone(mapLat, mapLng);
   const distFromCenter = distanceFromZoneCenter(mapLat, mapLng);
 
+  // Modal UX inline alerts (avoid blocking window.alert / confirm)
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   // 1. Fetch saved addresses from `food_addresses` table on open
   const userId = user?.id;
   const loadSavedAddresses = useCallback(async () => {
@@ -188,6 +192,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       setEditAddressId(null);
       setHasMarkerMoved(false);
       setFormError(null);
+      setMapNotice(null);
+      setConfirmDeleteId(null);
       loadSavedAddresses();
     }
   }, [isOpen, loadSavedAddresses]);
@@ -417,8 +423,9 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
   // GPS Locate Me (fetches live GPS + reverse geocodes street & locality automatically)
   const handleLocateMe = () => {
+    setMapNotice(null);
     if (!navigator.geolocation) {
-      alert(lang === 'ta' ? 'ஜிபிஎஸ் ஆதரிக்கப்படவில்லை' : 'Geolocation is not supported by your browser.');
+      setMapNotice(lang === 'ta' ? 'ஜிபிஎஸ் ஆதரிக்கப்படவில்லை' : 'Geolocation is not supported by your browser.');
       return;
     }
 
@@ -448,7 +455,11 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       },
       () => {
         setIsLocatingGps(false);
-        alert(lang === 'ta' ? 'இருப்பிடத்தை பெற முடியவில்லை' : 'Unable to retrieve your current location.');
+        setMapNotice(
+          lang === 'ta'
+            ? 'இருப்பிடத்தை பெற முடியவில்லை. வரைபடத்தில் தேடவும்.'
+            : 'Unable to retrieve your current GPS location. Please pan the map or search your area.'
+        );
       },
       { timeout: 8000, enableHighAccuracy: true }
     );
@@ -458,6 +469,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   const handleSelectLocalPoi = (poi: Poi) => {
     setPredictions([]);
     setSearchQuery('');
+    setMapNotice(null);
     setHasMarkerMoved(true);
     setMapLat(poi.lat);
     setMapLng(poi.lng);
@@ -471,15 +483,16 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     }
   };
 
-  // Handle clicking an existing saved address card
-  const handleCardClick = (addr: FoodAddress) => {
+  // Pre-populate state for editing an existing saved address (opens Details or Map consistently)
+  const populateFromSavedAddress = (addr: FoodAddress) => {
     setEditAddressId(addr.id);
     setSelectedAddressId(addr.id);
     setMapLat(addr.lat);
     setMapLng(addr.lng);
     setHasMarkerMoved(false);
+    setFormError(null);
+    setMapNotice(null);
 
-    // Pre-populate form state from existing address
     setFormName(addr.name || user?.name || '');
     setFormPhone(addr.phone || user?.phone || '');
     setFormSecondaryPhone(addr.secondary_phone || secondaryPhone || '');
@@ -493,14 +506,30 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
     const formatted = `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}, ${addr.city}`;
     setPreviewAddress(formatted);
-
-    // Transition to map view for this address
-    setMode('map');
   };
 
-  // Quick 1-tap "Deliver Here" from saved address card (without editing map)
-  const handleDeliverDirectly = (addr: FoodAddress, e: React.MouseEvent) => {
+  // Handle clicking "Edit" on an existing saved address card -> opens Details with option to adjust pin on map
+  const handleEditAddressClick = (addr: FoodAddress, startMode: 'details' | 'map' = 'details') => {
+    populateFromSavedAddress(addr);
+    setMode(startMode);
+  };
+
+  // Handle deleting a saved address cleanly inline
+  const handleDeleteAddress = async (addrId: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    try {
+      await AddressService.remove(addrId);
+      setConfirmDeleteId(null);
+      await loadSavedAddresses();
+      await refreshSavedAddresses();
+    } catch (err: any) {
+      setMapNotice(err?.message || 'Failed to delete address.');
+    }
+  };
+
+  // Quick 1-tap "Deliver Here" or card tap from saved address card
+  const handleDeliverDirectly = (addr: FoodAddress, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     const formatted = `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}${
       addr.landmark ? `, ${addr.landmark}` : ''
     }, ${addr.city}`;
@@ -531,8 +560,14 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
   // Handle clicking "+ Add New Address" at bottom of list
   const handleAddNewAddressClick = () => {
+    if (!user && openAuthModal) {
+      openAuthModal();
+      return;
+    }
     setEditAddressId(null);
     setHasMarkerMoved(false);
+    setFormError(null);
+    setMapNotice(null);
     setMapLat(deliveryLocation?.lat || ZONE_CENTER.lat);
     setMapLng(deliveryLocation?.lng || ZONE_CENTER.lng);
     setPreviewAddress(deliveryLocation?.address || 'Punjai Puliyampatti, Tamil Nadu');
@@ -551,73 +586,20 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     setMode('map');
   };
 
-  // Handle confirming location in 'map' mode
-  const handleConfirmMapLocation = async () => {
-    // If editing existing address:
-    if (editAddressId) {
-      if (!hasMarkerMoved) {
-        // Pin was not moved: just confirm as delivery location without unnecessary write
-        const existing = savedAddresses.find(a => a.id === editAddressId);
-        const formatted = existing
-          ? `${existing.door_flat ? existing.door_flat + ', ' : ''}${existing.street}, ${existing.city}`
-          : previewAddress;
-
-        const finalLocation = {
-          lat: mapLat,
-          lng: mapLng,
-          address: formatted,
-          label: formLabel.toUpperCase(),
-          addressId: editAddressId,
-        };
-
-        setDeliveryLocation(finalLocation);
-        try {
-          localStorage.setItem('quickora_web_delivery_location', JSON.stringify(finalLocation));
-        } catch {}
-
-        onClose();
-        return;
+  // Handle confirming location in 'map' mode -> unified transition to Details form for both New & Edit!
+  const handleConfirmMapLocation = () => {
+    setFormError(null);
+    setMapNotice(null);
+    if (hasMarkerMoved && previewAddress && !previewAddress.includes('Fetching')) {
+      const detectedStreet = previewAddress.split(',')[0]?.trim();
+      if (detectedStreet && !editAddressId) {
+        setFormStreet(detectedStreet);
       }
-
-      // Marker was moved: update the existing address record
-      setIsSaving(true);
-      try {
-        const updated = await AddressService.update(editAddressId, {
-          lat: mapLat,
-          lng: mapLng,
-          street: formStreet || previewAddress.split(',')[0]?.trim(),
-        });
-
-        const formatted = `${updated.door_flat ? updated.door_flat + ', ' : ''}${updated.street}, ${updated.city}`;
-        const finalLocation = {
-          lat: updated.lat,
-          lng: updated.lng,
-          address: formatted,
-          label: updated.label || 'Home',
-          addressId: updated.id,
-        };
-
-        setDeliveryLocation(finalLocation);
-        await loadSavedAddresses();
-        await refreshSavedAddresses();
-        try {
-          localStorage.setItem('quickora_web_delivery_location', JSON.stringify(finalLocation));
-        } catch {}
-
-        onClose();
-      } catch (err: any) {
-        alert(err.message || 'Failed to update address location.');
-      } finally {
-        setIsSaving(false);
-      }
-      return;
     }
-
-    // If adding a new address: click DONE opens Address Details Form
     setMode('details');
   };
 
-  // Handle saving new address form
+  // Handle saving new or edited address form
   const handleSaveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -670,7 +652,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
     setIsSaving(true);
     try {
-      const newAddr = await AddressService.create({
+      const payload = {
         name: formName.trim() || user.name || 'Quickora Customer',
         phone: cleanPhone,
         secondary_phone: cleanSecondary,
@@ -682,27 +664,30 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         lng: mapLng,
         is_default: formIsDefault,
         label: formLabel,
-      });
-
-      const formatted = `${newAddr.door_flat}, ${newAddr.street}${
-        newAddr.landmark ? `, ${newAddr.landmark}` : ''
-      }, ${newAddr.city}`;
-
-      const finalLocation = {
-        lat: newAddr.lat,
-        lng: newAddr.lng,
-        address: formatted,
-        label: newAddr.label ? newAddr.label.toUpperCase() : 'Home',
-        addressId: newAddr.id,
-        recipientName: newAddr.name,
-        primaryPhone: cleanPhone,
-        secondaryPhone: cleanSecondary,
-        doorFlat: newAddr.door_flat,
-        street: newAddr.street,
-        landmark: newAddr.landmark || formLandmark.trim(),
       };
 
-      // Set universal delivery address & phones
+      const savedAddr = editAddressId
+        ? await AddressService.update(editAddressId, payload)
+        : await AddressService.create(payload);
+
+      const formatted = `${savedAddr.door_flat}, ${savedAddr.street}${
+        savedAddr.landmark ? `, ${savedAddr.landmark}` : ''
+      }, ${savedAddr.city}`;
+
+      const finalLocation = {
+        lat: savedAddr.lat,
+        lng: savedAddr.lng,
+        address: formatted,
+        label: savedAddr.label ? savedAddr.label.toUpperCase() : 'HOME',
+        addressId: savedAddr.id,
+        recipientName: savedAddr.name,
+        primaryPhone: cleanPhone,
+        secondaryPhone: cleanSecondary,
+        doorFlat: savedAddr.door_flat,
+        street: savedAddr.street,
+        landmark: savedAddr.landmark || formLandmark.trim(),
+      };
+
       setCustomerPhone(cleanPhone);
       setSecondaryPhone(cleanSecondary);
       setDeliveryLocation(finalLocation);
@@ -814,7 +799,15 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                     <div
                       key={addr.id}
                       className={`saved-address-card ${isSelected ? 'selected-active' : ''}`}
-                      onClick={() => handleCardClick(addr)}
+                      onClick={(e) => handleDeliverDirectly(addr, e)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleDeliverDirectly(addr);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
                     >
                       <div className="card-top-row">
                         <div className="card-label-stack">
@@ -848,20 +841,43 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                           className="card-edit-map-btn"
                           onClick={e => {
                             e.stopPropagation();
-                            handleCardClick(addr);
+                            handleEditAddressClick(addr, 'details');
                           }}
                         >
                           <Edit2 size={12} />
-                          <span>View / Edit on Map</span>
+                          <span>Edit Details</span>
                         </button>
 
-                        <button
-                          type="button"
-                          className="card-deliver-here-btn"
-                          onClick={e => handleDeliverDirectly(addr, e)}
-                        >
-                          Deliver Here
-                        </button>
+                        {confirmDeleteId === addr.id ? (
+                          <div style={{ display: 'flex', gap: '6px' }} onClick={e => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              className="card-edit-map-btn"
+                              style={{ borderColor: '#FECDD3', color: '#E11D48', background: '#FFF1F2' }}
+                              onClick={e => handleDeleteAddress(addr.id, e)}
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              className="card-edit-map-btn"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="card-deliver-here-btn"
+                            onClick={e => handleDeliverDirectly(addr, e)}
+                          >
+                            Deliver Here
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -900,6 +916,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 <div
                   className="add-new-address-cta-card"
                   onClick={handleAddNewAddressClick}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleAddNewAddressClick();
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
                 >
@@ -936,7 +958,6 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                   }
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  autoFocus
                 />
                 {searchQuery && (
                   <button
@@ -1149,6 +1170,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 </div>
               </div>
 
+              {mapNotice && (
+                <div className="details-error-banner" role="alert">
+                  <AlertTriangle size={15} />
+                  <span>{mapNotice}</span>
+                </div>
+              )}
+
               <button
                 type="button"
                 className="confirm-location-cta-btn"
@@ -1163,8 +1191,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 <span>
                   {editAddressId
                     ? hasMarkerMoved
-                      ? 'Update & Deliver Here'
-                      : 'Deliver to this Address'
+                      ? 'Confirm Pin & Review Details'
+                      : 'Continue to Address Details'
                     : 'DONE – Enter Address Details'}
                 </span>
               </button>
@@ -1177,10 +1205,21 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
            ================================================================== */}
         {mode === 'details' && (
           <form className="address-details-viewport" onSubmit={handleSaveDetails}>
-            {/* Location preview banner */}
-            <div className="location-preview-strip">
-              <MapPin size={18} className="text-[#9e00b5] shrink-0" />
-              <p className="location-preview-strip-text">{previewAddress}</p>
+            {/* Location preview banner + Change Pin button */}
+            <div className="location-preview-strip" style={{ justifyContent: 'space-between', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                <MapPin size={18} className="text-[#9e00b5] shrink-0" />
+                <p className="location-preview-strip-text">{previewAddress}</p>
+              </div>
+              <button
+                type="button"
+                className="card-edit-map-btn"
+                style={{ flex: 'none', padding: '6px 10px' }}
+                onClick={() => setMode('map')}
+              >
+                <Edit2 size={12} />
+                <span>{lang === 'ta' ? 'வரைபடம்' : 'Change Pin'}</span>
+              </button>
             </div>
 
             {/* Tag Selection */}

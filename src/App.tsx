@@ -123,13 +123,155 @@ export function AppContent() {
     setIsViewingActiveOrder(true);
   };
 
+  // Global visualViewport + virtual keyboard + sticky header measurement observer
+  // Prevents mobile keypad from obscuring focused inputs/CTAs, keeps floating bottom nav
+  // hidden while typing, and computes live sticky offsets so sub-headers never overlap Navbar.
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rootEl = document.documentElement;
+    let baselineHeight = window.visualViewport?.height || window.innerHeight;
+    let focusTimer: number | null = null;
+
+    const isEditableElement = (el: Element | null): el is HTMLElement => {
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return !(el as HTMLTextAreaElement).readOnly && !(el as HTMLAreaElement & { disabled?: boolean }).disabled;
+      if (tag === 'SELECT') return !(el as HTMLSelectElement).disabled;
+      if (tag === 'INPUT') {
+        const inp = el as HTMLInputElement;
+        if (inp.readOnly || inp.disabled) return false;
+        const ignoredTypes = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'file', 'color', 'hidden'];
+        return !ignoredTypes.includes((inp.type || 'text').toLowerCase());
+      }
+      return el instanceof HTMLElement && el.isContentEditable;
+    };
+
+    const syncViewportMetrics = () => {
+      const vv = window.visualViewport;
+      const vvh = Math.round(vv?.height || window.innerHeight);
+      const active = document.activeElement;
+      const editing = isEditableElement(active);
+
+      if (!editing && vvh > 0) {
+        // Keep baseline up to date when keyboard is closed or orientation changes
+        if (Math.abs(vvh - baselineHeight) > 40 || vvh >= baselineHeight) {
+          baselineHeight = vvh;
+        }
+      } else if (vvh > baselineHeight) {
+        baselineHeight = vvh;
+      }
+
+      const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+      const heightDrop = baselineHeight - vvh;
+      const kbActive = editing && (heightDrop > 110 || (coarsePointer && window.innerWidth <= 900));
+
+      if (kbActive && heightDrop > 40) {
+        rootEl.style.setProperty('--vvh', `${vvh}px`);
+      } else {
+        rootEl.style.removeProperty('--vvh');
+      }
+
+      rootEl.classList.toggle('q-kb-open', kbActive);
+      setIsKeyboardOpen(kbActive);
+    };
+
+    const scrollActiveFieldIntoView = () => {
+      const active = document.activeElement;
+      if (!isEditableElement(active)) return;
+      const vvHeight = window.visualViewport?.height || window.innerHeight;
+      const rect = active.getBoundingClientRect();
+      // Ensure comfortable breathing room above the software keypad / sticky footers
+      const safeBottom = vvHeight - 84;
+      const safeTop = parseInt(getComputedStyle(rootEl).getPropertyValue('--navbar-height') || '64', 10) + 12;
+      if (rect.bottom > safeBottom || rect.top < safeTop) {
+        active.scrollIntoView({
+          block: 'center',
+          inline: 'nearest',
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        });
+      }
+    };
+
+    const handleFocusIn = (e: FocusEvent) => {
+      const target = e.target as Element | null;
+      if (!isEditableElement(target)) return;
+      syncViewportMetrics();
+      if (focusTimer) window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(() => {
+        syncViewportMetrics();
+        scrollActiveFieldIntoView();
+      }, 260);
+    };
+
+    const handleFocusOut = () => {
+      if (focusTimer) window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(() => {
+        syncViewportMetrics();
+      }, 120);
+    };
+
+    const syncStickyOffsets = () => {
+      const navEl = document.querySelector('.unified-navbar-root') as HTMLElement | null;
+      if (navEl) {
+        rootEl.style.setProperty('--navbar-height', `${Math.round(navEl.getBoundingClientRect().height)}px`);
+      }
+      const gHeaderEl = document.querySelector('.grocery-top-header') as HTMLElement | null;
+      if (gHeaderEl) {
+        rootEl.style.setProperty('--grocery-header-height', `${Math.round(gHeaderEl.getBoundingClientRect().height)}px`);
+      }
+    };
+
+    syncViewportMetrics();
+    syncStickyOffsets();
+
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewportMetrics);
+    vv?.addEventListener('scroll', syncViewportMetrics);
+    window.addEventListener('resize', syncViewportMetrics);
+    window.addEventListener('resize', syncStickyOffsets);
+    document.addEventListener('focusin', handleFocusIn, true);
+    document.addEventListener('focusout', handleFocusOut, true);
+
+    const ro = new ResizeObserver(() => syncStickyOffsets());
+    const mo = new MutationObserver(() => {
+      syncStickyOffsets();
+      const navEl = document.querySelector('.unified-navbar-root');
+      const gHeaderEl = document.querySelector('.grocery-top-header');
+      if (navEl) ro.observe(navEl);
+      if (gHeaderEl) ro.observe(gHeaderEl);
+    });
+    const navElInit = document.querySelector('.unified-navbar-root');
+    const gHeaderInit = document.querySelector('.grocery-top-header');
+    if (navElInit) ro.observe(navElInit);
+    if (gHeaderInit) ro.observe(gHeaderInit);
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      if (focusTimer) window.clearTimeout(focusTimer);
+      vv?.removeEventListener('resize', syncViewportMetrics);
+      vv?.removeEventListener('scroll', syncViewportMetrics);
+      window.removeEventListener('resize', syncViewportMetrics);
+      window.removeEventListener('resize', syncStickyOffsets);
+      document.removeEventListener('focusin', handleFocusIn, true);
+      document.removeEventListener('focusout', handleFocusOut, true);
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [domain, activeStoreForMenu, isViewingActiveOrder]);
+
   const hasValidUserPhone = Boolean(user?.phone && user.phone.replace(/\D/g, '').length >= 10);
   if (!user || !hasValidUserPhone) {
     return <AuthModal isOpen={true} onClose={() => {}} isGate={true} />;
   }
 
   return (
-    <div className={`app-root ${domain === 'transport' && !isViewingActiveOrder ? 'app-root--transport' : ''}`}>
+    <div
+      className={`app-root ${domain === 'transport' && !isViewingActiveOrder ? 'app-root--transport' : ''} ${
+        isKeyboardOpen ? 'app-root--kb-open' : ''
+      }`}
+    >
       <Navbar
         currentDomain={domain}
         setDomain={(d) => {

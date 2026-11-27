@@ -133,6 +133,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [cashfreeUnavailableNotice, setCashfreeUnavailableNotice] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+  const [confirmClearCart, setConfirmClearCart] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
   // Fetch authoritative saved addresses from food_addresses when Cart opens
@@ -332,7 +333,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         if (createError || !createData || !createData.payment_session_id) {
           console.warn('[CartDrawer] Cashfree order creation notice:', createError || createData);
-          alert(
+          setOrderError(
             lang === 'ta'
               ? 'ஆன்லைன் கட்டண சேவையை துவக்க முடியவில்லை. டெலிவரியில் பணம் செலுத்த தேர்வு செய்யலாம்.'
               : 'Could not initialize online payment gateway. Please choose Cash on Delivery or try again.'
@@ -348,7 +349,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             : 'sandbox';
         const cashfree = await initCashfreeInstance(cfMode);
         if (!cashfree) {
-          alert(
+          setOrderError(
             lang === 'ta'
               ? 'கட்டண கேட்வேயை ஏற்ற முடியவில்லை. தயவுசெய்து உங்கள் இணைய இணைப்பைச் சரிபார்க்கவும்.'
               : 'Payment gateway could not be loaded. Please check your connection or choose Cash on Delivery.'
@@ -365,7 +366,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         if (checkoutResult?.error) {
           setPlacing(false);
-          alert(
+          setOrderError(
             lang === 'ta'
               ? 'பணம் செலுத்துதல் ரத்துசெய்யப்பட்டது. நீங்கள் மீண்டும் முயற்சிக்கலாம் அல்லது டெலிவரியில் பணம் செலுத்தலாம்.'
               : checkoutResult.error.message || 'Payment was cancelled or dismissed. You can try again or choose Cash on Delivery.'
@@ -384,7 +385,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         if (verifyError || !verifyData || !verifyData.success) {
           console.warn('[CartDrawer] Payment verification rejected by server:', verifyError || verifyData);
-          alert(
+          setOrderError(
             lang === 'ta'
               ? 'கட்டண சரிபார்ப்பு தோல்வியடைந்தது. தொகை பிடித்தம் செய்யப்பட்டிருந்தால் தானாகவே திருப்பித் தரப்படும்.'
               : 'Payment verification failed. If your account was debited, it will be refunded automatically.'
@@ -505,18 +506,39 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
 
               {items.length > 0 && (
-                <button
-                  className="cart-clear-btn"
-                  onClick={() => {
-                    if (window.confirm(lang === 'ta' ? 'கூடையை அழிக்க விரும்புகிறீர்களா?' : 'Clear all items from your cart?')) {
-                      clearCart();
-                    }
-                  }}
-                  title="Clear Cart"
-                >
-                  <Trash2 size={16} />
-                  <span>{lang === 'ta' ? 'அழி' : 'Clear'}</span>
-                </button>
+                confirmClearCart ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="cart-clear-btn"
+                      style={{ backgroundColor: '#FEF2F2', fontWeight: 800 }}
+                      onClick={() => {
+                        clearCart();
+                        setConfirmClearCart(false);
+                      }}
+                    >
+                      {lang === 'ta' ? 'உறுதிப்படுத்து' : 'Clear All'}
+                    </button>
+                    <button
+                      type="button"
+                      className="cart-clear-btn"
+                      style={{ color: '#64748B' }}
+                      onClick={() => setConfirmClearCart(false)}
+                    >
+                      {lang === 'ta' ? 'ரத்து' : 'Cancel'}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="cart-clear-btn"
+                    onClick={() => setConfirmClearCart(true)}
+                    title="Clear Cart"
+                  >
+                    <Trash2 size={16} />
+                    <span>{lang === 'ta' ? 'அழி' : 'Clear'}</span>
+                  </button>
+                )
               )}
             </div>
 
@@ -994,7 +1016,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       onClick={() => setIsLocationModalOpen(true)}
                       role="button"
                       tabIndex={0}
-                      onKeyDown={(e) => e.key === 'Enter' && setIsLocationModalOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setIsLocationModalOpen(true);
+                        }
+                      }}
                       style={{
                         display: 'flex',
                         alignItems: 'flex-start',
@@ -1295,7 +1322,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {/* UPI / Online Option */}
                   <div
                     className={'checkout-pay-option ' + (CASHFREE_ENABLED && paymentMethod === 'cashfree' ? 'active' : '')}
+                    role="button"
+                    tabIndex={0}
                     aria-disabled={!CASHFREE_ENABLED}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (!CASHFREE_ENABLED) {
+                          setPaymentMethod('cod');
+                          setCashfreeUnavailableNotice(true);
+                        } else {
+                          setCashfreeUnavailableNotice(false);
+                          setPaymentMethod('cashfree');
+                        }
+                      }
+                    }}
                     onClick={() => {
                       if (!CASHFREE_ENABLED) {
                         setPaymentMethod('cod');
@@ -1380,6 +1421,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {/* Cash on Delivery Option */}
                   <div
                     className={'checkout-pay-option ' + (paymentMethod === 'cod' ? 'active' : '')}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setCashfreeUnavailableNotice(false);
+                        setPaymentMethod('cod');
+                      }
+                    }}
                     onClick={() => {
                       setCashfreeUnavailableNotice(false);
                       setPaymentMethod('cod');

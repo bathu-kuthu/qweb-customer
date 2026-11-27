@@ -468,7 +468,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
 
   return (
     <div
-      className={`modal-backdrop ${isGate ? 'auth-gate-backdrop' : ''}`}
+      className={`modal-backdrop auth-modal-backdrop ${isGate ? 'auth-gate-backdrop' : ''}`}
       onClick={isGate ? undefined : onClose}
     >
       {isGate && (

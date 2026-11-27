@@ -244,21 +244,11 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           </div>
 
           {/* In-Store Product Search Bar */}
-          <div
-            style={{
-              margin: '10px 16px 4px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 12px',
-              borderRadius: '10px',
-              background: '#F3F4F6',
-              border: '1px solid #E5E7EB',
-            }}
-          >
-            <Search size={16} color="#6B7280" />
+          <div className="grocery-store-search-bar">
+            <Search size={16} color="#6B7280" style={{ flexShrink: 0 }} />
             <input
               type="text"
+              className="grocery-store-search-input"
               value={menuSearchQuery}
               onChange={e => setMenuSearchQuery(e.target.value)}
               placeholder={
@@ -266,14 +256,6 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                   ? `${store.nameTa || store.name}-இல் பொருட்களைத் தேடுங்கள்...`
                   : `Search products in ${store.name}...`
               }
-              style={{
-                flex: 1,
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: '13px',
-                color: '#111827',
-              }}
             />
             {menuSearchQuery && (
               <button
@@ -283,7 +265,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                 style={{
                   border: 'none',
                   background: 'transparent',
-                  padding: 0,
+                  padding: '4px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -539,6 +521,12 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                 border: '1px solid rgba(255, 255, 255, 0.15)',
               }}
               onClick={() => setIsOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setIsOpen(true);
+                }
+              }}
               role="button"
               tabIndex={0}
             >
@@ -934,6 +922,12 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           <div
             className="menu-floating-cart-pill"
             onClick={() => setIsOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsOpen(true);
+              }
+            }}
             role="button"
             tabIndex={0}
           >

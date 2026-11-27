@@ -112,12 +112,15 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
   // Form Fields matching Android form
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
+  const [formSecondaryPhone, setFormSecondaryPhone] = useState('');
   const [formDoor, setFormDoor] = useState('');
   const [formStreet, setFormStreet] = useState('');
   const [formLandmark, setFormLandmark] = useState('');
   const [formCity, setFormCity] = useState('Punjai Puliyampatti');
   const [formLabel, setFormLabel] = useState<'home' | 'work' | 'other'>('home');
   const [formIsDefault, setFormIsDefault] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const fetchAddresses = useCallback(async () => {
     setLoading(true);
@@ -261,8 +264,9 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
   }, [mode]);
 
   const handleLocateMe = () => {
+    setFormError(null);
     if (!navigator.geolocation) {
-      alert(lang === 'ta' ? 'ஜிபிஎஸ் ஆதரிக்கப்படவில்லை' : 'Geolocation is not supported by your browser.');
+      setFormError(lang === 'ta' ? 'ஜிபிஎஸ் ஆதரிக்கப்படவில்லை' : 'Geolocation is not supported by your browser.');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -275,13 +279,14 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
         }
       },
       () => {
-        alert(lang === 'ta' ? 'இருப்பிடத்தை பெற முடியவில்லை' : 'Unable to retrieve your location.');
+        setFormError(lang === 'ta' ? 'இருப்பிடத்தை பெற முடியவில்லை' : 'Unable to retrieve your current GPS location.');
       },
       { timeout: 7000 }
     );
   };
 
   const handleConfirmLocation = () => {
+    setFormError(null);
     // Parse city from preview address
     let detectedCity = 'Punjai Puliyampatti';
     if (previewAddress && previewAddress !== 'Locating...') {
@@ -299,8 +304,11 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
   const handleOpenAddForm = () => {
     setEditId(null);
+    setFormError(null);
+    setConfirmDeleteId(null);
     setFormName(user?.name || '');
-    setFormPhone(user?.phone || '');
+    setFormPhone(user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
+    setFormSecondaryPhone('');
     setFormDoor('');
     setFormStreet('');
     setFormLandmark('');
@@ -315,8 +323,11 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
   const handleOpenEditForm = (addr: FoodAddress) => {
     setEditId(addr.id);
+    setFormError(null);
+    setConfirmDeleteId(null);
     setFormName(addr.name);
     setFormPhone(addr.phone);
+    setFormSecondaryPhone(addr.secondary_phone || '');
     setFormDoor(addr.door_flat);
     setFormStreet(addr.street);
     setFormLandmark(addr.landmark || '');
@@ -330,29 +341,40 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!formName.trim()) {
-      alert(lang === 'ta' ? 'பெயரை உள்ளிடவும்' : 'Please enter your name.');
+      setFormError(lang === 'ta' ? 'பெயரை உள்ளிடவும்' : 'Please enter your name.');
       return;
     }
     if (!formDoor.trim()) {
-      alert(lang === 'ta' ? 'கதவு / பிளாட் எண்ணை உள்ளிடவும்' : 'Please enter door/flat number.');
+      setFormError(lang === 'ta' ? 'கதவு / பிளாட் எண்ணை உள்ளிடவும்' : 'Please enter door/flat number.');
       return;
     }
     if (!formStreet.trim()) {
-      alert(lang === 'ta' ? 'தெரு பெயரை உள்ளிடவும்' : 'Please enter street name.');
+      setFormError(lang === 'ta' ? 'தெரு பெயரை உள்ளிடவும்' : 'Please enter street name.');
       return;
     }
     if (!formCity.trim()) {
-      alert(lang === 'ta' ? 'நகர பெயரை உள்ளிடவும்' : 'Please enter city name.');
+      setFormError(lang === 'ta' ? 'நகர பெயரை உள்ளிடவும்' : 'Please enter city name.');
       return;
     }
 
-    const cleanPhone = (formPhone.trim() || user?.phone || '').replace(/\D/g, '');
+    const cleanPhone = (formPhone.trim() || user?.phone || '').replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) {
-      alert(
+      setFormError(
         lang === 'ta'
           ? 'சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்'
-          : 'Please enter a valid 10-digit mobile number.'
+          : 'Please enter a valid 10-digit primary mobile number.'
+      );
+      return;
+    }
+
+    const cleanSecondary = formSecondaryPhone.replace(/\D/g, '').slice(-10);
+    if (formSecondaryPhone.trim() && cleanSecondary.length !== 10) {
+      setFormError(
+        lang === 'ta'
+          ? 'சரியான 10 இலக்க மாற்று எண்ணை உள்ளிடவும்'
+          : 'Alternate mobile number must be 10 digits.'
       );
       return;
     }
@@ -365,6 +387,7 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
       const payload = {
         name: formName.trim().slice(0, 100),
         phone: cleanPhone,
+        secondary_phone: cleanSecondary || undefined,
         door_flat: formDoor.trim().slice(0, 100),
         street: formStreet.trim().slice(0, 200),
         landmark: formLandmark.trim() ? formLandmark.trim().slice(0, 150) : undefined,
@@ -391,40 +414,34 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
       setMode('list');
     } catch (err: any) {
-      alert(err?.message || 'Failed to save address.');
+      setFormError(err?.message || 'Failed to save address.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
+  const handleConfirmDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (
-      !confirm(
-        lang === 'ta'
-          ? 'இந்த முகவரியை நிச்சயமாக நீக்க வேண்டுமா?'
-          : 'Are you sure you want to delete this address?'
-      )
-    ) {
-      return;
-    }
+    setFormError(null);
     try {
       await AddressService.remove(id);
+      setConfirmDeleteId(null);
       await fetchAddresses();
       await refreshSavedAddresses();
     } catch (err: any) {
-      alert(err?.message || 'Failed to delete address.');
+      setFormError(err?.message || 'Failed to delete address.');
     }
   };
 
   const handleSetDefault = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    setFormError(null);
     try {
       await AddressService.setDefault(id);
       await fetchAddresses();
       await refreshSavedAddresses();
     } catch (err: any) {
-      alert(err?.message || 'Failed to set default address.');
+      setFormError(err?.message || 'Failed to set default address.');
     }
   };
 
@@ -487,62 +504,72 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
 
         {/* ── MAP MODE ── */}
         {mode === 'map' && (
-          <div className="address-map-viewport">
-            {/* Floating "Delivering to" Top Card matching Android st.addressBox */}
-            <div className="address-floating-banner">
-              <div className="floating-pin-icon-wrap">
-                <MapPin size={20} color="#FFFFFF" />
-              </div>
-              <div className="floating-address-info">
-                <div className="floating-banner-top-row">
-                  <span className="floating-banner-label">
-                    {lang === 'ta' ? 'டெலிவரி செய்யும் இடம்' : 'Delivering to'}
-                  </span>
-                  {isInsideServiceZone(mapLat, mapLng) ? (
-                    <span className="zone-status-pill inside">
-                      {lang === 'ta' ? '10 கி.மீ சேவை மண்டலம்' : '10 km Service Zone'}
+          <>
+            {/* Clean non-overlapping top strip above the map */}
+            <div className="address-map-top-controls">
+              <div className="address-floating-banner">
+                <div className="floating-pin-icon-wrap">
+                  <MapPin size={20} color="#FFFFFF" />
+                </div>
+                <div className="floating-address-info">
+                  <div className="floating-banner-top-row">
+                    <span className="floating-banner-label">
+                      {lang === 'ta' ? 'டெலிவரி செய்யும் இடம்' : 'Delivering to'}
                     </span>
+                    {isInsideServiceZone(mapLat, mapLng) ? (
+                      <span className="zone-status-pill inside">
+                        {lang === 'ta' ? '10 கி.மீ சேவை மண்டலம்' : '10 km Service Zone'}
+                      </span>
+                    ) : (
+                      <span className="zone-status-pill outside">
+                        {lang === 'ta' ? 'மண்டலத்திற்கு வெளியே' : 'Outside 10 km Zone'}
+                      </span>
+                    )}
+                  </div>
+                  {previewLoading ? (
+                    <div className="floating-locating-row">
+                      <Loader2 size={14} className="spin-icon" color="#9E00B5" />
+                      <span>{lang === 'ta' ? 'கண்டறியப்படுகிறது...' : 'Locating...'}</span>
+                    </div>
                   ) : (
-                    <span className="zone-status-pill outside">
-                      {lang === 'ta' ? 'மண்டலத்திற்கு வெளியே' : 'Outside 10 km Zone'}
-                    </span>
+                    <p className="floating-address-text">{previewAddress}</p>
                   )}
                 </div>
-                {previewLoading ? (
-                  <div className="floating-locating-row">
-                    <Loader2 size={14} className="spin-icon" color="#9E00B5" />
-                    <span>{lang === 'ta' ? 'கண்டறியப்படுகிறது...' : 'Locating...'}</span>
-                  </div>
-                ) : (
-                  <p className="floating-address-text">{previewAddress}</p>
-                )}
               </div>
+
+              {/* Quick POI Chips Bar from Supabase local_pois (74+ Locations) */}
+              <div className="location-quick-chips-bar">
+                <div className="quick-chips-scroll">
+                  {localPois.slice(0, 16).map((poi, idx) => (
+                    <button
+                      key={`poi-chip-${poi.id || idx}`}
+                      type="button"
+                      className="quick-chip-btn"
+                      onClick={() => {
+                        setMapLat(poi.lat);
+                        setMapLng(poi.lng);
+                        setPreviewAddress(`${poi.name}, Punjai Puliyampatti`);
+                        setFormStreet(poi.name);
+                        if (mapInstanceRef.current) {
+                          mapInstanceRef.current.flyTo({ center: [poi.lng, poi.lat], zoom: 16, duration: 800 });
+                        }
+                      }}
+                    >
+                      <span className="quick-chip-pin">📍</span>
+                      <span>{lang === 'ta' && poi.nameTa ? poi.nameTa : poi.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {formError && (
+                <div className="details-error-banner" role="alert">
+                  <span>{formError}</span>
+                </div>
+              )}
             </div>
 
-            {/* Quick POI Chips Bar from Supabase local_pois (74+ Locations) */}
-            <div className="location-quick-chips-bar" style={{ margin: '8px 16px', zIndex: 10, position: 'relative' }}>
-              <div className="quick-chips-scroll">
-                {localPois.slice(0, 16).map((poi, idx) => (
-                  <button
-                    key={`poi-chip-${poi.id || idx}`}
-                    type="button"
-                    className="quick-chip-btn"
-                    onClick={() => {
-                      setMapLat(poi.lat);
-                      setMapLng(poi.lng);
-                      setPreviewAddress(`${poi.name}, Punjai Puliyampatti`);
-                      setFormStreet(poi.name);
-                      if (mapInstanceRef.current) {
-                        mapInstanceRef.current.flyTo({ center: [poi.lng, poi.lat], zoom: 16, duration: 800 });
-                      }
-                    }}
-                  >
-                    <span className="quick-chip-pin">📍</span>
-                    <span>{lang === 'ta' && poi.nameTa ? poi.nameTa : poi.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <div className="address-map-viewport">
 
             {/* Map Container */}
             <div ref={mapContainerRef} className="address-leaflet-container" />
@@ -577,11 +604,17 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
               </button>
             </div>
           </div>
+          </>
         )}
 
         {/* ── LIST MODE ── */}
         {mode === 'list' && (
           <div className="address-modal-body">
+            {formError && (
+              <div className="details-error-banner" role="alert" style={{ marginBottom: '10px' }}>
+                <span>{formError}</span>
+              </div>
+            )}
             <div className="address-list-view">
               {loading ? (
                 <div className="address-loading-box">
@@ -629,6 +662,14 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                         className={`address-item-card ${isSelected ? 'selected' : ''
                           }`}
                         onClick={() => onSelectAddress?.(addr)}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && onSelectAddress) {
+                            e.preventDefault();
+                            onSelectAddress(addr);
+                          }
+                        }}
+                        role={onSelectAddress ? 'button' : undefined}
+                        tabIndex={onSelectAddress ? 0 : undefined}
                       >
                         <div className="addr-card-top">
                           <div className="addr-label-chip">
@@ -681,13 +722,40 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                             >
                               <Edit2 size={15} />
                             </button>
-                            <button
-                              className="addr-icon-btn delete"
-                              onClick={(e) => handleDelete(addr.id, e)}
-                              title="Delete"
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            {confirmDeleteId === addr.id ? (
+                              <div style={{ display: 'flex', gap: '4px' }} onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  className="action-link-btn"
+                                  style={{ color: '#EF4444' }}
+                                  onClick={(e) => handleConfirmDelete(addr.id, e)}
+                                >
+                                  {lang === 'ta' ? 'நீக்கு' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="action-link-btn"
+                                  style={{ color: '#64748B' }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteId(null);
+                                  }}
+                                >
+                                  {lang === 'ta' ? 'வேண்டாம்' : 'Cancel'}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                className="addr-icon-btn delete"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(addr.id);
+                                }}
+                                title="Delete"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -782,6 +850,23 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                     }
                   />
                 </div>
+              </div>
+
+              {/* Alternate Phone */}
+              <div className="form-group">
+                <label>
+                  {lang === 'ta' ? 'மாற்று மொபைல் எண் (விருப்பம்)' : 'Alternate Mobile Number (Optional)'}
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="Optional 10-digit backup number"
+                  value={formSecondaryPhone}
+                  onChange={(e) =>
+                    setFormSecondaryPhone(e.target.value.replace(/\D/g, ''))
+                  }
+                />
               </div>
 
               {/* Row 2: Door No and Street */}
@@ -892,6 +977,12 @@ export const SavedAddressesModal: React.FC<SavedAddressesModalProps> = ({
                     : 'Set as my default delivery address'}
                 </span>
               </label>
+
+              {formError && (
+                <div className="details-error-banner" role="alert">
+                  <span>{formError}</span>
+                </div>
+              )}
 
               {/* Submit Buttons */}
               <div className="form-action-row">

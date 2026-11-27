@@ -559,12 +559,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     setDomain('transport');
                   }
                 }}
-                onKeyDown={e =>
-                  e.key === 'Enter' &&
-                  (onSelectTransportMode
-                    ? onSelectTransportMode('taxi')
-                    : setDomain('transport'))
-                }
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (onSelectTransportMode) {
+                      onSelectTransportMode('taxi');
+                    } else {
+                      setDomain('transport');
+                    }
+                  }
+                }}
               >
                 <div className="transport-card-left-group">
                   <div className="transport-icon-squircle taxi-squircle">
@@ -599,12 +603,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     setDomain('transport');
                   }
                 }}
-                onKeyDown={e =>
-                  e.key === 'Enter' &&
-                  (onSelectTransportMode
-                    ? onSelectTransportMode('parcel')
-                    : setDomain('transport'))
-                }
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (onSelectTransportMode) {
+                      onSelectTransportMode('parcel');
+                    } else {
+                      setDomain('transport');
+                    }
+                  }
+                }}
               >
                 <div className="transport-card-left-group">
                   <div className="transport-icon-squircle parcel-squircle">
@@ -679,7 +687,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       if (onOpenOffers) onOpenOffers('all');
                     }}
                     onKeyDown={async (e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
                         if (promo.code) await stageCoupon(promo.code, promo.storeId);
                         if (onOpenOffers) onOpenOffers('all');
                       }

@@ -15,7 +15,7 @@
 .modal-backdrop.qai-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2500;
+  z-index: 2400;
   background: rgba(15, 23, 42, 0.48);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -29,8 +29,8 @@
 .qai-sheet {
   position: relative;
   width: 100%;
-  height: 92dvh;
-  max-height: 100dvh;
+  height: min(92dvh, var(--vvh, 92dvh));
+  max-height: var(--vvh, 100dvh);
   background: linear-gradient(180deg, #FBF8FE 0%, #F4F1F8 55%, #F8F8FB 100%);
   border-radius: 26px 26px 0 0;
   overflow: hidden;

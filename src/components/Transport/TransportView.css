@@ -2881,6 +2881,12 @@
   border-color: #9e00b5;
 }
 
+@media (max-width: 480px) {
+  .qride-logistics-box {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ==========================================================================
    MOBILE & COMPACT VIEWPORT SPLIT GUARANTEE (<= 900px)
    HARD STRUCTURAL FLEX SPLIT: MAP ALWAYS >= 50%–68% CLEAN ON ANY PHONE!

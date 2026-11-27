@@ -23,7 +23,7 @@
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   position: sticky;
-  top: 0;
+  top: var(--navbar-height, 58px);
   z-index: 30;
   border-bottom: 1px solid rgba(214, 192, 211, 0.35);
   box-shadow: 0 1px 8px rgba(0, 0, 0, 0.03);

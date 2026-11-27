@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { normalizePhone10, useAuth } from '../../context/AuthContext';
+import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { supabase } from '../../config/supabase';
 import { SavedAddressesModal } from './SavedAddressesModal';
@@ -40,6 +41,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onViewOrderDetails,
 }) => {
   const { user, updateProfile, refreshProfile: reloadProfile, signOut } = useAuth();
+  const { deliveryLocation, setDeliveryLocation, setCustomerPhone, setSecondaryPhone } = useCart();
   const { lang, toggleLanguage, t } = useLanguage();
 
   // Modal states matching Android
@@ -736,6 +738,32 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       <SavedAddressesModal
         isOpen={addressesModal}
         onClose={() => setAddressesModal(false)}
+        selectedAddressId={deliveryLocation?.addressId}
+        onSelectAddress={(addr) => {
+          const formatted = `${addr.door_flat ? `${addr.door_flat}, ` : ''}${addr.street}${
+            addr.landmark ? `, ${addr.landmark}` : ''
+          }, ${addr.city}`;
+          setDeliveryLocation({
+            lat: addr.lat,
+            lng: addr.lng,
+            address: formatted,
+            label: (addr.label || 'HOME').toUpperCase(),
+            addressId: addr.id,
+            recipientName: addr.name,
+            primaryPhone: addr.phone,
+            secondaryPhone: addr.secondary_phone || undefined,
+            doorFlat: addr.door_flat,
+            street: addr.street,
+            landmark: addr.landmark || undefined,
+          });
+          if (addr.phone) setCustomerPhone(addr.phone);
+          if (addr.secondary_phone) setSecondaryPhone(addr.secondary_phone);
+          setAddressesModal(false);
+          showToast(
+            lang === 'ta' ? 'டெலிவரி முகவரி தேர்ந்தெடுக்கப்பட்டது' : 'Delivery address updated',
+            'success'
+          );
+        }}
       />
     </>
   );
