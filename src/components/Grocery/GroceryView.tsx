@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { CatalogService, Promotion } from '../../services/catalogService';
@@ -46,6 +47,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   initialSearchQuery = '',
 }) => {
   const { lang } = useLanguage();
+  const { user } = useAuth();
   const {
     totalItems,
     subtotal: cartSubtotal,
@@ -195,10 +197,10 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   // Automatically prompt user to set their delivery address (Map / GPS + Name, Phones, Door, Street, Landmark)
   // when entering Grocery page without a confirmed address
   useEffect(() => {
-    if (!loadingAddresses && !hasConfirmedAddress) {
+    if (user && !loadingAddresses && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
     }
-  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
+  }, [user, loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
 
   // Clamp promo index when promotions array length changes
   const safePromoIndex = promotions.length > 0 ? currentPromoIndex % promotions.length : 0;
@@ -315,7 +317,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   const handleSelectStoreInternal = (store: Store) => {
     const isStoreOpen = store.is_active !== false && store.isActive !== false;
     if (!isStoreOpen) return;
-    if (!hasConfirmedAddress) {
+    if (user && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
       return;
     }
@@ -366,7 +368,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                   {lang === 'ta' ? 'மளிகைக் கடைகள்' : 'Fresh Groceries'}
                 </h1>
                 <span className="grocery-live-count-chip">
-                  {eligibleStores.length} Stores Available
+                  {loading && stores.length === 0 ? 'Loading nearby stores...' : `${eligibleStores.length} Stores Available`}
                 </span>
               </div>
               <p className="grocery-subtitle-desktop">
@@ -569,7 +571,9 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                 {lang === 'ta' ? 'அருகிலுள்ள மளிகைக் கடைகள்' : 'Supermarkets & Stores Near You'}
               </h2>
               <span className="grocery-section-sub">
-                {filteredStores.length} {filteredStores.length === 1 ? 'store serves' : 'stores serve'} your selected address
+                {loading && stores.length === 0
+                ? 'Finding live supermarkets serving your address...'
+                : `${filteredStores.length} ${filteredStores.length === 1 ? 'store serves' : 'stores serve'} your selected address`}
               </span>
             </div>
           </div>

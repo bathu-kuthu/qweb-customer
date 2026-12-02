@@ -227,7 +227,7 @@ html, body {
   width: 100%;
   max-width: 100vw;
   min-height: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
@@ -240,7 +240,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   max-width: 100vw;
 }
@@ -252,7 +252,7 @@ body {
   min-height: 100vh;
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   min-width: 0;
 }
 
@@ -272,7 +272,7 @@ body {
   flex-direction: column;
   width: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   min-width: 0;
   min-height: 0;
   padding-left: env(safe-area-inset-left, 0px);
@@ -5498,6 +5498,49 @@ html.q-kb-open .floating-order-banner {
   z-index: 3500;
 }
 
+@media (max-width: 640px) {
+  .modal-backdrop.auth-modal-backdrop:not(.auth-gate-backdrop) {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-backdrop.auth-modal-backdrop:not(.auth-gate-backdrop) .modal-card.auth-modal {
+    max-width: 100%;
+    border-radius: 24px 24px 0 0;
+    max-height: min(88dvh, 660px);
+    overflow-y: auto;
+  }
+
+  .modal-backdrop.auth-modal-backdrop:not(.auth-gate-backdrop) .auth-modal-mini-hero {
+    height: 76px;
+  }
+
+  .modal-backdrop.auth-modal-backdrop:not(.auth-gate-backdrop) .auth-mini-hero-rider {
+    height: 70px;
+  }
+
+  .modal-backdrop.auth-modal-backdrop:not(.auth-gate-backdrop) .auth-panel-content {
+    padding: 16px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+  }
+}
+
+.auth-google-gis-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-google-gis-slot {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -8066,8 +8109,216 @@ html.q-kb-open .floating-order-banner {
 
 @media (max-width: 899px) {
   .menu-filter-nav-strip {
-    top: 96px;
+    top: var(--navbar-height, 58px);
   }
+}
+
+/* User-selectable dish density grid (2 Col Big / 3 Col Compact 4x3) */
+.menu-density-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #F3F4F6;
+  padding: 3px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.menu-density-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: #4B5563;
+  font-family: 'Satoshi-Bold', sans-serif;
+  font-size: 11.5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.menu-density-btn.active {
+  background: #FFFFFF;
+  color: #9E00B5;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.menu-dishes-list.menu-grid-cols-2,
+.menu-dishes-list.menu-grid-cols-3 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.menu-dishes-list.menu-grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+}
+
+.dish-card-item.dish-grid-mode {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 14px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.dish-card-item.dish-grid-mode:last-child {
+  border-bottom: 1px solid #E5E7EB;
+}
+
+.dish-grid-img-top {
+  position: relative;
+  width: 100%;
+  height: 118px;
+  background: #F3F4F6;
+  overflow: hidden;
+}
+
+.menu-grid-cols-3 .dish-grid-img-top {
+  height: 86px;
+}
+
+.dish-grid-img-top img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dish-grid-veg-overlay {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 2;
+}
+
+.dish-grid-body {
+  padding: 9px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.menu-grid-cols-3 .dish-grid-body {
+  padding: 7px 6px 8px;
+  gap: 3px;
+}
+
+.dish-grid-title {
+  font-family: 'Satoshi-Bold', sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
+  color: #111827;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 34px;
+}
+
+.menu-grid-cols-3 .dish-grid-title {
+  font-size: 11.5px;
+  line-height: 1.25;
+  min-height: 29px;
+}
+
+.dish-grid-footer {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dish-grid-price-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dish-grid-price {
+  font-family: 'Satoshi-Black', sans-serif;
+  font-size: 14px;
+  color: #111827;
+  line-height: 1.15;
+}
+
+.menu-grid-cols-3 .dish-grid-price {
+  font-size: 12.5px;
+}
+
+.dish-grid-add-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #9E00B5;
+  background: #FFFFFF;
+  color: #9E00B5;
+  font-family: 'Satoshi-Black', sans-serif;
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dish-grid-add-btn:hover {
+  background: #9E00B5;
+  color: #FFFFFF;
+}
+
+.menu-grid-cols-3 .dish-grid-add-btn {
+  padding: 4px 7px;
+  font-size: 10.5px;
+  border-radius: 6px;
+}
+
+.dish-grid-qty-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 64px;
+  height: 28px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-family: 'Satoshi-Bold', sans-serif;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.menu-grid-cols-3 .dish-grid-qty-row {
+  min-width: 54px;
+  height: 25px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.dish-grid-qty-row button {
+  background: transparent;
+  border: none;
+  color: #FFFFFF;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 3px;
 }
 
 @media (max-width: 640px) {
@@ -8098,9 +8349,12 @@ html.q-kb-open .floating-order-banner {
     text-overflow: ellipsis;
   }
   .menu-filter-nav-strip {
-    top: 92px;
+    position: relative;
+    top: auto;
+    z-index: 20;
     padding: 10px 12px;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .menu-dishes-body {
     padding: 12px;
@@ -8142,12 +8396,15 @@ html.q-kb-open .floating-order-banner {
    ═════════════════════════════════════════════════════════════════════════════ */
 
 .grocery-discovery-page {
+  width: 100%;
   max-width: 960px;
   margin: 0 auto;
   min-height: calc(100vh - 80px);
   background-color: #FFFFFF;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  overflow-x: clip;
   padding-bottom: 110px;
 }
 
@@ -8156,6 +8413,10 @@ html.q-kb-open .floating-order-banner {
   position: sticky;
   top: var(--navbar-height, 58px);
   z-index: 35;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   background-color: #FFFFFF;
   border-bottom: 1px solid #F0F2F5;
   padding: 12px 16px;
@@ -8472,6 +8733,9 @@ html.q-kb-open .floating-order-banner {
 /* Right Content matching ss.groceryContent */
 .grocery-right-content {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 12px 14px 24px;
   display: flex;
   flex-direction: column;
@@ -8482,7 +8746,16 @@ html.q-kb-open .floating-order-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 4px;
+}
+
+.grocery-content-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .grocery-content-title {
@@ -8501,11 +8774,22 @@ html.q-kb-open .floating-order-banner {
   border-radius: 10px;
 }
 
-/* 2-Column Product Grid matching Android numColumns={2} */
+/* Configurable Product Grid (2x4 Big or 3x4 Compact) */
 .grocery-two-col-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(var(--grocery-cols, 2), minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.grocery-two-col-grid.cols-2 {
+  --grocery-cols: 2;
+}
+
+.grocery-two-col-grid.cols-3 {
+  --grocery-cols: 3;
+  gap: 8px;
 }
 
 /* Grocery Grid Card matching ss.groceryGridCard */
@@ -8520,6 +8804,7 @@ html.q-kb-open .floating-order-banner {
   flex-direction: column;
   justify-content: space-between;
   cursor: pointer;
+  min-width: 0;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -8736,28 +9021,37 @@ html.q-kb-open .floating-order-banner {
 
 /* Responsive Breakpoints & Mobile Grocery Optimization */
 @media (max-width: 768px) {
-  .grocery-view-container {
+  .grocery-view-container,
+  .grocery-discovery-page {
     width: 100%;
     max-width: 100vw;
-    overflow-x: hidden;
+    min-width: 0;
+    overflow-x: clip;
+    box-sizing: border-box;
+    padding-bottom: 148px;
   }
 
   /* Dual pane becomes vertical: categories at top, products full width */
   .grocery-dual-pane-main {
     flex-direction: column;
     width: 100%;
+    max-width: 100%;
     min-width: 0;
+    box-sizing: border-box;
+    overflow-x: clip;
   }
 
-  /* Horizontal Category Scroll Rail on Mobile (Swiggy / Zepto / Blinkit style) */
+  /* Avoid sticky offset overlap gap below unified mobile header */
   .grocery-top-header {
-    top: var(--navbar-height, 58px);
-    padding: 10px 12px;
+    position: relative;
+    top: auto;
+    z-index: 20;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 10px 14px;
     gap: 8px;
-  }
-
-  .grocery-view-container {
-    padding-bottom: 148px;
+    box-sizing: border-box;
   }
 
   .menu-store-container {
@@ -8766,6 +9060,8 @@ html.q-kb-open .floating-order-banner {
 
   .grocery-left-sidebar {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: auto;
     max-height: none;
     position: relative;
@@ -8778,7 +9074,7 @@ html.q-kb-open .floating-order-banner {
     background-color: #FFFFFF;
     border-right: none;
     border-bottom: 1px solid #E5E7EB;
-    padding: 8px 10px;
+    padding: 8px 12px;
     gap: 8px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
     box-sizing: border-box;
@@ -8789,6 +9085,8 @@ html.q-kb-open .floating-order-banner {
   }
 
   .grocery-sidebar-item {
+    width: auto;
+    max-width: none;
     flex-shrink: 0;
     flex-direction: row;
     align-items: center;
@@ -8823,21 +9121,22 @@ html.q-kb-open .floating-order-banner {
     margin-top: 0;
   }
 
-  /* Right content gets the full screen width */
+  /* Right content gets the full screen width without horizontal clipping */
   .grocery-right-content {
     width: 100%;
     min-width: 0;
-    padding: 12px 12px 90px;
+    max-width: 100%;
+    padding: 12px 14px 96px;
     box-sizing: border-box;
   }
 
   .grocery-content-header-row {
-    padding-bottom: 8px;
-    margin-bottom: 10px;
+    padding-bottom: 6px;
+    margin-bottom: 8px;
   }
 
   .grocery-content-title {
-    font-size: 18px;
+    font-size: 17px;
   }
 
   .grocery-items-count-badge {
@@ -8845,12 +9144,16 @@ html.q-kb-open .floating-order-banner {
     padding: 2px 8px;
   }
 
-  /* Full-width 2-column grid with spacious cards */
+  /* Full-width 2-col (4x2 Big) or 3-col (4x3 Compact) grid */
   .grocery-two-col-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(var(--grocery-cols, 2), minmax(0, 1fr));
     gap: 10px;
     width: 100%;
     min-width: 0;
+  }
+
+  .grocery-two-col-grid.cols-3 {
+    gap: 8px;
   }
 
   .grocery-grid-card {
@@ -8863,9 +9166,13 @@ html.q-kb-open .floating-order-banner {
   }
 
   .grocery-grid-img-wrap {
-    height: 120px;
+    height: 112px;
     width: 100%;
     background-color: #F9FAFB;
+  }
+
+  .grocery-two-col-grid.cols-3 .grocery-grid-img-wrap {
+    height: 82px;
   }
 
   .grocery-grid-img {
@@ -8875,14 +9182,19 @@ html.q-kb-open .floating-order-banner {
   }
 
   .grocery-grid-body {
-    padding: 10px;
+    padding: 9px;
+    min-width: 0;
+  }
+
+  .grocery-two-col-grid.cols-3 .grocery-grid-body {
+    padding: 7px 6px 8px;
   }
 
   .grocery-grid-name {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
-    line-height: 1.35;
-    height: 36px;
+    line-height: 1.3;
+    height: 33px;
     overflow: hidden;
     text-overflow: ellipsis;
     display: -webkit-box;
@@ -8890,60 +9202,107 @@ html.q-kb-open .floating-order-banner {
     -webkit-box-orient: vertical;
   }
 
+  .grocery-two-col-grid.cols-3 .grocery-grid-name {
+    font-size: 11px;
+    line-height: 1.25;
+    height: 28px;
+  }
+
   .grocery-grid-weight {
     font-size: 11px;
     color: #6B7280;
     margin-top: 2px;
+    margin-bottom: 6px;
     display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .grocery-two-col-grid.cols-3 .grocery-grid-weight {
+    font-size: 10px;
+    margin-bottom: 4px;
   }
 
   .grocery-grid-row {
-    margin-top: 8px;
+    margin-top: 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .grocery-grid-price-box {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    min-width: 0;
   }
 
   .grocery-grid-price {
     font-size: 14px;
     font-weight: 800;
     color: #111827;
+    line-height: 1.15;
+  }
+
+  .grocery-two-col-grid.cols-3 .grocery-grid-price {
+    font-size: 12px;
+  }
+
+  .grocery-two-col-grid.cols-3 .grocery-grid-orig-price {
+    font-size: 9.5px;
   }
 
   .g-add-btn {
-    padding: 6px 12px;
-    font-size: 12px;
+    padding: 5px 10px;
+    font-size: 11.5px;
     font-weight: 800;
-    border-radius: 8px;
+    border-radius: 7px;
     background: #9E00B5;
     color: #FFFFFF;
-    min-height: 32px;
+    min-height: 30px;
+    flex-shrink: 0;
+  }
+
+  .grocery-two-col-grid.cols-3 .g-add-btn {
+    padding: 4px 7px;
+    font-size: 10.5px;
+    min-height: 26px;
+    border-radius: 6px;
   }
 
   .g-qty-stepper-row {
     width: auto;
-    min-width: 68px;
-    height: 30px;
+    min-width: 62px;
+    height: 28px;
     padding: 2px 5px;
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
+  }
+
+  .grocery-two-col-grid.cols-3 .g-qty-stepper-row {
+    min-width: 52px;
+    height: 25px;
+    padding: 1px 3px;
+    font-size: 11px;
   }
 }
 
-@media (min-width: 768px) {
+@media (min-width: 769px) {
   .grocery-left-sidebar {
     width: 105px;
   }
-  .grocery-two-col-grid {
-    grid-template-columns: repeat(3, 1fr);
+  .grocery-two-col-grid:not(.cols-2):not(.cols-3) {
+    --grocery-cols: 3;
   }
 }
 
 @media (min-width: 1024px) {
-  .grocery-two-col-grid {
-    grid-template-columns: repeat(4, 1fr);
+  .grocery-two-col-grid:not(.cols-2):not(.cols-3) {
+    --grocery-cols: 4;
   }
 }
 

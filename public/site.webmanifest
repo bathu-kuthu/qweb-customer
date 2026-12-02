@@ -1,0 +1,17 @@
+{
+  "name": "Quickora — Punjai Puliyampatti Delivery & Rides",
+  "short_name": "Quickora",
+  "description": "Fast food delivery, fresh groceries & chicken, and instant auto/bike rides in Punjai Puliyampatti (638459), Tamil Nadu.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#9E00B5",
+  "icons": [
+    {
+      "src": "/favicon.svg?v=2",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
+

@@ -28,11 +28,65 @@ import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { CatalogService } from './services/catalogService';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
+import { initializeAndPromptGoogleOneTap } from './utils/googleIdentity';
+
+const DOMAIN_PATHS: Record<DomainType, string> = {
+  home: '/',
+  food: '/food',
+  grocery: '/groceries',
+  transport: '/taxi-rides',
+  orders: '/orders',
+  wishlist: '/wishlist',
+};
+
+const DOMAIN_SEO_META: Record<DomainType, { title: string; description: string }> = {
+  home: {
+    title: 'Quickora (quickora.net) — Food Delivery, Groceries & Instant Rides in Punjai Puliyampatti',
+    description:
+      'Order fresh groceries, farm-fresh chicken & meats, restaurant biryani & meals, or book instant auto, bike taxi & parcel delivery in Punjai Puliyampatti (Punjaipuliyampatti 638459), Erode, Tamil Nadu.',
+  },
+  food: {
+    title: 'Food Delivery in Punjai Puliyampatti | Biryani, Tiffin & Hotels — Quickora',
+    description:
+      'Order hot biryani, South Indian meals, tiffin, grills & fast food online from top restaurants in Punjai Puliyampatti & Sathyamangalam Road with 15-min delivery on Quickora.',
+  },
+  grocery: {
+    title: 'Fresh Groceries, Chicken & Daily Needs in Punjai Puliyampatti — Quickora',
+    description:
+      'Shop fresh chicken cuts, vegetables, fruits, dairy, rice & supermarket essentials online in Punjai Puliyampatti (638459) with express local delivery on Quickora.',
+  },
+  transport: {
+    title: 'Auto, Bike Taxi, Cab & Parcel Delivery in Punjai Puliyampatti — Quickora Rides',
+    description:
+      'Book affordable local bike taxi, auto rickshaw, cab rides & parcel pickup across Punjai Puliyampatti, Bhavanisagar, Sathyamangalam & Nambiyur on Quickora.',
+  },
+  orders: {
+    title: 'Track Orders & Rides — Quickora Punjai Puliyampatti',
+    description: 'Track your live Quickora food orders, fresh grocery deliveries, and local rides in real time.',
+  },
+  wishlist: {
+    title: 'Saved Stores & Favorites — Quickora Punjai Puliyampatti',
+    description: 'Your favorite restaurants, meat shops, and supermarkets in Punjai Puliyampatti on Quickora.',
+  },
+};
+
+function getInitialDomainFromPath(): DomainType {
+  if (typeof window === 'undefined') return 'home';
+  const p = window.location.pathname.toLowerCase();
+  if (p.startsWith('/food')) return 'food';
+  if (p.startsWith('/grocer')) return 'grocery';
+  if (p.startsWith('/taxi') || p.startsWith('/transport') || p.startsWith('/parcel') || p.startsWith('/rides')) {
+    return 'transport';
+  }
+  if (p.startsWith('/orders')) return 'orders';
+  if (p.startsWith('/wishlist')) return 'wishlist';
+  return 'home';
+}
 
 export function AppContent() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, signInWithGoogleIdToken } = useAuth();
   const { isLocationModalOpen, setIsLocationModalOpen, hasConfirmedAddress, loadingAddresses } = useCart();
-  const [domain, setDomain] = useState<DomainType>('home');
+  const [domain, setDomain] = useState<DomainType>(getInitialDomainFromPath);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [notificationsModalOpen, setNotificationsModalOpen] = useState(false);
@@ -81,6 +135,22 @@ export function AppContent() {
     void CatalogService.warmInitialCatalog();
   }, []);
 
+  // Trigger Google One Tap bottom account chooser (FedCM / GIS) when browsing signed out
+  useEffect(() => {
+    if (authLoading || user) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      void initializeAndPromptGoogleOneTap(async (credential, nonce) => {
+        await signInWithGoogleIdToken(credential, nonce);
+      });
+    }, 650);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [authLoading, user, signInWithGoogleIdToken]);
+
   // Automatically open Quickora Assistant (Tanglish default) right after login / app launch
   useEffect(() => {
     if (authLoading) return;
@@ -104,7 +174,7 @@ export function AppContent() {
     setActiveStoreForMenu(store);
     setIsViewingActiveOrder(false);
     setDomain(store.category === 'grocery' ? 'grocery' : 'food');
-    if (!loadingAddresses && !hasConfirmedAddress) {
+    if (user && !loadingAddresses && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -261,8 +331,43 @@ export function AppContent() {
     };
   }, [domain, activeStoreForMenu, isViewingActiveOrder]);
 
+  // Dynamic per-domain SEO titles, descriptions, canonical URL & clean URL path sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const seo = DOMAIN_SEO_META[domain] || DOMAIN_SEO_META.home;
+    const targetPath = DOMAIN_PATHS[domain] || '/';
+    document.title = activeStoreForMenu
+      ? `${activeStoreForMenu.name} in Punjai Puliyampatti — Order Online | Quickora`
+      : seo.title;
+
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) {
+      descEl.setAttribute(
+        'content',
+        activeStoreForMenu
+          ? `Order online from ${activeStoreForMenu.name} in Punjai Puliyampatti via Quickora (quickora.net). Fast 15-minute local delivery across 638459.`
+          : seo.description
+      );
+    }
+
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (canonicalEl) {
+      canonicalEl.setAttribute('href', `https://quickora.net${targetPath}`);
+    }
+
+    // Preserve OAuth / WhatsApp auth query params if present until auth consumes them
+    const hasAuthParams = window.location.search.includes('code=') || window.location.search.includes('wa_session=');
+    if (!hasAuthParams && window.location.pathname !== targetPath) {
+      try {
+        window.history.replaceState(null, '', targetPath);
+      } catch {}
+    }
+  }, [domain, activeStoreForMenu]);
+
+  // Keep signed-in users without a 10-digit mobile number on the profile phone completion step,
+  // while allowing public & search-engine browsing of Home, Food, Groceries & Taxi/Rides.
   const hasValidUserPhone = Boolean(user?.phone && user.phone.replace(/\D/g, '').length >= 10);
-  if (!user || !hasValidUserPhone) {
+  if (user && !hasValidUserPhone) {
     return <AuthModal isOpen={true} onClose={() => {}} isGate={true} />;
   }
 

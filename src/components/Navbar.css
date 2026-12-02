@@ -506,30 +506,42 @@
 @media (max-width: 639px) {
   .unified-navbar-container {
     padding: 7px 10px;
-    gap: 8px;
+    gap: 6px;
     min-height: 52px;
   }
 
+  .unified-nav-left {
+    gap: 6px;
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .unified-brand-logo-btn {
+    gap: 6px;
+  }
+
   .unified-logo-icon-box {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
   }
 
   .unified-brand-name {
-    font-size: 17px;
+    font-size: 15.5px;
   }
 
   .unified-location-capsule {
-    padding: 4px 8px;
-    max-width: 145px;
-    min-width: 72px;
-    flex: 1 1 auto;
+    padding: 4px 7px;
+    max-width: 112px;
+    min-width: 0;
+    flex: 0 1 112px;
     gap: 4px;
+    overflow: hidden;
   }
 
   .unified-location-address {
-    max-width: 96px;
+    max-width: 72px;
     font-size: 11px;
   }
 
@@ -539,7 +551,8 @@
 
   /* Compact right actions for mobile */
   .unified-nav-right {
-    gap: 5px;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .unified-hide-mobile {

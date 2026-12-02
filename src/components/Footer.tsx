@@ -6,15 +6,23 @@ export const Footer: React.FC = () => {
     <footer className="footer-bar">
       <div className="footer-content">
         <div className="footer-brand">
-          <span className="brand-title">⚡ Quickora Logistics &amp; Delivery</span>
-          <p>Punjai Puliyampatti, Tamil Nadu • 24x7 Fast Local Services</p>
+          <span className="brand-title">⚡ Quickora Delivery &amp; Local Logistics</span>
+          <p>
+            Coimbatore - Sathy Main Road, Punjai Puliyampatti (Punjaipuliyampatti 638459), Erode District, Tamil Nadu • 24x7 Hyper-Local Delivery &amp; Rides
+          </p>
         </div>
         <div className="footer-security">
           <ShieldCheck size={18} color="#9E00B5" />
           <span>PostgreSQL RLS Protected &amp; Cashfree 256-bit Encrypted Checkout</span>
         </div>
         <div className="footer-copy">
-          <span>&copy; {new Date().getFullYear()} Quickora. Built for speed and reliability.</span>
+          <span>
+            &copy; {new Date().getFullYear()}{' '}
+            <a href="https://quickora.net/" style={{ color: 'inherit', fontWeight: 700, textDecoration: 'none' }}>
+              Quickora (quickora.net)
+            </a>
+            . Serving Punjai Puliyampatti Food, Groceries &amp; Rides.
+          </span>
         </div>
       </div>
     </footer>

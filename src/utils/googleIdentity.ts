@@ -12,6 +12,7 @@ declare global {
           initialize: (config: {
             client_id: string;
             callback: (response: { credential?: string }) => void;
+            nonce?: string;
             auto_select?: boolean;
             cancel_on_tap_outside?: boolean;
             itp_support?: boolean;
@@ -43,12 +44,27 @@ declare global {
 export const GOOGLE_WEB_CLIENT_ID = (
   import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID ||
   import.meta.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
-  '462402237958-cpu79v5c1b0n24gp3d88950427f81d26.apps.googleusercontent.com'
+  '462402237958-cplrrairli5qd4kbgrcqk9uv0dpi0tl0.apps.googleusercontent.com'
 ).trim();
 
 let gisScriptPromise: Promise<boolean> | null = null;
 let gisInitialized = false;
-let activeCredentialHandler: ((credential: string) => void | Promise<void>) | null = null;
+let activeRawNonce: string | undefined;
+let activeCredentialHandler: ((credential: string, nonce?: string) => void | Promise<void>) | null = null;
+
+async function generateNoncePair(): Promise<{ rawNonce?: string; hashedNonce?: string }> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return {};
+    const randomBytes = new Uint8Array(16);
+    crypto.getRandomValues(randomBytes);
+    const rawNonce = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
+    const hashedNonce = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    return { rawNonce, hashedNonce };
+  } catch {
+    return {};
+  }
+}
 
 export function loadGoogleIdentityScript(): Promise<boolean> {
   if (typeof window === 'undefined' || !GOOGLE_WEB_CLIENT_ID) {
@@ -89,34 +105,29 @@ export function loadGoogleIdentityScript(): Promise<boolean> {
   return gisScriptPromise;
 }
 
-export async function mountGoogleSignInButton(
-  container: HTMLElement,
-  options: {
-    width?: number;
-    onCredential: (credential: string) => void | Promise<void>;
-    onUnavailable?: () => void;
-  }
-): Promise<boolean> {
+async function ensureGoogleIdentityInitialized(
+  onCredential: (credential: string, nonce?: string) => void | Promise<void>
+): Promise<NonNullable<NonNullable<Window['google']>['accounts']>['id'] | null> {
   if (!GOOGLE_WEB_CLIENT_ID) {
-    options.onUnavailable?.();
-    return false;
+    return null;
   }
 
   const loaded = await loadGoogleIdentityScript();
   const idApi = window.google?.accounts?.id;
   if (!loaded || !idApi) {
-    options.onUnavailable?.();
-    return false;
+    return null;
   }
 
-  container.innerHTML = '';
-  activeCredentialHandler = options.onCredential;
+  activeCredentialHandler = onCredential;
   if (!gisInitialized) {
+    const { rawNonce, hashedNonce } = await generateNoncePair();
+    activeRawNonce = rawNonce;
     idApi.initialize({
       client_id: GOOGLE_WEB_CLIENT_ID,
+      ...(hashedNonce ? { nonce: hashedNonce } : {}),
       callback: (response) => {
         if (response?.credential) {
-          activeCredentialHandler?.(response.credential);
+          activeCredentialHandler?.(response.credential, activeRawNonce);
         }
       },
       auto_select: false,
@@ -126,6 +137,40 @@ export async function mountGoogleSignInButton(
     });
     gisInitialized = true;
   }
+
+  return idApi;
+}
+
+export async function initializeAndPromptGoogleOneTap(
+  onCredential: (credential: string, nonce?: string) => void | Promise<void>
+): Promise<boolean> {
+  const idApi = await ensureGoogleIdentityInitialized(onCredential);
+  if (!idApi) {
+    return false;
+  }
+  try {
+    idApi.prompt();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function mountGoogleSignInButton(
+  container: HTMLElement,
+  options: {
+    width?: number;
+    onCredential: (credential: string, nonce?: string) => void | Promise<void>;
+    onUnavailable?: () => void;
+  }
+): Promise<boolean> {
+  const idApi = await ensureGoogleIdentityInitialized(options.onCredential);
+  if (!idApi) {
+    options.onUnavailable?.();
+    return false;
+  }
+
+  container.innerHTML = '';
 
   const targetWidth = options.width || Math.min(400, Math.max(260, container.clientWidth || 340));
   idApi.renderButton(container, {
@@ -137,6 +182,14 @@ export async function mountGoogleSignInButton(
     logo_alignment: 'center',
     width: targetWidth,
   });
+
+  // Fallback check: if GIS iframe collapses to 0px (e.g., origin not yet authorized), show standard Google button cleanly
+  window.setTimeout(() => {
+    const iframe = container.querySelector('iframe');
+    if (!iframe || iframe.getBoundingClientRect().height < 12) {
+      options.onUnavailable?.();
+    }
+  }, 1400);
 
   // Also display the floating in-page Google One-Tap account chooser automatically!
   try {

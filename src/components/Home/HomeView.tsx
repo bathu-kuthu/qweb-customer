@@ -415,7 +415,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   )}
                 </div>
 
-                <h2 className="hero-banner-title">{activePromo.title || activePromo.code}</h2>
+                <h1 className="hero-banner-title">{activePromo.title || activePromo.code}</h1>
 
                 <p className="hero-banner-subtitle">
                   {activePromo.subtitle || activePromo.description}
@@ -507,13 +507,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span>{lang === 'ta' ? 'குயிக்கோரா எக்ஸ்பிரஸ்' : 'QUICKORA EXPRESS'}</span>
                   </span>
                 </div>
-                <h2 className="hero-banner-title">
-                  {lang === 'ta' ? 'உங்கள் நகரத்தின் விரைவு டெலிவரி' : 'Fast Food, Groceries & Local Rides'}
-                </h2>
+                <h1 className="hero-banner-title">
+                  {lang === 'ta'
+                    ? 'புஞ்சை புளியம்பட்டி விரைவு டெலிவரி & ரைட்ஸ்'
+                    : 'Fast Food, Groceries & Rides in Punjai Puliyampatti'}
+                </h1>
                 <p className="hero-banner-subtitle">
                   {lang === 'ta'
-                    ? 'நேரடி கடைகள், சுடச்சுட உணவு மற்றும் உடனடி டாக்ஸி சேவைகள் ஒரே இடத்தில்.'
-                    : 'Fresh meals from verified kitchens, daily essentials, and instant point-to-point rides.'}
+                    ? 'புஞ்சை புளியம்பட்டி (638459) மற்றும் 10 கி.மீ சுற்றளவில் சுடச்சுட உணவு, மளிகை மற்றும் டாக்ஸி சேவைகள் ஒரே இடத்தில்.'
+                    : 'Fresh meals from verified kitchens, farm-fresh chicken & groceries, and instant local rides across Punjaipuliyampatti (638459).'}
                 </p>
                 <div className="hero-cta-row">
                   <button
@@ -1072,6 +1074,90 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {lang === 'ta' ? 'டெலிவரி உருவாக்கு' : 'Create Delivery'}
             </button>
           </div>
+
+          {/* ── 8. Local Punjai Puliyampatti Zone Guide & SEO Directory ── */}
+          <section className="home-seo-zone-card" aria-label="Punjai Puliyampatti Delivery Coverage">
+            <div className="home-seo-zone-header">
+              <div>
+                <span className="home-seo-kicker">
+                  {lang === 'ta' ? 'உள்ளூர் சேவை மண்டலம் • 638459' : 'HYPER-LOCAL COVERAGE • 638459'}
+                </span>
+                <h2 className="home-seo-heading">
+                  {lang === 'ta'
+                    ? 'புஞ்சை புளியம்பட்டியின் #1 விரைவு டெலிவரி தளம் — Quickora'
+                    : 'Quickora Punjai Puliyampatti — Food, Groceries, Fresh Chicken & Rides'}
+                </h2>
+              </div>
+              <nav className="home-seo-links" aria-label="Quickora Punjai Puliyampatti Services">
+                <a
+                  href="/food"
+                  className="home-seo-link-pill"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setDomain('food');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  {lang === 'ta' ? 'உணவு டெலிவரி' : 'Food Delivery'}
+                </a>
+                <a
+                  href="/groceries"
+                  className="home-seo-link-pill"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setDomain('grocery');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  {lang === 'ta' ? 'மளிகை & சிக்கன்' : 'Groceries & Meat'}
+                </a>
+                <a
+                  href="/taxi-rides"
+                  className="home-seo-link-pill"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (onSelectTransportMode) onSelectTransportMode('taxi');
+                    else setDomain('transport');
+                  }}
+                >
+                  {lang === 'ta' ? 'ஆட்டோ & பைக் டாக்ஸி' : 'Taxi, Auto & Parcel'}
+                </a>
+              </nav>
+            </div>
+
+            <p className="home-seo-copy">
+              {lang === 'ta'
+                ? 'புஞ்சை புளியம்பட்டி பேருந்து நிலையம், கோவை மெயின் ரோடு, சத்தியமங்கலம் ரோடு, நம்பியூர் ரோடு, பவானிசாகர் மற்றும் 10 கி.மீ சுற்றளவில் உள்ள கிராமங்களுக்கு 15–25 நிமிடங்களில் விரைவு டெலிவரி மற்றும் ஆட்டோ/டாக்ஸி சேவைகள்.'
+                : 'Serving Punjai Puliyampatti (Punjaipuliyampatti 638459), Bus Stand, Coimbatore Main Road, Sathy Road, Puliampatti, Bhavanisagar, and nearby Nambiyur areas across a 10 km zone with 15-minute express doorstep delivery.'}
+            </p>
+
+            <div className="home-seo-faq-grid">
+              <details className="home-seo-faq-item">
+                <summary>
+                  {lang === 'ta'
+                    ? 'புஞ்சை புளியம்பட்டியில் டெலிவரி எவ்வளவு நேரத்தில் கிடைக்கும்?'
+                    : 'How fast is Quickora delivery in Punjai Puliyampatti?'}
+                </summary>
+                <p>
+                  {lang === 'ta'
+                    ? 'அருகிலுள்ள உணவகங்கள், மளிகைக் கடைகள் மற்றும் பிரெஷ் சிக்கன் கடைகளிலிருந்து சராசரியாக 15 முதல் 25 நிமிடங்களில் டெலிவரி செய்யப்படும்.'
+                    : 'Orders from verified restaurants, supermarkets, and meat shops in Punjai Puliyampatti arrive in 15 to 25 minutes with live map tracking.'}
+                </p>
+              </details>
+              <details className="home-seo-faq-item">
+                <summary>
+                  {lang === 'ta'
+                    ? 'பைக் டாக்ஸி, ஆட்டோ & பார்சல் சேவை எங்கு கிடைக்கும்?'
+                    : 'Which nearby towns are covered by Quickora Rides & Parcel?'}
+                </summary>
+                <p>
+                  {lang === 'ta'
+                    ? 'புஞ்சை புளியம்பட்டி 10 கி.மீக்குள் பைக் டாக்ஸி மற்றும் பார்சல் சேவையும், சத்தியமங்கலம், பவானிசாகர் மற்றும் கோவை வழித்தடங்களுக்கு ஆட்டோ/கார் டாக்ஸியும் புக் செய்யலாம்.'
+                    : 'Bike taxi and local pickup operate within the 10 km Punjai Puliyampatti zone, while Auto, Cab, and Mini-Truck trips connect nearby towns in Erode & Coimbatore districts.'}
+                </p>
+              </details>
+            </div>
+          </section>
         </div>
       </main>
     </div>

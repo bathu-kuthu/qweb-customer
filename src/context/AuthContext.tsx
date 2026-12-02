@@ -44,7 +44,7 @@ interface AuthContextType {
   pollWhatsAppLogin: (sessionId: string, pollToken: string) => Promise<WhatsAppLoginPollResult>;
   signInWithPassword: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signInWithGoogle: () => Promise<void>;
-  signInWithGoogleIdToken: (idToken: string) => Promise<{ success: boolean; error?: string }>;
+  signInWithGoogleIdToken: (idToken: string, nonce?: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (
     updatesOrName: string | { name?: string; email?: string; phone?: string; avatar?: string },
     phone?: string
@@ -271,11 +271,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(enriched);
         localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
 
-        // Self-heal: if public.users or auth.user_metadata is missing the resolved phone, sync it in background
-        if (resolvedPhone && dbPhone !== resolvedPhone) {
+        // Self-heal: sync missing resolved phone or auth_id on public.users in background
+        if ((resolvedPhone && dbPhone !== resolvedPhone) || !data.auth_id) {
+          const healPayload: Record<string, any> = { updated_at: new Date().toISOString() };
+          if (resolvedPhone && dbPhone !== resolvedPhone) healPayload.phone = resolvedPhone;
+          if (!data.auth_id) healPayload.auth_id = authId;
           supabase
             .from('users')
-            .update({ phone: resolvedPhone, updated_at: new Date().toISOString() })
+            .update(healPayload)
             .eq('id', data.id || authId)
             .then(() => {});
         }
@@ -334,23 +337,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mounted) setLoading(false);
     }, 2500);
 
-    // 0. If this window is a Google OAuth popup child window, close it immediately once session is captured!
-    const isGooglePopupWindow =
-      typeof window !== 'undefined' &&
-      (window.name === 'quickora_google_popup' ||
-        new URLSearchParams(window.location.search).get('popup') === '1');
-
-    if (
-      isGooglePopupWindow &&
-      (window.location.hash.includes('access_token=') || window.location.search.includes('code='))
-    ) {
-      supabase.auth.getSession().finally(() => {
-        try {
-          window.close();
-        } catch {}
-      });
-    }
-
     // 0b. Check if user tapped the instant WhatsApp reply login link (?wa_sid=...&wa_tok=...)
     const searchParams = new URLSearchParams(window.location.search);
     const waSid = searchParams.get('wa_sid');
@@ -377,6 +363,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             session.user.email,
             session.user.user_metadata
           );
+          if (window.name === 'quickora_google_popup') {
+            try {
+              window.close();
+            } catch {}
+          }
           void fetchProfile(
             session.user.id,
             session.user.email,
@@ -387,6 +378,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(null);
           localStorage.removeItem('quickora_web_user');
           AddressService.clearCache();
+        }
+        // Clean hash only AFTER getSession() has processed any OAuth access_token
+        if (window.location.hash && window.location.hash.includes('access_token')) {
+          window.history.replaceState(null, '', window.location.pathname);
         }
       })
       .catch(() => {
@@ -433,11 +428,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.clearTimeout(loadingGuard);
       setLoading(false);
     });
-
-    // Clean hash if returned from OAuth redirect
-    if (window.location.hash && window.location.hash.includes('access_token')) {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
 
     return () => {
       mounted = false;
@@ -790,15 +780,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }, 300);
     } catch (err: any) {
       if (import.meta.env.DEV) console.error('[Google OAuth Error]', err);
-      alert('Google Sign-In failed. Please check your connection and try again.');
     }
   };
 
-  const signInWithGoogleIdToken = async (idToken: string): Promise<{ success: boolean; error?: string }> => {
+  const signInWithGoogleIdToken = async (
+    idToken: string,
+    nonce?: string
+  ): Promise<{ success: boolean; error?: string }> => {
     try {
       const { data, error } = await supabase.auth.signInWithIdToken({
         provider: 'google',
         token: idToken,
+        ...(nonce ? { nonce } : {}),
       });
 
       if (error || !data?.user) {
@@ -847,11 +840,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // 2. Persist in public.users table (try full payload first; if phone unique constraint 23505
       //    is hit due to an older test row, still save name/email/avatar cleanly)
-      const { error } = await supabase.from('users').update(payload).eq('id', user.id);
+      const { error } = await supabase
+        .from('users')
+        .update(payload)
+        .or(`id.eq.${user.id},auth_id.eq.${user.id}`);
       if (error && payload.phone !== undefined) {
         const { phone: _omittedPhone, ...withoutPhone } = payload;
         if (Object.keys(withoutPhone).length > 1) {
-          await supabase.from('users').update(withoutPhone).eq('id', user.id);
+          await supabase
+            .from('users')
+            .update(withoutPhone)
+            .or(`id.eq.${user.id},auth_id.eq.${user.id}`);
         }
       }
 

@@ -162,13 +162,13 @@ export const FoodView: React.FC<FoodViewProps> = ({
   // Automatically prompt user to set their delivery address (Map / GPS + Name, Phones, Door, Street, Landmark)
   // when entering Food page without a confirmed address
   useEffect(() => {
-    if (!loadingAddresses && !hasConfirmedAddress) {
+    if (user && !loadingAddresses && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
     }
-  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
+  }, [user, loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
 
   const handleSelectStore = (store: Store) => {
-    if (!hasConfirmedAddress) {
+    if (user && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
       return;
     }
@@ -484,7 +484,9 @@ export const FoodView: React.FC<FoodViewProps> = ({
             <span className="food-live-dot" />
             <span>Curated Kitchens &amp; Outlets</span>
             <span className="text-xs text-gray-500 font-semibold">
-              ({filteredAndSortedStores.length} Places)
+              {loading && stores.length === 0
+                ? '(Loading nearby...)'
+                : `(${filteredAndSortedStores.length} ${filteredAndSortedStores.length === 1 ? 'Place' : 'Places'})`}
             </span>
           </div>
 

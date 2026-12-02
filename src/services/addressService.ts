@@ -57,7 +57,7 @@ function saveSecondaryPhoneForAddress(addressId: string, secondaryPhone?: string
       delete map[addressId];
     }
     localStorage.setItem(SECONDARY_PHONE_STORAGE_KEY, JSON.stringify(map));
-  } catch {}
+  } catch { }
 }
 
 function extractEmbeddedSecondaryPhone(landmark?: string | null): {
@@ -101,11 +101,11 @@ export const AddressService = {
     if (userId) {
       try {
         localStorage.removeItem(getCacheKey(userId));
-      } catch {}
+      } catch { }
     }
     try {
       localStorage.removeItem('quickora_food_addresses_cache');
-    } catch {}
+    } catch { }
   },
 
   async list(forceRefresh = false): Promise<FoodAddress[]> {
@@ -140,19 +140,19 @@ export const AddressService = {
             _cachedAddresses = parsed;
             _cachedUserId = user.id;
             if (!forceRefresh) {
-              this.list(true).catch(() => {});
+              this.list(true).catch(() => { });
               return _cachedAddresses;
             }
           }
         }
-      } catch {}
+      } catch { }
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       try {
         controller.abort();
-      } catch {}
+      } catch { }
     }, 8000);
 
     try {
@@ -175,7 +175,7 @@ export const AddressService = {
       _cachedUserId = user.id;
       try {
         localStorage.setItem(getCacheKey(user.id), JSON.stringify(list));
-      } catch {}
+      } catch { }
       return list;
     } catch {
       clearTimeout(timer);
@@ -245,7 +245,7 @@ export const AddressService = {
     const timer = setTimeout(() => {
       try {
         controller.abort();
-      } catch {}
+      } catch { }
     }, 6000);
 
     try {
@@ -398,7 +398,7 @@ export const AddressService = {
     const timer = setTimeout(() => {
       try {
         controller.abort();
-      } catch {}
+      } catch { }
     }, 6000);
 
     try {
@@ -449,7 +449,7 @@ export const AddressService = {
     const timer = setTimeout(() => {
       try {
         controller.abort();
-      } catch {}
+      } catch { }
     }, 6000);
 
     try {
@@ -484,7 +484,7 @@ export const AddressService = {
     const timer = setTimeout(() => {
       try {
         controller.abort();
-      } catch {}
+      } catch { }
     }, 6000);
 
     try {

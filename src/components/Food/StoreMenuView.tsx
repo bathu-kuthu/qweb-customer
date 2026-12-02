@@ -3,6 +3,7 @@ import { Store, CatalogItem } from '../../types';
 import { CatalogService, extractPackSize } from '../../services/catalogService';
 import { OfferService, OfferItem } from '../../services/offerService';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import {
@@ -20,7 +21,9 @@ import {
   Check,
   Tag,
   Search,
-  X
+  X,
+  LayoutGrid,
+  List
 } from 'lucide-react';
 import { DishDetailsModal } from '../DishDetailsModal';
 
@@ -44,6 +47,7 @@ interface StoreMenuViewProps {
 
 export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) => {
   const { lang } = useLanguage();
+  const { user } = useAuth();
   const {
     items: cartItems,
     addItem,
@@ -58,13 +62,49 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     discount,
   } = useCart();
 
-  // Prompt user to set delivery address if they open a store menu directly without a confirmed address
+  // Prompt signed-in users to confirm delivery address if they open a store menu directly without one
   useEffect(() => {
-    if (!loadingAddresses && !hasConfirmedAddress) {
+    if (user && !loadingAddresses && !hasConfirmedAddress) {
       setIsLocationModalOpen(true);
     }
-  }, [loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
+  }, [user, loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
   const { isStoreInWishlist, toggleStoreWishlist, isInWishlist, toggleWishlist } = useWishlist();
+
+  const [groceryCols, setGroceryCols] = useState<2 | 3>(() => {
+    try {
+      return localStorage.getItem('quickora_menu_grid_cols') === '3' ? 3 : 2;
+    } catch {
+      return 2;
+    }
+  });
+  const [foodLayoutMode, setFoodLayoutMode] = useState<'list' | 2 | 3>(() => {
+    try {
+      const saved = localStorage.getItem('quickora_food_layout_mode');
+      if (saved === '2') return 2;
+      if (saved === '3') return 3;
+      return 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  const handleSelectGroceryCols = (cols: 2 | 3) => {
+    setGroceryCols(cols);
+    try {
+      localStorage.setItem('quickora_menu_grid_cols', String(cols));
+    } catch {
+      // ignore storage quota error
+    }
+  };
+
+  const handleSelectFoodLayout = (mode: 'list' | 2 | 3) => {
+    setFoodLayoutMode(mode);
+    try {
+      localStorage.setItem('quickora_food_layout_mode', String(mode));
+    } catch {
+      // ignore storage quota error
+    }
+  };
 
   const [dishes, setDishes] = useState<CatalogItem[]>(() =>
     CatalogService.getCachedItems(store.id)
@@ -407,12 +447,52 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
               <h2 className="grocery-content-title">
                 {activeCategory === 'all' ? 'All Items' : activeCategory}
               </h2>
-              <span className="grocery-items-count-badge">
-                {activeDishes.length} items
-              </span>
+              <div className="grocery-content-header-actions">
+                <div className="menu-density-controls" role="group" aria-label="Grid layout density">
+                  <button
+                    type="button"
+                    className={`menu-density-btn ${groceryCols === 2 ? 'active' : ''}`}
+                    onClick={() => handleSelectGroceryCols(2)}
+                    aria-pressed={groceryCols === 2}
+                    title="Larger 2 columns per row"
+                  >
+                    <LayoutGrid size={12} />
+                    <span>2 Col</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`menu-density-btn ${groceryCols === 3 ? 'active' : ''}`}
+                    onClick={() => handleSelectGroceryCols(3)}
+                    aria-pressed={groceryCols === 3}
+                    title="Compact 3 columns per row"
+                  >
+                    <LayoutGrid size={12} />
+                    <span>3 Col</span>
+                  </button>
+                </div>
+                <span className="grocery-items-count-badge">
+                  {loading && dishes.length === 0 ? 'Loading...' : `${activeDishes.length} items`}
+                </span>
+              </div>
             </div>
 
-            {activeDishes.length === 0 ? (
+            {loading && dishes.length === 0 ? (
+              <div className={`grocery-two-col-grid ${groceryCols === 3 ? 'cols-3' : 'cols-2'}`}>
+                {Array.from({ length: groceryCols === 3 ? 6 : 4 }).map((_, idx) => (
+                  <div key={idx} className="grocery-grid-card animate-pulse" aria-hidden="true">
+                    <div className="grocery-grid-img-wrap bg-gray-200" />
+                    <div className="grocery-grid-body">
+                      <div className="h-3.5 bg-gray-200 rounded w-5/6 mb-2" />
+                      <div className="h-3 bg-gray-200 rounded w-1/2 mb-3" />
+                      <div className="flex justify-between items-center mt-2">
+                        <div className="h-4 bg-gray-200 rounded w-12" />
+                        <div className="h-7 bg-gray-200 rounded w-14" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : activeDishes.length === 0 ? (
               <div className="grocery-empty-content">
                 <ShoppingBag size={48} color="#9CA3AF" />
                 <p className="empty-title">
@@ -422,7 +502,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                 </p>
               </div>
             ) : (
-              <div className="grocery-two-col-grid">
+              <div className={`grocery-two-col-grid ${groceryCols === 3 ? 'cols-3' : 'cols-2'}`}>
                 {activeDishes.map(dish => {
                   const qty = getItemQuantity(dish.id);
                   const packSize = extractPackSize(dish.unit, dish.name, dish.description);
@@ -749,18 +829,53 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           ))}
         </div>
 
-        {/* Veg Only Toggle */}
-        <label className="menu-veg-toggle-btn">
-          <input
-            type="checkbox"
-            checked={vegOnly}
-            onChange={e => setVegOnly(e.target.checked)}
-          />
-          <span className={`veg-toggle-box ${vegOnly ? 'active' : ''}`}>
-            <span className="veg-dot-inner" />
-          </span>
-          <span className="veg-toggle-text">Veg Only</span>
-        </label>
+        {/* Veg Only Toggle + Grid Layout Density Switcher */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="menu-density-controls" role="group" aria-label="Dish view layout">
+            <button
+              type="button"
+              className={`menu-density-btn ${foodLayoutMode === 'list' ? 'active' : ''}`}
+              onClick={() => handleSelectFoodLayout('list')}
+              aria-pressed={foodLayoutMode === 'list'}
+              title="Detailed list view"
+            >
+              <List size={12} />
+              <span>List</span>
+            </button>
+            <button
+              type="button"
+              className={`menu-density-btn ${foodLayoutMode === 2 ? 'active' : ''}`}
+              onClick={() => handleSelectFoodLayout(2)}
+              aria-pressed={foodLayoutMode === 2}
+              title="2 columns big cards"
+            >
+              <LayoutGrid size={12} />
+              <span>2 Col</span>
+            </button>
+            <button
+              type="button"
+              className={`menu-density-btn ${foodLayoutMode === 3 ? 'active' : ''}`}
+              onClick={() => handleSelectFoodLayout(3)}
+              aria-pressed={foodLayoutMode === 3}
+              title="3 columns compact grid"
+            >
+              <LayoutGrid size={12} />
+              <span>3 Col</span>
+            </button>
+          </div>
+
+          <label className="menu-veg-toggle-btn">
+            <input
+              type="checkbox"
+              checked={vegOnly}
+              onChange={e => setVegOnly(e.target.checked)}
+            />
+            <span className={`veg-toggle-box ${vegOnly ? 'active' : ''}`}>
+              <span className="veg-dot-inner" />
+            </span>
+            <span className="veg-toggle-text">Veg Only</span>
+          </label>
+        </div>
       </div>
 
       {/* Menu Dishes Section */}
@@ -805,10 +920,85 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             <section key={catTitle} className="menu-category-section">
               <h2 className="menu-category-title">{catTitle}</h2>
 
-              <div className="menu-dishes-list">
+              <div
+                className={`menu-dishes-list ${
+                  foodLayoutMode === 2
+                    ? 'menu-grid-cols-2'
+                    : foodLayoutMode === 3
+                    ? 'menu-grid-cols-3'
+                    : ''
+                }`}
+              >
                 {catDishes.map(dish => {
                   const qty = getItemQuantity(dish.id);
                   const isFav = isInWishlist(dish.id);
+                  const dishName = lang === 'ta' && dish.nameTa ? dish.nameTa : dish.name;
+                  const dishImg =
+                    dish.imageUrl ||
+                    'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80';
+                  const storeCartInfo = {
+                    id: store.id,
+                    name: store.name,
+                    minOrder: store.minOrder,
+                    latitude: store.latitude,
+                    longitude: store.longitude,
+                    address: store.address,
+                  };
+
+                  if (foodLayoutMode !== 'list') {
+                    return (
+                      <article
+                        key={dish.id}
+                        className="dish-card-item dish-grid-mode"
+                        onClick={() => setSelectedDish(dish)}
+                      >
+                        <div className="dish-grid-img-top">
+                          <img src={dishImg} alt={dish.name} loading="lazy" />
+                          <span className={`dish-veg-box dish-grid-veg-overlay ${dish.isVeg ? 'veg' : 'non-veg'}`}>
+                            <span className="dish-veg-dot" />
+                          </span>
+                        </div>
+                        <div className="dish-grid-body">
+                          <h3 className="dish-grid-title">{dishName}</h3>
+                          <div className="dish-grid-footer" onClick={e => e.stopPropagation()}>
+                            <div className="dish-grid-price-wrap">
+                              <span className="dish-grid-price">₹{dish.price}</span>
+                              {dish.originalPrice && (
+                                <span className="dish-original-price">₹{dish.originalPrice}</span>
+                              )}
+                            </div>
+                            {qty === 0 ? (
+                              <button
+                                type="button"
+                                className="dish-grid-add-btn"
+                                onClick={() => addItem(dish, store.name, 'food', storeCartInfo)}
+                              >
+                                ADD
+                              </button>
+                            ) : (
+                              <div className="dish-grid-qty-row">
+                                <button
+                                  type="button"
+                                  onClick={() => updateQuantity(dish.id, -1)}
+                                  aria-label="Decrease quantity"
+                                >
+                                  -
+                                </button>
+                                <span>{qty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateQuantity(dish.id, 1)}
+                                  aria-label="Increase quantity"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  }
 
                   return (
                     <article
