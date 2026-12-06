@@ -3,7 +3,6 @@ import { Store, CatalogItem } from '../../types';
 import { CatalogService, extractPackSize } from '../../services/catalogService';
 import { OfferService, OfferItem } from '../../services/offerService';
 import { useLanguage } from '../../context/LanguageContext';
-import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import {
@@ -47,27 +46,16 @@ interface StoreMenuViewProps {
 
 export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) => {
   const { lang } = useLanguage();
-  const { user } = useAuth();
   const {
     items: cartItems,
     addItem,
     updateQuantity,
     setIsOpen,
-    hasConfirmedAddress,
-    loadingAddresses,
-    setIsLocationModalOpen,
     appliedCoupon,
     stagedCoupon,
     stageCoupon,
     discount,
   } = useCart();
-
-  // Prompt signed-in users to confirm delivery address if they open a store menu directly without one
-  useEffect(() => {
-    if (user && !loadingAddresses && !hasConfirmedAddress) {
-      setIsLocationModalOpen(true);
-    }
-  }, [user, loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
   const { isStoreInWishlist, toggleStoreWishlist, isInWishlist, toggleWishlist } = useWishlist();
 
   const [groceryCols, setGroceryCols] = useState<2 | 3>(() => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNotifications, AppNotification } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   Bell,
@@ -21,6 +22,7 @@ interface NotificationsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNavigatePromo?: (domain: string) => void;
+  openAuthModal?: () => void;
 }
 
 function getGroupKey(isoString: string, lang: string): string {
@@ -56,7 +58,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   isOpen,
   onClose,
   onNavigatePromo,
+  openAuthModal,
 }) => {
+  const { user } = useAuth();
   const { lang, t } = useLanguage();
   const {
     notifications,
@@ -222,7 +226,34 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
         {/* List Content */}
         <div className="notif-scroll-content">
-          {loading ? (
+          {!user && activeTab === 'personal' ? (
+            <div className="notif-empty-state">
+              <div className="notif-empty-icon-wrap">
+                <Bell size={40} color="#9E00B5" aria-hidden="true" />
+              </div>
+              <h4 className="notif-empty-title">
+                {lang === 'ta' ? 'தனிப்பட்ட அறிவிப்புகளுக்கு உள்நுழையவும்' : 'Sign in for order & ride alerts'}
+              </h4>
+              <p className="notif-empty-desc">
+                {lang === 'ta'
+                  ? 'உங்கள் ஆர்டர் மற்றும் சவாரி நேரலை அறிவிப்புகளைப் பார்க்க உள்நுழையவும்.'
+                  : 'Sign in with Google or Email to receive live updates for your orders and rides.'}
+              </p>
+              {openAuthModal && (
+                <button
+                  type="button"
+                  className="orders-login-btn"
+                  style={{ maxWidth: '240px', marginTop: '14px' }}
+                  onClick={() => {
+                    onClose();
+                    openAuthModal();
+                  }}
+                >
+                  {lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
+                </button>
+              )}
+            </div>
+          ) : loading ? (
             <div className="notif-center-loading">
               <div className="notif-spinner" />
               <p>

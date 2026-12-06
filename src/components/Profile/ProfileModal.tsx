@@ -102,7 +102,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       });
   }, [user?.id]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !user) return null;
 
   const getInitials = (nameStr: string) => {
     if (!nameStr) return 'Q';

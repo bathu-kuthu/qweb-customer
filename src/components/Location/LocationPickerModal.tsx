@@ -561,6 +561,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   // Handle clicking "+ Add New Address" at bottom of list
   const handleAddNewAddressClick = () => {
     if (!user && openAuthModal) {
+      onClose();
       openAuthModal();
       return;
     }

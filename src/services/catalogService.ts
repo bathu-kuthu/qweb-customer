@@ -38,565 +38,6 @@ export const CATEGORIES: CategoryItem[] = [
   { id: 'staples', name: 'Atta, Rice & Oil', nameTa: 'அரிசி, பருப்பு, எண்ணெய்', icon: '🌾', domain: 'grocery' },
 ];
 
-export const PROMOTIONS: Promotion[] = [
-  {
-    id: 'c2e72d6c-b249-40c9-8062-a303895852c2',
-    title: 'FLAT ₹50 OFF',
-    subtitle: 'Order worth ₹500 & save ₹50 instantly!',
-    description: 'Valid on QFood Special Restaurant orders above ₹500. Use code INSTANT50.',
-    discount: '₹50 OFF',
-    code: 'INSTANT50',
-    domain: 'food',
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
-    bgGradient: 'linear-gradient(135deg, #7C008E 0%, #9E00B5 55%, #C028D7 100%)',
-  },
-  {
-    id: 'e1a34b22-8d76-47a1-9a10-b2190cd99101',
-    title: '27% EXTRA DISCOUNT',
-    subtitle: 'Welcome to Quickora Food!',
-    description: 'Get delicious restaurant meals from Amman Mess delivered hot & fresh.',
-    discount: '27% OFF',
-    code: 'WELCOME27',
-    domain: 'food',
-    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=800&auto=format&fit=crop&q=80',
-    bgGradient: 'linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%)',
-  },
-  {
-    id: 'b78f9901-231a-450e-88ff-c910283011a0',
-    title: '25% OFFER ON GROCERIES',
-    subtitle: 'Flash Deal - Ends Soon!',
-    description: 'Fresh vegetables, farm eggs, Aavin milk & daily essentials in 15 mins.',
-    discount: '25% OFF',
-    code: 'GROCERY25',
-    domain: 'grocery',
-    imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=800&auto=format&fit=crop&q=80',
-    bgGradient: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
-  },
-  {
-    id: 'f9018234-5511-4abc-9922-d01928374655',
-    title: 'FLAT ₹50 INSTANT OFF',
-    subtitle: 'Save Big on orders above ₹199',
-    description: 'Use coupon code QUICKORA50 at checkout for instant cash deduction.',
-    discount: '₹50 OFF',
-    code: 'QUICKORA50',
-    domain: 'all',
-    imageUrl: 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=800&auto=format&fit=crop&q=80',
-    bgGradient: 'linear-gradient(135deg, #0066FF 0%, #0047B3 100%)',
-  },
-];
-
-export const SAMPLE_STORES: Store[] = [
-  {
-    id: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
-    name: 'Amman Mess',
-    nameTa: 'அம்மன் மெஸ்',
-    category: 'food',
-    rating: 4.8,
-    ratingCount: 1420,
-    deliveryTimeMins: 20,
-    deliveryTime: '20–25 mins',
-    distanceKm: 1.5,
-    minOrder: 100,
-    cuisine: 'South Indian, Biryani, Dosa, Parotta',
-    cuisineTa: 'தென்னிந்திய உணவு & பிரியாணி',
-    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
-    address: 'Near Bus Stand, Punjai Puliyampatti',
-    latitude: 11.3528,
-    longitude: 77.1686,
-    featured: true,
-    offers: ['27% OFF • Code: WELCOME27', 'Free Delivery above ₹199'],
-    isPureVeg: false,
-  },
-  {
-    id: 'a4a93103-d328-4da9-8530-010c1e003136',
-    name: 'Bathu Maligai & Super Store',
-    nameTa: 'பத்து மளிகை & சூப்பர் ஸ்டோர்',
-    category: 'grocery',
-    rating: 4.9,
-    ratingCount: 2890,
-    deliveryTimeMins: 15,
-    deliveryTime: '15 mins',
-    distanceKm: 0.8,
-    minOrder: 50,
-    cuisine: 'Fresh Vegetables, Fruits, Aavin Milk, Staples',
-    cuisineTa: 'காய்கறிகள், பால், மளிகை பொருட்கள்',
-    imageUrl: 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
-    address: 'Bazaar Street, Punjai Puliyampatti',
-    latitude: 11.3542,
-    longitude: 77.1650,
-    featured: true,
-    offers: ['25% OFF • Code: GROCERY25', '15 Mins Express'],
-    isPureVeg: true,
-  },
-  {
-    id: '1c32be27-9dde-4203-bd43-2272cb184397',
-    name: 'Smart Bazar',
-    nameTa: 'ஸ்மார்ட் பஜார்',
-    category: 'grocery',
-    rating: 4.7,
-    ratingCount: 1100,
-    deliveryTimeMins: 18,
-    deliveryTime: '18 mins',
-    distanceKm: 1.2,
-    minOrder: 80,
-    cuisine: 'Apples, Daily Essentials, Spices, Dairy',
-    cuisineTa: 'பழங்கள் & வீட்டு உபயோக பொருட்கள்',
-    imageUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1527153857715-3908f2ae5e81?w=1200&auto=format&fit=crop&q=80',
-    address: 'Central Bus Stand, Puliampatti',
-    latitude: 11.3515,
-    longitude: 77.1695,
-    featured: true,
-    offers: ['18 MIN EXPRESS', 'Code: QUICKORA50'],
-    isPureVeg: true,
-  },
-  {
-    id: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    name: 'Saravanan Maligai',
-    nameTa: 'சரவணன் மளிகை',
-    category: 'grocery',
-    rating: 4.8,
-    ratingCount: 1650,
-    deliveryTimeMins: 15,
-    deliveryTime: '15 mins',
-    distanceKm: 1.1,
-    minOrder: 60,
-    cuisine: 'Ponni Rice, Dals, Cold-Pressed Oils, Spices',
-    cuisineTa: 'பாரம்பரிய மளிகைப் பொருட்கள், பொன்னி அரிசி, பருப்பு & எண்ணெய்',
-    imageUrl: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&auto=format&fit=crop&q=80',
-    address: 'Main Road, Gandhi Nagar, Punjai Puliyampatti',
-    latitude: 11.3532,
-    longitude: 77.1618,
-    featured: true,
-    offers: ['15 MIN EXPRESS', 'Flat ₹50 OFF above ₹199'],
-    isPureVeg: true,
-  },
-  {
-    id: '0abf6b68-f50f-4a08-9805-3819630b32b4',
-    name: 'QFood Special Restaurant',
-    nameTa: 'க்யூ புட் ரெஸ்டாரன்ட்',
-    category: 'food',
-    rating: 4.7,
-    ratingCount: 1890,
-    deliveryTimeMins: 25,
-    deliveryTime: '22–28 mins',
-    distanceKm: 1.8,
-    minOrder: 150,
-    cuisine: 'Chicken Biryani, Chettinad Gravy, Tandoori',
-    cuisineTa: 'சிக்கன் பிரியாணி, செட்டிநாடு ஸ்பெஷல்',
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1517433670267-08bbd4be890f?w=1200&auto=format&fit=crop&q=80',
-    address: 'Bhavanisagar Road, Punjai Puliampatti',
-    latitude: 11.3578,
-    longitude: 77.1712,
-    featured: true,
-    offers: ['₹50 FLAT OFF • Code: INSTANT50', 'Free Delivery above ₹299'],
-    isPureVeg: false,
-  },
-  {
-    id: 'f9b2c1d0-445e-4a7f-8833-112233445566',
-    name: 'Sri Annapoorna Pure Veg',
-    nameTa: 'ஸ்ரீ அன்னபூர்ணா சைவ உணவகம்',
-    category: 'food',
-    rating: 4.9,
-    ratingCount: 2140,
-    deliveryTimeMins: 18,
-    deliveryTime: '15–20 mins',
-    distanceKm: 1.0,
-    minOrder: 80,
-    cuisine: 'Ghee Roast, Mini Tiffin, Filter Coffee, Meals',
-    cuisineTa: 'நெய் ரோஸ்ட், மினி டிபன், பில்டர் காபி',
-    imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200&auto=format&fit=crop&q=80',
-    address: 'Sathy Main Road, Punjai Puliyampatti',
-    latitude: 11.3545,
-    longitude: 77.1632,
-    featured: true,
-    offers: ['FLAT ₹50 OFF • Code: QUICKORA50', '100% Pure Veg'],
-    isPureVeg: true,
-  },
-];
-
-export const SAMPLE_CATALOG_ITEMS: CatalogItem[] = [
-  {
-    id: '188ab83a-08a3-4063-a4b2-49705124dcc8',
-    storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4',
-    storeName: 'QFood Special Restaurant',
-    name: 'Chicken Biryani',
-    nameTa: 'சிக்கன் பிரியாணி',
-    description: 'Hot fragrant seeraga samba rice cooked with chicken pieces, served with onion raita & brinjal gravy',
-    descriptionTa: 'சுவையான சிக்கன் பிரியாணி',
-    price: 150,
-    originalPrice: 180,
-    discountPercentage: 17,
-    category: 'biryani',
-    isVeg: false,
-    rating: 4.8,
-    orderCount: 1540,
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
-    ingredients: ['Seeraga Samba Rice', 'Chicken', 'Ghee', 'Spices'],
-    isAvailable: true,
-  },
-  {
-    id: '4c2e2b66-28f0-47dd-a416-633a4e315fec',
-    storeId: '0abf6b68-f50f-4a08-9805-3819630b32b4',
-    storeName: 'QFood Special Restaurant',
-    name: 'Chettinad Chicken Gravy',
-    nameTa: 'செட்டிநாடு சிக்கன் கிரேவி',
-    description: 'Spicy traditional Chettinad curry roasted with freshly ground whole spices',
-    descriptionTa: 'செட்டிநாடு மசாலா சிக்கன் கிரேவி',
-    price: 280,
-    category: 'starters',
-    isVeg: false,
-    rating: 4.7,
-    orderCount: 890,
-    imageUrl: 'https://images.unsplash.com/photo-1610057099431-d73a1c9d2f2f?w=500&auto=format&fit=crop&q=80',
-    ingredients: ['Country Chicken', 'Chettinad Spices', 'Curry Leaves'],
-    isAvailable: true,
-  },
-  {
-    id: '565aa881-1d92-4914-99e7-8ac71957fc5f',
-    storeId: 'e821165b-6c98-4cc1-b90b-96f6536bced2',
-    storeName: 'Amman Mess',
-    name: 'Crispy Special Dosa',
-    nameTa: 'மொறுமொறு தோசை',
-    description: 'Crisp golden crepe served with 3 coconut chutneys & hot vegetable sambar',
-    descriptionTa: 'சுவையான தோசை சாம்பாருடன்',
-    price: 50,
-    category: 'south_indian',
-    isVeg: true,
-    rating: 4.9,
-    orderCount: 2200,
-    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=80',
-    ingredients: ['Fermented Rice Crepe', 'Sambar', 'Coconut Chutney'],
-    isAvailable: true,
-  },
-  {
-    id: '922f529d-a47b-47cf-92eb-f45ccd326d91',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Tomato Country (நாட்டு தக்காளி)',
-    nameTa: 'நாட்டு தக்காளி',
-    description: 'Locally grown pesticide-free ripe red country tomatoes',
-    price: 45,
-    originalPrice: 55,
-    discountPercentage: 18,
-    category: 'vegetables',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.8,
-    orderCount: 3400,
-    imageUrl: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'cd52b2da-8f8c-48ee-871f-74b9dd38bf02',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Onion Big (பெரிய வெங்காயம்)',
-    nameTa: 'பெரிய வெங்காயம்',
-    description: 'Fresh top grade dry red onions',
-    price: 30,
-    originalPrice: 40,
-    discountPercentage: 25,
-    category: 'vegetables',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.7,
-    orderCount: 2900,
-    imageUrl: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'e4742623-4f76-4609-8cb6-1c71cae283fe',
-    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
-    storeName: 'Smart Bazar',
-    name: 'Fresh Washington Apple',
-    nameTa: 'ஆப்பிள் பழம்',
-    description: 'Crisp, sweet, juicy red apples',
-    price: 120,
-    originalPrice: 150,
-    discountPercentage: 20,
-    category: 'fruits',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.8,
-    orderCount: 1650,
-    imageUrl: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-aavin-milk-001',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Aavin Full Cream Milk (நீல நிற ஆவின் பால்)',
-    nameTa: 'ஆவின் பசும்பால்',
-    description: 'Fresh pasteurized full cream milk packet, chilled and sealed',
-    price: 30,
-    originalPrice: 32,
-    discountPercentage: 6,
-    category: 'dairy',
-    isVeg: true,
-    unit: '500 ml',
-    rating: 4.9,
-    orderCount: 4200,
-    imageUrl: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-farm-eggs-002',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Farm Fresh White Eggs (பண்ணை முட்டை)',
-    nameTa: 'பண்ணை முட்டை',
-    description: 'Protein rich clean fresh white farm eggs, pack of 6',
-    price: 42,
-    originalPrice: 48,
-    discountPercentage: 12,
-    category: 'dairy',
-    isVeg: false,
-    unit: '6 pcs',
-    rating: 4.8,
-    orderCount: 3100,
-    imageUrl: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-potato-fresh-003',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Baby Potato / உருளைக்கிழங்கு',
-    nameTa: 'உருளைக்கிழங்கு',
-    description: 'Fresh earthy Nilgiri potatoes for curries and roasts',
-    price: 35,
-    originalPrice: 45,
-    discountPercentage: 22,
-    category: 'vegetables',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.7,
-    orderCount: 2100,
-    imageUrl: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-sunflower-oil-004',
-    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
-    storeName: 'Smart Bazar',
-    name: 'Gold Winner Refined Sunflower Oil',
-    nameTa: 'சூரியகாந்தி எண்ணெய்',
-    description: 'Fortified with Vitamin A & D for healthy everyday cooking',
-    price: 135,
-    originalPrice: 155,
-    discountPercentage: 13,
-    category: 'staples',
-    isVeg: true,
-    unit: '1 L Pouch',
-    rating: 4.9,
-    orderCount: 2800,
-    imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-ponni-rice-005',
-    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
-    storeName: 'Smart Bazar',
-    name: 'Royal Ponni Boiled Rice (பொன்னி அரிசி)',
-    nameTa: 'பொன்னி அரிசி',
-    description: 'Premium aged slender grain South Indian boiled rice',
-    price: 68,
-    originalPrice: 80,
-    discountPercentage: 15,
-    category: 'staples',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.8,
-    orderCount: 3600,
-    imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-maggi-noodles-006',
-    storeId: '1c32be27-9dde-4203-bd43-2272cb184397',
-    storeName: 'Smart Bazar',
-    name: 'Maggi 2-Minute Masala Noodles Pack',
-    nameTa: 'மேகி நூடுல்ஸ்',
-    description: 'Classic favorite instant noodles with authentic tastemaker seasoning',
-    price: 56,
-    originalPrice: 60,
-    discountPercentage: 7,
-    category: 'snacks',
-    isVeg: true,
-    unit: '4 x 70g Pack',
-    rating: 4.9,
-    orderCount: 4500,
-    imageUrl: 'https://images.unsplash.com/photo-1612927601601-6638404737ce?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'g-banana-yelakki-007',
-    storeId: 'a4a93103-d328-4da9-8530-010c1e003136',
-    storeName: 'Bathu Maligai & Super Store',
-    name: 'Yelakki Banana (ஏலக்கி வாழைப்பழம்)',
-    nameTa: 'வாழைப்பழம்',
-    description: 'Naturally sweet small aromatic bananas from local farms',
-    price: 60,
-    originalPrice: 75,
-    discountPercentage: 20,
-    category: 'fruits',
-    isVeg: true,
-    unit: '1 kg (Approx 12 pcs)',
-    rating: 4.8,
-    orderCount: 1900,
-    imageUrl: 'https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 's-rice-001',
-    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    storeName: 'Saravanan Maligai',
-    name: 'Saravanan Deluxe Ponni Boiled Rice (5 kg)',
-    nameTa: 'சரவணன் டீலக்ஸ் பொன்னி அரிசி (5 கிலோ)',
-    description: 'Aged premium slender grain South Indian Ponni rice, soft and fluffy',
-    price: 320,
-    originalPrice: 360,
-    discountPercentage: 11,
-    category: 'Rice & Grains',
-    isVeg: true,
-    unit: '5 kg Bag',
-    rating: 4.9,
-    orderCount: 1250,
-    imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 's-dal-002',
-    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    storeName: 'Saravanan Maligai',
-    name: 'First Quality Toor Dal / முதல் தர துவரம் பருப்பு',
-    nameTa: 'முதல் தர துவரம் பருப்பு',
-    description: 'Unpolished protein-rich golden toor dal for traditional sambar & rasam',
-    price: 165,
-    originalPrice: 185,
-    discountPercentage: 10,
-    category: 'Pulses & Dals',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.8,
-    orderCount: 980,
-    imageUrl: 'https://images.unsplash.com/photo-1585994192701-f1a505c817ea?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 's-oil-003',
-    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    storeName: 'Saravanan Maligai',
-    name: 'Pure Cold-Pressed Gingelly (Sesame) Oil',
-    nameTa: 'மரச்செக்கு நல்லெண்ணெய்',
-    description: 'Traditional wood-pressed sesame oil with authentic aroma and taste',
-    price: 290,
-    originalPrice: 330,
-    discountPercentage: 12,
-    category: 'Oils & Ghee',
-    isVeg: true,
-    unit: '1 L Bottle',
-    rating: 4.9,
-    orderCount: 840,
-    imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 's-spice-004',
-    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    storeName: 'Saravanan Maligai',
-    name: 'Salem Black Pepper & Cumin Combo / மிளகு சீரகம்',
-    nameTa: 'மிளகு & சீரகம் காம்போ',
-    description: 'Aromatic handpicked whole black pepper and cumin seeds',
-    price: 140,
-    originalPrice: 165,
-    discountPercentage: 15,
-    category: 'Spices & Masalas',
-    isVeg: true,
-    unit: '200 g Combo',
-    rating: 4.8,
-    orderCount: 620,
-    imageUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 's-sugar-005',
-    storeId: 's7a8291b-6b29-4ee2-91f1-3290b82e119a',
-    storeName: 'Saravanan Maligai',
-    name: 'Organic Country Jaggery Powder / நாட்டு சர்க்கரை',
-    nameTa: 'நாட்டு சர்க்கரை',
-    description: 'Pure chemical-free golden brown sugarcane jaggery powder',
-    price: 85,
-    originalPrice: 100,
-    discountPercentage: 15,
-    category: 'Staples & Sugar',
-    isVeg: true,
-    unit: '1 kg',
-    rating: 4.9,
-    orderCount: 1120,
-    imageUrl: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'ann-dosa-001',
-    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
-    storeName: 'Sri Annapoorna Pure Veg',
-    name: 'Special Ghee Roast Dosa / நெய் ரோஸ்ட்',
-    nameTa: 'நெய் ரோஸ்ட் தோசை',
-    description: 'Crispy golden roast generously brushed with pure cow ghee, served with sambar & 3 chutneys',
-    price: 95,
-    originalPrice: 110,
-    discountPercentage: 14,
-    category: 'South Indian',
-    isVeg: true,
-    rating: 4.9,
-    orderCount: 1850,
-    imageUrl: 'https://images.unsplash.com/photo-1668236543090-82eba5ee5976?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'ann-tiffin-002',
-    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
-    storeName: 'Sri Annapoorna Pure Veg',
-    name: 'Coimbatore Mini Tiffin Combo / மினி டிபன்',
-    nameTa: 'மினி டிபன் காம்போ',
-    description: 'Idli (2), Medu Vada, Mini Masala Dosa, Pongal & Kesari with piping hot Filter Coffee',
-    price: 165,
-    originalPrice: 195,
-    discountPercentage: 15,
-    category: 'South Indian',
-    isVeg: true,
-    rating: 4.9,
-    orderCount: 2340,
-    imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-  {
-    id: 'ann-meals-003',
-    storeId: 'f9b2c1d0-445e-4a7f-8833-112233445566',
-    storeName: 'Sri Annapoorna Pure Veg',
-    name: 'Traditional Banana Leaf Meals / முழு சைவ சாப்பாடு',
-    nameTa: 'முழு சைவ சாப்பாடு',
-    description: 'Steaming Ponni rice, Sambar, Rasam, Karakuzhambu, Kootu, Poriyal, Appalam, Curd & Payasam',
-    price: 140,
-    originalPrice: 160,
-    discountPercentage: 12,
-    category: 'Meals',
-    isVeg: true,
-    rating: 4.8,
-    orderCount: 1620,
-    imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80',
-    isAvailable: true,
-  },
-];
-
 let _cachedDeliveryFeeConfigs: Record<string, DeliveryFeeConfig> = {};
 const _storesCache: Map<string, { data: Store[]; ts: number }> = new Map();
 const _categoriesCache: Map<string, { data: CategoryItem[]; ts: number }> = new Map();
@@ -2113,15 +1554,21 @@ export const CatalogService = {
   },
 
   saveActiveOrderLocal(order: Order) {
+    if (!order?.id || !order?.user_id) return;
     localStorage.setItem('quickora_active_order', JSON.stringify(order));
   },
 
-  getActiveOrderLocal(): Order | null {
+  getActiveOrderLocal(expectedUserId?: string | null): Order | null {
+    if (!expectedUserId) return null;
     const raw = localStorage.getItem('quickora_active_order');
     if (!raw) return null;
     try {
       const order = JSON.parse(raw);
-      if (order.status === 'delivered' || order.status === 'cancelled') return null;
+      if (!order?.id || order.user_id !== expectedUserId) return null;
+      if (order.status === 'delivered' || order.status === 'cancelled' || order.payment_status === 'failed') {
+        localStorage.removeItem('quickora_active_order');
+        return null;
+      }
       return order;
     } catch {
       return null;
@@ -2132,7 +1579,109 @@ export const CatalogService = {
     localStorage.removeItem('quickora_active_order');
   },
 
+  async enrichOrdersMetadata(rawOrders: any[]): Promise<Order[]> {
+    const cleanRows = (rawOrders || []).filter((o) => {
+      const notes = String(o?.notes || '');
+      const ref = String(o?.payment_ref || '');
+      if (notes.includes('[SYNTHETIC_TEST]')) return false;
+      if (/^(MOCK_|TEST_E2E_)/i.test(ref)) return false;
+      return true;
+    });
+
+    if (cleanRows.length === 0) return [];
+
+    const storeIds = Array.from(
+      new Set(
+        cleanRows
+          .filter((o) => o?.store_id && !o?.store_name)
+          .map((o) => String(o.store_id))
+      )
+    );
+    const driverIds = Array.from(
+      new Set(
+        cleanRows
+          .filter((o) => o?.driver_id)
+          .map((o) => String(o.driver_id))
+      )
+    );
+
+    const storeMap = new Map<string, any>();
+    const driverMap = new Map<string, any>();
+
+    try {
+      const [storesRes, driversRes] = await Promise.all([
+        storeIds.length > 0
+          ? supabase
+              .from('stores')
+              .select('id, name, name_ta, store_type, image_url')
+              .in('id', storeIds)
+          : Promise.resolve({ data: null }),
+        driverIds.length > 0
+          ? supabase
+              .from('users')
+              .select('id, name, phone, rating, driver_rating, vehicle_type, vehicle_number')
+              .in('id', driverIds)
+          : Promise.resolve({ data: null }),
+      ]);
+
+      (storesRes.data || []).forEach((s: any) => storeMap.set(s.id, s));
+      (driversRes.data || []).forEach((d: any) => driverMap.set(d.id, d));
+    } catch {
+      // Non-fatal metadata enrichment
+    }
+
+    return cleanRows.map((o: any) => {
+      const st = o.store_id ? storeMap.get(o.store_id) : null;
+      const dr = o.driver_id ? driverMap.get(o.driver_id) : null;
+      const driverVehicle = dr
+        ? [dr.vehicle_type, dr.vehicle_number].filter(Boolean).join(' • ')
+        : undefined;
+
+      return {
+        ...o,
+        store_name: o.store_name || st?.name || 'Quickora Store',
+        store_type: o.store_type || st?.store_type || 'food',
+        driver_name: o.driver_name || dr?.name || undefined,
+        driver_phone: o.driver_phone || dr?.phone || undefined,
+        driver_rating: o.driver_rating ?? dr?.driver_rating ?? dr?.rating ?? undefined,
+        driver_vehicle: o.driver_vehicle || driverVehicle || undefined,
+      } as Order;
+    });
+  },
+
+  async fetchActiveUserOrder(userId: string): Promise<Order | null> {
+    if (!userId) return null;
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('user_id', userId)
+        .in('status', ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'on_way'])
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (error) {
+        return this.getActiveOrderLocal(userId);
+      }
+
+      const validActive = (data || []).filter((o: any) => o.payment_status !== 'failed');
+      const enriched = await this.enrichOrdersMetadata(validActive);
+      const newest = enriched[0] || null;
+
+      if (newest) {
+        this.saveActiveOrderLocal(newest);
+        return newest;
+      }
+
+      this.clearActiveOrderLocal();
+      return null;
+    } catch {
+      return this.getActiveOrderLocal(userId);
+    }
+  },
+
   async getUserOrders(userId: string, limit = 50): Promise<Order[]> {
+    if (!userId) return [];
     try {
       const { data, error } = await supabase
         .from('orders')
@@ -2176,14 +1725,12 @@ export const CatalogService = {
           }
         }
 
-        return processed;
+        return await this.enrichOrdersMetadata(processed);
       }
     } catch {
       // ignore
     }
 
-    const active = this.getActiveOrderLocal();
-    if (active && active.user_id === userId) return [active];
     return [];
   },
 
@@ -2282,6 +1829,3 @@ export const CatalogService = {
     }
   },
 };
-
-export const SAMPLE_FOOD_ITEMS: CatalogItem[] = SAMPLE_CATALOG_ITEMS.filter(i => !i.unit);
-export const SAMPLE_GROCERY_ITEMS: CatalogItem[] = SAMPLE_CATALOG_ITEMS.filter(i => Boolean(i.unit));

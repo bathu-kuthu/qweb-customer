@@ -370,7 +370,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
         {order.driver_id && !isCancelled && (
           <div className="tracker-driver-card">
             <div className="tracker-driver-avatar">
-              <span>🛵</span>
+              <Bike size={22} color="#9E00B5" aria-hidden="true" />
             </div>
             <div className="tracker-driver-info">
               <span className="tracker-driver-name">
@@ -410,7 +410,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
         {/* ── Delivery Address Card ── */}
         <div className="tracker-address-card">
           <div className="tracker-address-header">
-            <MapPin size={18} color="#0A2E27" />
+            <MapPin size={18} color="#9E00B5" aria-hidden="true" />
             <h4>{lang === 'ta' ? 'டெலிவரி முகவரி' : 'Delivery Address'}</h4>
           </div>
           <p className="tracker-address-text">{order.delivery_address}</p>
@@ -589,7 +589,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
         storeId={order.store_id}
         storeName={order.store_name || 'Restaurant'}
         driverId={order.driver_id}
-        driverName={order.driver_name || 'Murugan'}
+        driverName={order.driver_name || 'Delivery Partner'}
         userId={order.user_id}
         onClose={() => setShowReviewModal(false)}
         onSubmitSuccess={() => {

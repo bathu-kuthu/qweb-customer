@@ -17,9 +17,10 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Phone,
   LogOut,
 } from 'lucide-react';
+
+const ENABLE_WHATSAPP_LOGIN = import.meta.env.VITE_ENABLE_WHATSAPP_LOGIN === 'true';
 
 interface WhatsAppSessionState {
   sessionId: string;
@@ -68,11 +69,18 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   isGate?: boolean;
+  requirePhoneCompletion?: boolean;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = false }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  isGate = false,
+  requirePhoneCompletion = false,
+}) => {
   const {
     user,
+    isSigningIn,
     sendEmailOtp,
     verifyEmailOtp,
     startWhatsAppLogin,
@@ -83,6 +91,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
     updateProfile,
     signOut,
   } = useAuth();
+  const lockedOpen = isGate || requirePhoneCompletion;
   const userNeedsPhone = Boolean(user && !normalizePhone10(user.phone));
   const [step, setStep] = useState<'email' | 'otp' | 'whatsapp' | 'password' | 'profile'>(() =>
     userNeedsPhone ? 'profile' : 'email'
@@ -107,6 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
 
   // References for dynamic 4-digit (or 6/8-digit fallback) OTP input boxes
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const profilePhoneInputRef = useRef<HTMLInputElement | null>(null);
   const waPollingBusyRef = useRef<boolean>(false);
   const waPrewarmingRef = useRef<boolean>(false);
   const googleGisContainerRef = useRef<HTMLDivElement | null>(null);
@@ -122,8 +132,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
     const container = googleGisContainerRef.current;
     if (!container) return;
 
+    const targetWidth = Math.min(380, Math.max(250, (container.parentElement?.clientWidth || 340) - 4));
     void mountGoogleSignInButton(container, {
-      width: Math.min(360, Math.max(260, (container.parentElement?.clientWidth || 328) - 8)),
+      width: targetWidth,
+      theme: 'filled_blue',
+      promptOneTap: true,
       onCredential: async (credential, nonce) => {
         if (cancelled) return;
         setLoading(true);
@@ -148,13 +161,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
     };
   }, [isOpen, step, user, signInWithGoogleIdToken, onClose]);
 
-  // Automatically jump to Profile mobile-number step whenever a Google/Email user has no phone set
+  // Automatically jump to Profile mobile-number step whenever a Google/Email user has no phone set,
+  // and sync name + auto-focus the 10-digit phone input for 1-step completion.
   useEffect(() => {
     if (user && !normalizePhone10(user.phone)) {
       if (user.name && !name) setName(user.name);
       setStep('profile');
+    } else if (!user && step === 'profile') {
+      setStep('email');
     }
-  }, [user, name]);
+  }, [user, name, step]);
+
+  useEffect(() => {
+    if (isOpen && step === 'profile') {
+      const timer = window.setTimeout(() => {
+        if ((name || user?.name || '').trim().length >= 2) {
+          profilePhoneInputRef.current?.focus();
+        }
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen, step, name, user?.name]);
 
   // Pre-warm a WhatsApp login session silently so clicking "Continue with WhatsApp"
   // redirects to WhatsApp in 1 single click with zero popup-blocker or extra intermediate step!
@@ -188,7 +215,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
   }, [startWhatsAppLogin]);
 
   useEffect(() => {
-    if (!isOpen || user || waSession || waPrewarmingRef.current) return;
+    if (!ENABLE_WHATSAPP_LOGIN || !isOpen || user || waSession || waPrewarmingRef.current) return;
     void prepareWhatsAppSession();
   }, [isOpen, user, waSession, prepareWhatsAppSession]);
 
@@ -214,7 +241,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
   }, [waSession, waListening, waExpired, pollWhatsAppLogin, onClose]);
 
   useEffect(() => {
-    if (!waListening || !waSession || waExpired) return;
+    if (!ENABLE_WHATSAPP_LOGIN || !waListening || !waSession || waExpired) return;
 
     const countdownId = window.setInterval(() => {
       setWaSecondsLeft(prev => {
@@ -509,7 +536,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
   return (
     <div
       className={`modal-backdrop auth-modal-backdrop ${isGate ? 'auth-gate-backdrop' : ''}`}
-      onClick={isGate ? undefined : onClose}
+      onClick={lockedOpen ? undefined : onClose}
     >
       {isGate && (
         <img
@@ -531,7 +558,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
         aria-labelledby="auth-modal-title"
         onClick={e => e.stopPropagation()}
       >
-        {!isGate && (
+        {!lockedOpen && (
           <button className="modal-close-btn" onClick={onClose} aria-label="Close sign in dialog" type="button">
             <X size={20} aria-hidden="true" />
           </button>
@@ -625,8 +652,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
             )}
             <h2 id="auth-modal-title">
               {step === 'profile'
-                ? 'Complete Your Profile'
-                : step === 'whatsapp'
+                ? 'Add Delivery Mobile Number'
+                : ENABLE_WHATSAPP_LOGIN && step === 'whatsapp'
                 ? '1-Tap WhatsApp Login'
                 : isGate
                 ? 'Welcome to Quickora'
@@ -634,13 +661,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
             </h2>
             <p>
               {step === 'email' &&
-                (isGate
-                  ? 'Sign in in 1 tap with WhatsApp, Google, or email code.'
-                  : 'Sign in with WhatsApp mobile number, Google, or email code')}
-              {step === 'whatsapp' && 'Tap Send in WhatsApp and switch back — you will sign in automatically'}
+                (ENABLE_WHATSAPP_LOGIN
+                  ? isGate
+                    ? 'Sign in in 1 tap with WhatsApp, Google, or email code.'
+                    : 'Sign in with WhatsApp mobile number, Google, or email code'
+                  : 'Continue in 1 tap with your Google account, or use a quick email code.')}
+              {ENABLE_WHATSAPP_LOGIN && step === 'whatsapp' && 'Tap Send in WhatsApp and switch back — you will sign in automatically'}
               {step === 'password' && 'Enter your registered email and password to continue'}
               {step === 'otp' && `Enter the ${otpLength}-digit login code sent to ${email}`}
-              {step === 'profile' && 'Add your name & mobile number for delivery updates'}
+              {step === 'profile' && 'Riders & stores use this 10-digit number for live delivery updates.'}
             </p>
           </div>
 
@@ -653,60 +682,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
           {step === 'email' && (
             <div className="auth-body">
               <div className="auth-quick-stack">
-                <button
-                  className={`whatsapp-auth-btn whatsapp-auth-btn--shine ${waListening ? 'is-listening' : ''}`}
-                  onClick={handleStartWhatsAppLogin}
-                  type="button"
-                  disabled={loading || waLoading}
-                >
-                  <span className="whatsapp-btn-sheen" aria-hidden="true" />
-                  <span className="whatsapp-btn-icon-wrap" aria-hidden="true">
-                    <WhatsAppBrandIcon />
-                  </span>
-                  <span className="whatsapp-btn-label">
-                    {waLoading
-                      ? 'Opening WhatsApp...'
-                      : waCompleting
-                      ? 'Signing you in...'
-                      : waListening
-                      ? 'Tap Send in WhatsApp...'
-                      : 'Continue with WhatsApp'}
-                  </span>
-                  <span className="whatsapp-fast-tag">
-                    {waListening
-                      ? `${Math.floor(waSecondsLeft / 60)}:${String(waSecondsLeft % 60).padStart(2, '0')}`
-                      : '1-Tap Login'}
-                  </span>
-                </button>
-
-                {waListening && waSession && (
-                  <div className="wa-inline-live-bar" role="status" aria-live="polite">
-                    <div className="wa-inline-live-top">
-                      <span className="wa-verify-dot" aria-hidden="true" />
-                      <span className="wa-inline-live-text">
-                        Send <strong>{waSession.loginCode}</strong> in WhatsApp — auto-signing in...
-                      </span>
-                    </div>
-                    <div className="wa-inline-live-actions">
-                      <a
-                        href={isMobilePlatform() ? waSession.nativeAppUrl : waSession.webDirectUrl}
-                        target={isMobilePlatform() ? undefined : '_blank'}
-                        rel="noopener noreferrer"
-                        className="wa-inline-link"
-                      >
-                        <ExternalLink size={12} aria-hidden="true" />
-                        <span>{isMobilePlatform() ? 'Open WhatsApp App' : 'Open WhatsApp Web'}</span>
-                      </a>
-                      {!isMobilePlatform() && (
-                        <a href={waSession.nativeAppUrl} className="wa-inline-link">
-                          <span>Desktop App</span>
-                        </a>
-                      )}
-                      <button type="button" className="wa-inline-copy" onClick={handleCopyWaCode}>
-                        {waCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                        <span>{waCopied ? 'Copied' : 'Copy code'}</span>
-                      </button>
-                    </div>
+                {(isSigningIn || loading) && (
+                  <div className="auth-google-verifying-pill" role="status" aria-live="polite">
+                    <span className="btn-spinner" aria-hidden="true" />
+                    <span>Signing you in with Google...</span>
                   </div>
                 )}
 
@@ -717,12 +696,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
                   />
                   {!gisReady && (
                     <button
-                      className="google-auth-btn"
+                      className="google-auth-btn google-auth-btn--hero"
                       onClick={() => {
                         void signInWithGoogle();
                       }}
                       type="button"
-                      disabled={loading || waLoading}
+                      disabled={loading || waLoading || isSigningIn}
                     >
                       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
                         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -731,14 +710,75 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
                         <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
                       </svg>
                       <span>Continue with Google</span>
-                      {isGate && <span className="google-fast-tag">1-Click</span>}
+                      <span className="google-fast-tag">1-Tap</span>
                     </button>
                   )}
                 </div>
+
+                {ENABLE_WHATSAPP_LOGIN && (
+                  <>
+                    <button
+                      className={`whatsapp-auth-btn whatsapp-auth-btn--shine ${waListening ? 'is-listening' : ''}`}
+                      onClick={handleStartWhatsAppLogin}
+                      type="button"
+                      disabled={loading || waLoading}
+                    >
+                      <span className="whatsapp-btn-sheen" aria-hidden="true" />
+                      <span className="whatsapp-btn-icon-wrap" aria-hidden="true">
+                        <WhatsAppBrandIcon />
+                      </span>
+                      <span className="whatsapp-btn-label">
+                        {waLoading
+                          ? 'Opening WhatsApp...'
+                          : waCompleting
+                          ? 'Signing you in...'
+                          : waListening
+                          ? 'Tap Send in WhatsApp...'
+                          : 'Continue with WhatsApp'}
+                      </span>
+                      <span className="whatsapp-fast-tag">
+                        {waListening
+                          ? `${Math.floor(waSecondsLeft / 60)}:${String(waSecondsLeft % 60).padStart(2, '0')}`
+                          : '1-Tap Login'}
+                      </span>
+                    </button>
+
+                    {waListening && waSession && (
+                      <div className="wa-inline-live-bar" role="status" aria-live="polite">
+                        <div className="wa-inline-live-top">
+                          <span className="wa-verify-dot" aria-hidden="true" />
+                          <span className="wa-inline-live-text">
+                            Send <strong>{waSession.loginCode}</strong> in WhatsApp — auto-signing in...
+                          </span>
+                        </div>
+                        <div className="wa-inline-live-actions">
+                          <a
+                            href={isMobilePlatform() ? waSession.nativeAppUrl : waSession.webDirectUrl}
+                            target={isMobilePlatform() ? undefined : '_blank'}
+                            rel="noopener noreferrer"
+                            className="wa-inline-link"
+                          >
+                            <ExternalLink size={12} aria-hidden="true" />
+                            <span>{isMobilePlatform() ? 'Open WhatsApp App' : 'Open WhatsApp Web'}</span>
+                          </a>
+                          {!isMobilePlatform() && (
+                            <a href={waSession.nativeAppUrl} className="wa-inline-link">
+                              <span>Desktop App</span>
+                            </a>
+                          )}
+                          <button type="button" className="wa-inline-copy" onClick={handleCopyWaCode}>
+                            {waCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                            <span>{waCopied ? 'Copied' : 'Copy code'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="auth-divider">
-                <span>OR QUICK EMAIL CODE</span>
+                <span>OR CONTINUE WITH EMAIL</span>
               </div>
 
               <form onSubmit={handleSendOtp} className="auth-form">
@@ -787,7 +827,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
             </div>
           )}
 
-          {step === 'whatsapp' && waSession && (
+          {ENABLE_WHATSAPP_LOGIN && step === 'whatsapp' && waSession && (
             <div className="wa-verify-card">
               <div className="wa-verify-status">
                 <span className={`wa-verify-dot ${waExpired ? 'expired' : ''}`} aria-hidden="true" />
@@ -995,9 +1035,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
 
           {step === 'profile' && (
             <form onSubmit={handleSaveProfile} className="auth-form">
+              {user?.email && (
+                <div className="auth-verified-account-chip">
+                  <div className="auth-verified-avatar" aria-hidden="true">
+                    {user.avatar_url || user.avatar ? (
+                      <img src={user.avatar_url || user.avatar || ''} alt="" />
+                    ) : (
+                      <span>{(user.name || user.email).slice(0, 1).toUpperCase()}</span>
+                    )}
+                  </div>
+                  <div className="auth-verified-meta">
+                    <span className="auth-verified-name">{user.name || 'Signed in with Google'}</span>
+                    <span className="auth-verified-email">{user.email}</span>
+                  </div>
+                  <CheckCircle2 size={18} color="#16A34A" aria-label="Verified" />
+                </div>
+              )}
+
               <label htmlFor="auth-profile-name">Full Name</label>
               <input
                 id="auth-profile-name"
+                name="name"
                 type="text"
                 autoComplete="name"
                 placeholder="e.g. Anand Kumar"
@@ -1007,13 +1065,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGate = 
               />
 
               <label htmlFor="auth-profile-phone">Mobile Number (10 digits for rider updates)</label>
-              <div className="input-group">
-                <Phone size={18} className="input-icon" aria-hidden="true" />
+              <div className="input-group auth-phone-input-group">
+                <span className="auth-phone-prefix-tag" aria-hidden="true">+91</span>
                 <input
+                  ref={profilePhoneInputRef}
                   id="auth-profile-phone"
+                  name="phone"
                   type="tel"
                   inputMode="numeric"
-                  autoComplete="tel"
+                  autoComplete="tel-national"
                   maxLength={10}
                   placeholder="9876543210"
                   value={phone}

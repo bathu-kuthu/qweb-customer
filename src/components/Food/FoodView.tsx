@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
-import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { CatalogService, CategoryItem } from '../../services/catalogService';
@@ -90,12 +89,9 @@ export const FoodView: React.FC<FoodViewProps> = ({
   initialSearchQuery = '',
 }) => {
   const { lang, t } = useLanguage();
-  const { user } = useAuth();
   const { isStoreInWishlist, toggleStoreWishlist } = useWishlist();
   const {
     deliveryLocation,
-    hasConfirmedAddress,
-    loadingAddresses,
     setIsLocationModalOpen,
     totalItems,
     setIsOpen: openCartDrawer,
@@ -159,19 +155,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
     loadData();
   }, []);
 
-  // Automatically prompt user to set their delivery address (Map / GPS + Name, Phones, Door, Street, Landmark)
-  // when entering Food page without a confirmed address
-  useEffect(() => {
-    if (user && !loadingAddresses && !hasConfirmedAddress) {
-      setIsLocationModalOpen(true);
-    }
-  }, [user, loadingAddresses, hasConfirmedAddress, setIsLocationModalOpen]);
-
   const handleSelectStore = (store: Store) => {
-    if (user && !hasConfirmedAddress) {
-      setIsLocationModalOpen(true);
-      return;
-    }
     if (onSelectStore) {
       onSelectStore(store);
     } else {

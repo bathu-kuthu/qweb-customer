@@ -144,10 +144,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   }, [user?.id, isOpen, refreshSavedAddresses]);
 
   useEffect(() => {
-    if (!phoneInput && customerPhone) {
-      setPhoneInput(customerPhone);
+    const derived = customerPhone || (user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
+    if (!phoneInput && derived) {
+      setPhoneInput(derived);
     }
-  }, [customerPhone, phoneInput]);
+  }, [customerPhone, user?.phone, phoneInput]);
 
   if (!isOpen) return null;
 
@@ -177,10 +178,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const isMinOrderSatisfied = !failedMinGroup;
   const canProceedToCheckout =
     items.length > 0 &&
-    isPhoneValid &&
     isMinOrderSatisfied &&
     isTotalValid &&
-    (!user || hasValidSavedAddress);
+    (!user || !hasValidSavedAddress || isPhoneValid);
 
   const handleApplyCoupon = async (code: string) => {
     setCouponError(null);
@@ -233,12 +233,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       openAuthModal();
       return;
     }
-    if (!isPhoneValid) {
-      setPhoneTouched(true);
-      return;
-    }
     if (!hasValidSavedAddress || !selectedSavedAddress) {
       setIsLocationModalOpen(true);
+      return;
+    }
+    if (!isPhoneValid) {
+      setPhoneTouched(true);
       return;
     }
     if (!isMinOrderSatisfied) return;
@@ -916,34 +916,39 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   )}
                 </div>
 
-                {/* Customer Phone Verification matching Android phoneRow */}
-                <div className="cart-section-box">
-                  <h4 className="cart-section-title">
-                    {lang === 'ta' ? 'தொடர்பு தொலைபேசி எண்' : 'Contact Phone Number'}
-                  </h4>
-                  <div className={'cart-phone-input-row ' + (phoneTouched && !isPhoneValid ? 'error' : '')}>
-                    <div className="cart-phone-prefix">
-                      <span>+91</span>
+                {/* Customer Phone Verification (shown when signed in) */}
+                {user && (
+                  <div className="cart-section-box">
+                    <h4 className="cart-section-title">
+                      {lang === 'ta' ? 'தொடர்பு தொலைபேசி எண்' : 'Contact Phone Number'}
+                    </h4>
+                    <div className={'cart-phone-input-row ' + (phoneTouched && !isPhoneValid ? 'error' : '')}>
+                      <div className="cart-phone-prefix">
+                        <span>+91</span>
+                      </div>
+                      <input
+                        id="cart-contact-phone"
+                        name="contactPhone"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        className="cart-phone-input"
+                        placeholder="10-digit mobile number"
+                        value={phoneInput}
+                        onChange={e => handlePhoneChange(e.target.value)}
+                        onBlur={() => setPhoneTouched(true)}
+                      />
+                      {isPhoneValid && (
+                        <CheckCircle2 size={16} color="#16A34A" />
+                      )}
                     </div>
-                    <input
-                      type="tel"
-                      maxLength={10}
-                      className="cart-phone-input"
-                      placeholder="10-digit mobile number"
-                      value={phoneInput}
-                      onChange={e => handlePhoneChange(e.target.value)}
-                      onBlur={() => setPhoneTouched(true)}
-                    />
-                    {isPhoneValid && (
-                      <CheckCircle2 size={16} color="#16A34A" />
+                    {phoneTouched && !isPhoneValid && (
+                      <p className="cart-field-error-txt">
+                        {lang === 'ta' ? 'சரியான 10-இலக்க மொபைல் எண்ணை உள்ளிடுக' : 'Please enter a valid 10-digit Indian phone number.'}
+                      </p>
                     )}
                   </div>
-                  {phoneTouched && !isPhoneValid && (
-                    <p className="cart-field-error-txt">
-                      {lang === 'ta' ? 'சரியான 10-இலக்க மொபைல் எண்ணை உள்ளிடுக' : 'Please enter a valid 10-digit Indian phone number.'}
-                    </p>
-                  )}
-                </div>
+                )}
 
                 {/* Delivery Location Section matching Android locationBox */}
                 <div className="cart-section-box">
@@ -1233,7 +1238,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
 
                   <div className="cart-proceed-btn-right">
-                    <span className="cart-proceed-btn-txt">{t('cart.proceed_checkout')}</span>
+                    <span className="cart-proceed-btn-txt">
+                      {!user
+                        ? lang === 'ta'
+                          ? 'ஆர்டர் செய்ய உள்நுழைக'
+                          : 'Sign In to Checkout'
+                        : !hasValidSavedAddress
+                        ? lang === 'ta'
+                          ? 'டெலிவரி முகவரி தேர்ந்தெடுக்கவும்'
+                          : 'Select Delivery Address'
+                        : t('cart.proceed_checkout')}
+                    </span>
                     <ArrowRight size={18} color="#FFFFFF" />
                   </div>
                 </button>

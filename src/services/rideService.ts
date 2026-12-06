@@ -559,6 +559,13 @@ export const RideService = {
 
       const ride = data as Ride;
 
+      // Non-blocking: trigger FCM HTTP v1 push notification to matching online QPartner drivers
+      void supabase.functions
+        .invoke('notify-driver', {
+          body: { type: 'INSERT', table: 'rides', record: ride },
+        })
+        .catch(() => {});
+
       // Cache OTP locally in case RLS masks it on subsequent reads (cleared on cancel/complete)
       try {
         if (typeof window !== 'undefined' && window.localStorage && otp) {

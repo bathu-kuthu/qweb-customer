@@ -17,10 +17,14 @@ declare global {
             cancel_on_tap_outside?: boolean;
             itp_support?: boolean;
             use_fedcm_for_prompt?: boolean;
+            use_fedcm_for_button?: boolean;
+            context?: 'signin' | 'signup' | 'use';
+            ux_mode?: 'popup' | 'redirect';
           }) => void;
           prompt: (momentListener?: (notification: {
             isNotDisplayed?: () => boolean;
             isSkippedMoment?: () => boolean;
+            isDismissedMoment?: () => boolean;
           }) => void) => void;
           renderButton: (
             parent: HTMLElement,
@@ -35,6 +39,7 @@ declare global {
             }
           ) => void;
           cancel: () => void;
+          disableAutoSelect?: () => void;
         };
       };
     };
@@ -105,6 +110,17 @@ export function loadGoogleIdentityScript(): Promise<boolean> {
   return gisScriptPromise;
 }
 
+export function resetGoogleIdentitySession(): void {
+  gisInitialized = false;
+  activeRawNonce = undefined;
+  try {
+    window.google?.accounts?.id?.cancel?.();
+    window.google?.accounts?.id?.disableAutoSelect?.();
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
 async function ensureGoogleIdentityInitialized(
   onCredential: (credential: string, nonce?: string) => void | Promise<void>
 ): Promise<NonNullable<NonNullable<Window['google']>['accounts']>['id'] | null> {
@@ -127,9 +143,14 @@ async function ensureGoogleIdentityInitialized(
       ...(hashedNonce ? { nonce: hashedNonce } : {}),
       callback: (response) => {
         if (response?.credential) {
-          activeCredentialHandler?.(response.credential, activeRawNonce);
+          const consumedNonce = activeRawNonce;
+          gisInitialized = false;
+          activeRawNonce = undefined;
+          activeCredentialHandler?.(response.credential, consumedNonce);
         }
       },
+      context: 'signin',
+      ux_mode: 'popup',
       auto_select: false,
       cancel_on_tap_outside: true,
       itp_support: true,
@@ -142,16 +163,25 @@ async function ensureGoogleIdentityInitialized(
 }
 
 export async function initializeAndPromptGoogleOneTap(
-  onCredential: (credential: string, nonce?: string) => void | Promise<void>
+  onCredential: (credential: string, nonce?: string) => void | Promise<void>,
+  options?: { onPromptMoment?: (displayed: boolean) => void }
 ): Promise<boolean> {
   const idApi = await ensureGoogleIdentityInitialized(onCredential);
   if (!idApi) {
+    options?.onPromptMoment?.(false);
     return false;
   }
   try {
-    idApi.prompt();
+    idApi.prompt((notification) => {
+      if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.()) {
+        options?.onPromptMoment?.(false);
+      } else {
+        options?.onPromptMoment?.(true);
+      }
+    });
     return true;
   } catch {
+    options?.onPromptMoment?.(false);
     return false;
   }
 }
@@ -160,6 +190,8 @@ export async function mountGoogleSignInButton(
   container: HTMLElement,
   options: {
     width?: number;
+    theme?: 'outline' | 'filled_blue' | 'filled_black';
+    promptOneTap?: boolean;
     onCredential: (credential: string, nonce?: string) => void | Promise<void>;
     onUnavailable?: () => void;
   }
@@ -172,14 +204,15 @@ export async function mountGoogleSignInButton(
 
   container.innerHTML = '';
 
-  const targetWidth = options.width || Math.min(400, Math.max(260, container.clientWidth || 340));
+  const rawWidth = options.width || container.clientWidth || container.parentElement?.clientWidth || 340;
+  const targetWidth = Math.min(384, Math.max(250, rawWidth));
   idApi.renderButton(container, {
     type: 'standard',
-    theme: 'outline',
+    theme: options.theme || 'filled_blue',
     size: 'large',
     text: 'continue_with',
     shape: 'pill',
-    logo_alignment: 'center',
+    logo_alignment: 'left',
     width: targetWidth,
   });
 
@@ -191,11 +224,13 @@ export async function mountGoogleSignInButton(
     }
   }, 1400);
 
-  // Also display the floating in-page Google One-Tap account chooser automatically!
-  try {
-    idApi.prompt();
-  } catch {
-    // Ignore One-Tap cooldown if dismissed recently
+  // Also display the floating in-page Google One-Tap account chooser automatically when enabled
+  if (options.promptOneTap !== false) {
+    try {
+      idApi.prompt();
+    } catch {
+      // Ignore One-Tap cooldown if dismissed recently
+    }
   }
 
   return true;

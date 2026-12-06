@@ -623,11 +623,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   };
 
   const runLiveFoodSearch = async (query: string, lang: AiLang = aiLang, customIntro?: string) => {
-    // Gate food/grocery ordering on confirmed delivery address first!
-    if (!hasConfirmedAddress) {
-      setIsLocationModalOpen(true);
-    }
-
     setIsThinking(true);
     try {
       const {

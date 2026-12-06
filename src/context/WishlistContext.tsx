@@ -86,40 +86,40 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [storeWishlistIds, user?.id]);
 
   const toggleWishlist = useCallback(async (itemId: string) => {
+    if (!user?.id) {
+      window.dispatchEvent(new CustomEvent('quickora:require-auth'));
+      return;
+    }
     setWishlistIds(prev => {
       const newSet = new Set(prev);
       if (newSet.has(itemId)) {
         newSet.delete(itemId);
-        if (user) {
-          supabase.from('wishlists').delete().eq('user_id', user.id).eq('item_id', itemId).then();
-        }
+        supabase.from('wishlists').delete().eq('user_id', user.id).eq('item_id', itemId).then();
       } else {
         newSet.add(itemId);
-        if (user) {
-          supabase.from('wishlists').insert({ user_id: user.id, item_id: itemId }).then();
-        }
+        supabase.from('wishlists').insert({ user_id: user.id, item_id: itemId }).then();
       }
       return newSet;
     });
-  }, [user]);
+  }, [user?.id]);
 
   const toggleStoreWishlist = useCallback(async (storeId: string) => {
+    if (!user?.id) {
+      window.dispatchEvent(new CustomEvent('quickora:require-auth'));
+      return;
+    }
     setStoreWishlistIds(prev => {
       const newSet = new Set(prev);
       if (newSet.has(storeId)) {
         newSet.delete(storeId);
-        if (user) {
-          supabase.from('store_wishlists').delete().eq('user_id', user.id).eq('store_id', storeId).then();
-        }
+        supabase.from('store_wishlists').delete().eq('user_id', user.id).eq('store_id', storeId).then();
       } else {
         newSet.add(storeId);
-        if (user) {
-          supabase.from('store_wishlists').insert({ user_id: user.id, store_id: storeId }).then();
-        }
+        supabase.from('store_wishlists').insert({ user_id: user.id, store_id: storeId }).then();
       }
       return newSet;
     });
-  }, [user]);
+  }, [user?.id]);
 
   const isInWishlist = useCallback((itemId: string) => {
     return wishlistIds.has(itemId);

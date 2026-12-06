@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../config/supabase';
+import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -18,14 +19,17 @@ import {
 interface WishlistViewProps {
   onSelectStore: (store: Store) => void;
   onExploreFood: () => void;
+  openAuthModal?: () => void;
   domain?: 'food' | 'grocery';
 }
 
 export const WishlistView: React.FC<WishlistViewProps> = ({
   onSelectStore,
   onExploreFood,
+  openAuthModal,
   domain,
 }) => {
+  const { user } = useAuth();
   const { lang, t } = useLanguage();
   const { wishlistIds, storeWishlistIds, toggleWishlist, toggleStoreWishlist } = useWishlist();
   const { addItem, items: cartItems } = useCart();
@@ -158,6 +162,37 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
     const found = cartItems.find(i => i.item.id === id);
     return found ? found.quantity : 0;
   };
+
+  if (!user) {
+    return (
+      <div className="orders-unauth-container">
+        <div className="orders-unauth-card">
+          <div className="orders-unauth-icon-circle">
+            <Heart size={42} color="#9E00B5" aria-hidden="true" />
+          </div>
+          <h2>{lang === 'ta' ? 'விருப்பப் பட்டியலைக் காண உள்நுழையவும்' : 'Sign in to view your favorites'}</h2>
+          <p>
+            {lang === 'ta'
+              ? 'நீங்கள் சேமித்த உணவுகள் மற்றும் உணவகங்களைப் பார்க்க உங்கள் கணக்கில் உள்நுழையவும்.'
+              : 'Sign in with Google or Email to sync your saved dishes and favorite restaurants.'}
+          </p>
+          {openAuthModal && (
+            <button type="button" className="orders-login-btn" onClick={openAuthModal}>
+              {lang === 'ta' ? 'உள்நுழைக' : 'Sign In to Quickora'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="orders-browse-secondary-btn"
+            onClick={onExploreFood}
+          >
+            <span>{lang === 'ta' ? 'உணவகங்களை உலாவுக' : 'Explore Food & Groceries'}</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="wishlist-page-container">

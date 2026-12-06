@@ -1,24 +1,20 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { RideService } from '../../services/rideService';
 import { CatalogService } from '../../services/catalogService';
+import { mountGoogleSignInButton } from '../../utils/googleIdentity';
 import { Ride, Order } from '../../types';
 import {
   Clock,
   Car,
   Utensils,
   CheckCircle2,
-  XCircle,
   ArrowRight,
   RotateCcw,
-  MapPin,
-  Phone,
   ShoppingBag,
   Store,
   RefreshCw,
-  Search,
-  Check,
   AlertTriangle,
   ArrowLeft
 } from 'lucide-react';
@@ -30,6 +26,7 @@ interface OrdersHistoryViewProps {
   initialTrackingOrderId?: string | null;
   onBack?: () => void;
   onTrackRide?: (ride: Ride) => void;
+  onExploreStores?: () => void;
 }
 
 export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
@@ -38,9 +35,12 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   initialTrackingOrderId,
   onBack,
   onTrackRide,
+  onExploreStores,
 }) => {
-  const { user } = useAuth();
+  const { user, signInWithGoogleIdToken } = useAuth();
   const { lang } = useLanguage();
+  const googleOrdersSlotRef = useRef<HTMLDivElement | null>(null);
+  const [googleSlotReady, setGoogleSlotReady] = useState(false);
 
   // Top Domain Toggle: 'food_orders' | 'rides'
   const [domainMode, setDomainMode] = useState<'food_orders' | 'rides'>('food_orders');
@@ -88,6 +88,32 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (user || !googleOrdersSlotRef.current) {
+      setGoogleSlotReady(false);
+      return;
+    }
+    let cancelled = false;
+    const container = googleOrdersSlotRef.current;
+    void mountGoogleSignInButton(container, {
+      width: Math.min(320, Math.max(250, (container.parentElement?.clientWidth || 320) - 8)),
+      theme: 'filled_blue',
+      promptOneTap: false,
+      onCredential: async (credential, nonce) => {
+        if (cancelled) return;
+        await signInWithGoogleIdToken(credential, nonce);
+      },
+      onUnavailable: () => {
+        if (!cancelled) setGoogleSlotReady(false);
+      },
+    }).then((ok) => {
+      if (!cancelled && ok) setGoogleSlotReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, signInWithGoogleIdToken]);
+
 
   // Filtered orders matching Android filteredOrders logic
   const filteredOrders = useMemo(() => {
@@ -126,17 +152,40 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
       <div className="orders-unauth-container">
         <div className="orders-unauth-card">
           <div className="orders-unauth-icon-circle">
-            <ShoppingBag size={48} color="#9E00B5" />
+            <ShoppingBag size={42} color="#9E00B5" aria-hidden="true" />
           </div>
-          <h2>{lang === 'ta' ? 'உங்கள் ஆர்டர்களைக் காண உள்நுழையவும்' : 'Sign in to view your activity'}</h2>
+          <h2>{lang === 'ta' ? 'உங்கள் ஆர்டர்களைக் காண உள்நுழையவும்' : 'Sign in to view your orders'}</h2>
           <p>
             {lang === 'ta'
-              ? 'உங்கள் உணவு, மளிகை மற்றும் சவாரி முன்பதிவுகள் அனைத்தும் இங்கு தோன்றும்.'
-              : 'Your food, grocery, and ride bookings will appear here.'}
+              ? 'உங்கள் உண்மையான உணவு, மளிகை மற்றும் சவாரி ஆர்டர்கள் அனைத்தும் இங்கு தோன்றும்.'
+              : 'Track live deliveries, receipts, and ride bookings synced to your Quickora account.'}
           </p>
-          <button className="orders-login-btn" onClick={openAuthModal}>
-            {lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
+
+          <div
+            ref={googleOrdersSlotRef}
+            className={googleSlotReady ? 'orders-google-slot' : 'hidden'}
+          />
+
+          <button type="button" className="orders-login-btn" onClick={openAuthModal}>
+            {googleSlotReady
+              ? lang === 'ta'
+                ? 'மின்னஞ்சல் மூலம் உள்நுழைக'
+                : 'Sign In with Email'
+              : lang === 'ta'
+              ? 'Google / மின்னஞ்சலில் உள்நுழைக'
+              : 'Continue with Google or Email'}
           </button>
+
+          {onExploreStores && (
+            <button
+              type="button"
+              className="orders-browse-secondary-btn"
+              onClick={onExploreStores}
+            >
+              <span>{lang === 'ta' ? 'கடைகளைப் பார்க்க' : 'Browse Food & Groceries'}</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     );
@@ -267,6 +316,16 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                     ? 'இந்த பிரிவில் ஆர்டர்கள் எதுவும் கிடைக்கவில்லை.'
                     : 'No orders found in this section.'}
                 </p>
+                {onExploreStores && (
+                  <button
+                    type="button"
+                    className="orders-empty-cta-btn"
+                    onClick={onExploreStores}
+                  >
+                    <span>{lang === 'ta' ? 'உணவு & மளிகை ஆராய்' : 'Explore Food & Groceries'}</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="orders-cards-list">
@@ -284,6 +343,15 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                         <div className="order-card-meta">
                           <span className="order-card-id">
                             Order ID : <strong>#{item.id.slice(0, 8).toUpperCase()}</strong>
+                            {item.created_at ? (
+                              <span className="order-card-date-inline">
+                                {' · '}
+                                {new Date(item.created_at).toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-IN', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                })}
+                              </span>
+                            ) : null}
                           </span>
                           <div className="order-card-payment-row">
                             {isRefunded ? (
@@ -308,15 +376,18 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="order-card-badge" style={{ borderColor: badge.color, backgroundColor: badge.bg, color: badge.color }}>
-                          <span>{badge.text}</span>
+                        <div className="order-card-right-meta">
+                          <div className="order-card-badge" style={{ borderColor: badge.color, backgroundColor: badge.bg, color: badge.color }}>
+                            <span>{badge.text}</span>
+                          </div>
+                          <span className="order-card-total-amt">₹{Number(item.total || 0).toFixed(0)}</span>
                         </div>
                       </div>
 
                       {/* Store Details */}
                       <div className="order-card-store-row">
                         <Store size={16} color="#9E00B5" />
-                        <span className="order-store-name">{item.store_name || 'Quickora Local Merchant'}</span>
+                        <span className="order-store-name">{item.store_name || 'Quickora Store'}</span>
                       </div>
 
                       {/* Items List Snippet (First 2 items) */}
@@ -426,6 +497,16 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                   ? 'உங்கள் பயணங்களை Quickora-வில் தொடங்குங்கள்!'
                   : 'Start your journey with Quickora Taxi & Rides!'}
               </p>
+              {onTrackRide && (
+                <button
+                  type="button"
+                  className="orders-empty-cta-btn"
+                  onClick={() => onTrackRide({} as Ride)}
+                >
+                  <span>{lang === 'ta' ? 'சவாரி புக் செய்' : 'Book a Ride'}</span>
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              )}
             </div>
           ) : (
             <div className="rides-cards-grid">
