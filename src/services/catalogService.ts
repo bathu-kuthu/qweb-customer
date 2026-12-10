@@ -2,6 +2,7 @@ import { supabase } from '../config/supabase';
 import { Store, CatalogItem, Order, CartItem, CartStoreInfo, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
 import { isInsideServiceZone, ZONE_RADIUS_KM } from '../utils/serviceZone';
 import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, DEFAULT_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import { fetchSharedActivePromotions, fetchSharedFeeConfigRows, fetchSharedRawStores } from './sharedCatalogCache';
 
 export interface Promotion {
   id: string;
@@ -44,6 +45,7 @@ const _categoriesCache: Map<string, { data: CategoryItem[]; ts: number }> = new 
 const _itemsCache: Map<string, { data: CatalogItem[]; ts: number }> = new Map();
 const _inFlightStores: Map<string, Promise<Store[]>> = new Map();
 const _inFlightItems: Map<string, Promise<CatalogItem[]>> = new Map();
+let _inFlightWarmCatalog: Promise<void> | null = null;
 const CATALOG_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
 
 function readPersistentCache<T>(key: string): T | null {
@@ -177,13 +179,8 @@ export const CatalogService = {
 
   async fetchLivePromotions(domain: 'food' | 'grocery' = 'grocery'): Promise<Promotion[]> {
     try {
-      const { data, error } = await supabase
-        .from('promotions')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true });
-
-      if (!error && data && data.length > 0) {
+      const data = await fetchSharedActivePromotions(false);
+      if (data && data.length > 0) {
         const filtered = data.filter((p: any) => p.store_type === domain || p.store_type === 'all');
         if (filtered.length > 0) {
           return filtered.map((p: any) => {
@@ -256,22 +253,17 @@ export const CatalogService = {
       return _cachedDeliveryFeeConfigs[domain];
     }
     try {
-      const { data, error } = await supabase
-        .from('delivery_fee_config')
-        .select('*')
-        .eq('is_active', true);
-
-      if (error) throw error;
+      const data = await fetchSharedFeeConfigRows(strict);
 
       if (data && data.length > 0) {
-        for (const row of data as DeliveryFeeConfig[]) {
+        for (const row of data) {
           if (row.service_type) {
             _cachedDeliveryFeeConfigs[row.service_type] = row;
           }
         }
         const matched =
-          (data as DeliveryFeeConfig[]).find(r => r.service_type === domain) ||
-          (data as DeliveryFeeConfig[])[0];
+          data.find(r => r.service_type === domain) ||
+          data[0];
         if (matched) return matched;
       }
 
@@ -347,16 +339,24 @@ export const CatalogService = {
   },
 
   async warmInitialCatalog(userLat = 11.3530, userLng = 77.1610): Promise<void> {
-    try {
-      await Promise.all([
-        this.fetchLiveStores('food', userLat, userLng),
-        this.fetchLiveStores('grocery', userLat, userLng),
-        this.fetchLiveCategories('food'),
-        this.fetchLiveCategories('grocery'),
-      ]);
-    } catch {
-      // Non-fatal background warm
+    if (_inFlightWarmCatalog) {
+      return _inFlightWarmCatalog;
     }
+    _inFlightWarmCatalog = (async () => {
+      try {
+        await Promise.all([
+          this.fetchLiveStores('food', userLat, userLng),
+          this.fetchLiveStores('grocery', userLat, userLng),
+          this.fetchLiveCategories('food'),
+          this.fetchLiveCategories('grocery'),
+        ]);
+      } catch {
+        // Non-fatal background warm
+      } finally {
+        _inFlightWarmCatalog = null;
+      }
+    })();
+    return _inFlightWarmCatalog;
   },
 
   async fetchLiveCategories(domain: 'food' | 'grocery' = 'food', forceFresh = false): Promise<CategoryItem[]> {
@@ -415,17 +415,13 @@ export const CatalogService = {
 
     const promise = (async () => {
       try {
-        // Fetch fee config and stores IN PARALLEL instead of sequentially!
-        let query = supabase.from('stores').select('*').eq('is_active', true);
-        if (domain) {
-          query = query.eq('store_type', domain);
-        }
-        const [feeCfg, { data, error }] = await Promise.all([
+        // Fetch fee config and stores IN PARALLEL via shared coalesced cache!
+        const [feeCfg, data] = await Promise.all([
           this.fetchDeliveryFeeConfig(domain || 'food', false),
-          query.order('rating', { ascending: false }),
+          fetchSharedRawStores(domain, forceFresh),
         ]);
 
-        if (!error && Array.isArray(data)) {
+        if (Array.isArray(data)) {
           const mapped: Store[] = data.map((d: any) => {
             let dist = 1.5;
             if (d.latitude && d.longitude) {
@@ -446,7 +442,7 @@ export const CatalogService = {
               distanceKm: dist,
               minOrder: d.min_order != null ? Number(d.min_order) : undefined,
               cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
-              cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
+              cuisineTa: d.description_ta || (d.store_type === 'grocery' ? 'புதிய மளிகை & தினசரி தேவைகள்' : 'சுவையான உணவு & பிரியாணி'),
               imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
               bannerUrl: d.banner_url || d.image_url,
               address: d.address || 'Punjai Puliyampatti',
@@ -462,9 +458,6 @@ export const CatalogService = {
           _storesCache.set(cacheKey, { data: mapped, ts: Date.now() });
           writePersistentCache(`qkr_cache_stores_${cacheKey}`, mapped);
           return mapped;
-        }
-        if (error) {
-          throw error;
         }
       } catch (e) {
         console.warn('[Live Stores Fetch Notice]', e);

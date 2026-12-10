@@ -67,41 +67,56 @@ function getInitialCachedPois(): Poi[] {
   return FALLBACK_POIS;
 }
 
+let _inFlightPoisPromise: Promise<Poi[]> | null = null;
+
 /**
  * Fetch all active local POIs from Supabase `local_pois` table.
- * Strips whitespace / newlines from database strings and validates coordinates.
+ * Coalesces concurrent callers and strips whitespace / newlines cleanly.
  */
 export async function fetchLocalPois(forceRefresh = false): Promise<Poi[]> {
   if (!forceRefresh && _memoryCachedPois && _memoryCachedPois.length > 0) {
     return _memoryCachedPois;
   }
 
-  try {
-    const { data, error } = await supabase
-      .from('local_pois')
-      .select('id, name, name_ta, lat, lng, is_active')
-      .eq('is_active', true)
-      .order('name');
+  if (!forceRefresh && _inFlightPoisPromise) {
+    return _inFlightPoisPromise;
+  }
 
-    if (error || !data || data.length === 0) {
-      // Fallback query without is_active filter just in case
-      const { data: allData, error: err2 } = await supabase
+  const task = (async (): Promise<Poi[]> => {
+    try {
+      const { data, error } = await supabase
         .from('local_pois')
-        .select('id, name, name_ta, lat, lng')
+        .select('id, name, name_ta, lat, lng, is_active')
+        .eq('is_active', true)
         .order('name');
 
-      if (err2 || !allData || allData.length === 0) {
-        return getInitialCachedPois();
+      if (error || !data || data.length === 0) {
+        // Fallback query without is_active filter just in case
+        const { data: allData, error: err2 } = await supabase
+          .from('local_pois')
+          .select('id, name, name_ta, lat, lng')
+          .order('name');
+
+        if (err2 || !allData || allData.length === 0) {
+          return getInitialCachedPois();
+        }
+
+        return processAndCache(allData);
       }
 
-      return processAndCache(allData);
+      return processAndCache(data);
+    } catch (err) {
+      console.warn('[poiService] fetchLocalPois failed, using cached/fallback:', err);
+      return getInitialCachedPois();
+    } finally {
+      _inFlightPoisPromise = null;
     }
+  })();
 
-    return processAndCache(data);
-  } catch (err) {
-    console.warn('[poiService] fetchLocalPois failed, using cached/fallback:', err);
-    return getInitialCachedPois();
+  if (!forceRefresh) {
+    _inFlightPoisPromise = task;
   }
+  return task;
 }
 
 function processAndCache(rawList: any[]): Poi[] {

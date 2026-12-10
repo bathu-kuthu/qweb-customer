@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase';
 import { CatalogService } from './catalogService';
+import { fetchSharedActivePromotions } from './sharedCatalogCache';
 
 export interface OfferItem {
   id: string;
@@ -71,19 +72,7 @@ export const OfferService = {
     try {
       const nowMs = Date.now();
 
-      // 1. Query active promotions (Ad Banners)
-      let promoQuery = supabase
-        .from('promotions')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false });
-
-      if (domain !== 'all') {
-        promoQuery = promoQuery.or(`store_type.eq.${domain},store_type.eq.all`);
-      }
-
-      // 2. Query active structured offers (silently tolerated if anon policy restricts access)
+      // 1. Reuse shared active promotions cache & query active structured offers concurrently
       let offersQuery = supabase
         .from('offers')
         .select('*')
@@ -95,13 +84,17 @@ export const OfferService = {
         offersQuery = offersQuery.or(`domain.eq.${domain},domain.eq.all`);
       }
 
-      const [promoRes, offersRes] = await Promise.all([promoQuery, offersQuery]);
+      const [allPromosData, offersRes] = await Promise.all([
+        fetchSharedActivePromotions(forceFresh),
+        offersQuery,
+      ]);
 
-      if (promoRes.error) {
-        console.warn('[OfferService] Fetch promotions notice:', promoRes.error.message);
-      }
+      const filteredPromos =
+        domain === 'all'
+          ? allPromosData
+          : allPromosData.filter((p: any) => p.store_type === domain || p.store_type === 'all');
 
-      const validPromos = (promoRes.data || []).filter((p: any) => {
+      const validPromos = (filteredPromos || []).filter((p: any) => {
         if (p.valid_until) {
           const endMs = new Date(p.valid_until).getTime();
           if (!isNaN(endMs) && endMs < nowMs) return false;

@@ -7,9 +7,9 @@
  * 4. Deterministic daily refresh window in Asia/Kolkata timezone
  */
 
-import { supabase } from '../config/supabase';
 import { Store } from '../types';
 import { CatalogService } from './catalogService';
+import { fetchSharedActivePromotions, fetchSharedRawStores } from './sharedCatalogCache';
 
 interface StoreVisitRecord {
   totalVisits: number;
@@ -139,24 +139,17 @@ export const TrendingService = {
       const storePromoMap: Record<string, string[]> = {};
 
       try {
-        const [storesRes, promosRes] = await Promise.all([
-          supabase
-            .from('stores')
-            .select('*')
-            .eq('store_type', domain)
-            .eq('is_active', true),
-          supabase
-            .from('promotions')
-            .select('store_id, title, subtitle')
-            .eq('is_active', true),
+        const [storesData, promosData] = await Promise.all([
+          fetchSharedRawStores(domain, forceFresh),
+          fetchSharedActivePromotions(forceFresh),
         ]);
 
-        if (!storesRes.error && storesRes.data && storesRes.data.length > 0) {
-          dbStores = storesRes.data;
+        if (storesData && storesData.length > 0) {
+          dbStores = storesData;
         }
 
-        if (promosRes.data && promosRes.data.length > 0) {
-          promosRes.data.forEach((p: any) => {
+        if (promosData && promosData.length > 0) {
+          promosData.forEach((p: any) => {
             if (!p.store_id) return;
             const label = p.title ? `${p.title.toUpperCase()} OFFER` : p.subtitle;
             if (label) {

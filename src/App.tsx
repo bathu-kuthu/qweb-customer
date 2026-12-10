@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { supabase } from './config/supabase';
 import { LanguageProvider } from './context/LanguageContext';
@@ -8,28 +8,48 @@ import { WishlistProvider } from './context/WishlistContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { DomainType, Store, Order } from './types';
 import { Navbar } from './components/Navbar';
-import { AuthModal } from './components/AuthModal';
 import { HomeView } from './components/Home/HomeView';
-import { TransportView } from './components/Transport/TransportView';
-import { FoodView } from './components/Food/FoodView';
-import { StoreMenuView } from './components/Food/StoreMenuView';
-import { GroceryView } from './components/Grocery/GroceryView';
-import { CartDrawer } from './components/Cart/CartDrawer';
-import { CartConflictModal } from './components/Cart/CartConflictModal';
-import { OrdersHistoryView } from './components/Orders/OrdersHistoryView';
-import { ActiveFoodOrderTracker } from './components/Orders/ActiveFoodOrderTracker';
-import { WishlistView } from './components/Wishlist/WishlistView';
-import { ProfileModal } from './components/Profile/ProfileModal';
-import { NotificationsModal } from './components/Notifications/NotificationsModal';
-import { ChatModal } from './components/Chat/ChatModal';
-import { TermsModal } from './components/Terms/TermsModal';
-import { OffersModal } from './components/Offers/OffersModal';
-import { LocationPickerModal } from './components/Location/LocationPickerModal';
 import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { CatalogService } from './services/catalogService';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { initializeAndPromptGoogleOneTap } from './utils/googleIdentity';
+
+const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
+const TransportView = lazy(() => import('./components/Transport/TransportView').then(m => ({ default: m.TransportView })));
+const FoodView = lazy(() => import('./components/Food/FoodView').then(m => ({ default: m.FoodView })));
+const StoreMenuView = lazy(() => import('./components/Food/StoreMenuView').then(m => ({ default: m.StoreMenuView })));
+const GroceryView = lazy(() => import('./components/Grocery/GroceryView').then(m => ({ default: m.GroceryView })));
+const CartDrawer = lazy(() => import('./components/Cart/CartDrawer').then(m => ({ default: m.CartDrawer })));
+const CartConflictModal = lazy(() => import('./components/Cart/CartConflictModal').then(m => ({ default: m.CartConflictModal })));
+const OrdersHistoryView = lazy(() => import('./components/Orders/OrdersHistoryView').then(m => ({ default: m.OrdersHistoryView })));
+const ActiveFoodOrderTracker = lazy(() => import('./components/Orders/ActiveFoodOrderTracker').then(m => ({ default: m.ActiveFoodOrderTracker })));
+const WishlistView = lazy(() => import('./components/Wishlist/WishlistView').then(m => ({ default: m.WishlistView })));
+const ProfileModal = lazy(() => import('./components/Profile/ProfileModal').then(m => ({ default: m.ProfileModal })));
+const NotificationsModal = lazy(() => import('./components/Notifications/NotificationsModal').then(m => ({ default: m.NotificationsModal })));
+const ChatModal = lazy(() => import('./components/Chat/ChatModal').then(m => ({ default: m.ChatModal })));
+const TermsModal = lazy(() => import('./components/Terms/TermsModal').then(m => ({ default: m.TermsModal })));
+const OffersModal = lazy(() => import('./components/Offers/OffersModal').then(m => ({ default: m.OffersModal })));
+const LocationPickerModal = lazy(() => import('./components/Location/LocationPickerModal').then(m => ({ default: m.LocationPickerModal })));
+
+const ViewChunkFallback: React.FC = () => (
+  <div
+    style={{
+      minHeight: '55vh',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: '#7C008E',
+      fontSize: '14px',
+      fontWeight: 600,
+    }}
+    role="status"
+    aria-live="polite"
+  >
+    <Loader2 size={22} className="spin" aria-hidden="true" style={{ marginRight: 8 }} />
+    <span>Loading view...</span>
+  </div>
+);
 
 const DOMAIN_PATHS: Record<DomainType, string> = {
   home: '/',
@@ -86,7 +106,13 @@ function getInitialDomainFromPath(): DomainType {
 
 export function AppContent() {
   const { user, loading: authLoading, profileSyncing, signInWithGoogleIdToken } = useAuth();
-  const { isLocationModalOpen, setIsLocationModalOpen } = useCart();
+  const { isLocationModalOpen, setIsLocationModalOpen, isOpen: isCartOpen, conflictInfo } = useCart();
+  const [hasOpenedCart, setHasOpenedCart] = useState(false);
+  useEffect(() => {
+    if (isCartOpen && !hasOpenedCart) {
+      setHasOpenedCart(true);
+    }
+  }, [isCartOpen, hasOpenedCart]);
   const [domain, setDomain] = useState<DomainType>(getInitialDomainFromPath);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authToast, setAuthToast] = useState<{ message: string; kind: 'loading' | 'success' } | null>(null);
@@ -325,15 +351,29 @@ export function AppContent() {
       }, 120);
     };
 
+    let offsetRafId: number | null = null;
+    let lastNavH = -1;
+    let lastGroceryH = -1;
+
     const syncStickyOffsets = () => {
-      const navEl = document.querySelector('.unified-navbar-root') as HTMLElement | null;
-      if (navEl) {
-        rootEl.style.setProperty('--navbar-height', `${Math.round(navEl.getBoundingClientRect().height)}px`);
-      }
-      const gHeaderEl = document.querySelector('.grocery-top-header') as HTMLElement | null;
-      if (gHeaderEl) {
-        rootEl.style.setProperty('--grocery-header-height', `${Math.round(gHeaderEl.getBoundingClientRect().height)}px`);
-      }
+      if (offsetRafId !== null) return;
+      offsetRafId = window.requestAnimationFrame(() => {
+        offsetRafId = null;
+        // Read all measurements before writing CSS variables to prevent forced reflow
+        const navEl = document.querySelector('.unified-navbar-root') as HTMLElement | null;
+        const gHeaderEl = document.querySelector('.grocery-top-header') as HTMLElement | null;
+        const nextNavH = navEl ? Math.round(navEl.getBoundingClientRect().height) : -1;
+        const nextGroceryH = gHeaderEl ? Math.round(gHeaderEl.getBoundingClientRect().height) : -1;
+
+        if (nextNavH > 0 && nextNavH !== lastNavH) {
+          lastNavH = nextNavH;
+          rootEl.style.setProperty('--navbar-height', `${nextNavH}px`);
+        }
+        if (nextGroceryH > 0 && nextGroceryH !== lastGroceryH) {
+          lastGroceryH = nextGroceryH;
+          rootEl.style.setProperty('--grocery-header-height', `${nextGroceryH}px`);
+        }
+      });
     };
 
     syncViewportMetrics();
@@ -363,6 +403,7 @@ export function AppContent() {
 
     return () => {
       if (focusTimer) window.clearTimeout(focusTimer);
+      if (offsetRafId !== null) window.cancelAnimationFrame(offsetRafId);
       vv?.removeEventListener('resize', syncViewportMetrics);
       vv?.removeEventListener('scroll', syncViewportMetrics);
       window.removeEventListener('resize', syncViewportMetrics);
@@ -473,13 +514,15 @@ export function AppContent() {
       <main className="main-viewport">
         {/* If user is actively tracking an order */}
         {isViewingActiveOrder && activeOrder ? (
-          <ActiveFoodOrderTracker
-            order={activeOrder}
-            onBack={() => setIsViewingActiveOrder(false)}
-            onOpenSupport={() => setChatModalOpen(true)}
-          />
+          <Suspense fallback={<ViewChunkFallback />}>
+            <ActiveFoodOrderTracker
+              order={activeOrder}
+              onBack={() => setIsViewingActiveOrder(false)}
+              onOpenSupport={() => setChatModalOpen(true)}
+            />
+          </Suspense>
         ) : (
-          <>
+          <Suspense fallback={<ViewChunkFallback />}>
             {domain === 'home' && (
               <HomeView
                 setDomain={setDomain}
@@ -569,101 +612,135 @@ export function AppContent() {
                 openAuthModal={() => setAuthModalOpen(true)}
               />
             )}
-          </>
+          </Suspense>
         )}
       </main>
 
-      {/* Slide-over Cart Drawer */}
-      <CartDrawer
-        openAuthModal={() => setAuthModalOpen(true)}
-        onOrderPlaced={handleOrderPlaced}
-        onOpenOffers={() => handleOpenOffers('all')}
-      />
+      {/* Slide-over Cart Drawer (lazy loaded once opened) */}
+      {(isCartOpen || hasOpenedCart) && (
+        <Suspense fallback={null}>
+          <CartDrawer
+            openAuthModal={() => setAuthModalOpen(true)}
+            onOrderPlaced={handleOrderPlaced}
+            onOpenOffers={() => handleOpenOffers('all')}
+          />
+        </Suspense>
+      )}
 
       {/* Single Store Conflict Confirmation Dialog */}
-      <CartConflictModal />
+      {conflictInfo?.isOpen && (
+        <Suspense fallback={null}>
+          <CartConflictModal />
+        </Suspense>
+      )}
 
-      {/* Modals */}
-      <AuthModal
-        isOpen={authModalOpen || needsPhoneCompletion}
-        requirePhoneCompletion={needsPhoneCompletion}
-        onClose={() => {
-          if (!needsPhoneCompletion) setAuthModalOpen(false);
-        }}
-      />
+      {/* Modals (deferred until opened) */}
+      {(authModalOpen || needsPhoneCompletion) && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen || needsPhoneCompletion}
+            requirePhoneCompletion={needsPhoneCompletion}
+            onClose={() => {
+              if (!needsPhoneCompletion) setAuthModalOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ProfileModal
-        isOpen={profileModalOpen}
-        onClose={() => setProfileModalOpen(false)}
-        onOpenChat={() => {
-          setProfileModalOpen(false);
-          setChatModalOpen(true);
-        }}
-        onOpenTerms={() => {
-          setProfileModalOpen(false);
-          setTermsModalOpen(true);
-        }}
-        onViewOrderDetails={(_orderId) => {
-          setProfileModalOpen(false);
-          setDomain('orders');
-        }}
-      />
+      {profileModalOpen && (
+        <Suspense fallback={null}>
+          <ProfileModal
+            isOpen={profileModalOpen}
+            onClose={() => setProfileModalOpen(false)}
+            onOpenChat={() => {
+              setProfileModalOpen(false);
+              setChatModalOpen(true);
+            }}
+            onOpenTerms={() => {
+              setProfileModalOpen(false);
+              setTermsModalOpen(true);
+            }}
+            onViewOrderDetails={(_orderId) => {
+              setProfileModalOpen(false);
+              setDomain('orders');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <NotificationsModal
-        isOpen={notificationsModalOpen}
-        onClose={() => setNotificationsModalOpen(false)}
-        openAuthModal={() => setAuthModalOpen(true)}
-        onNavigatePromo={(dom) => {
-          setActiveStoreForMenu(null);
-          setIsViewingActiveOrder(false);
-          const mapped: DomainType =
-            dom === 'taxi'
-              ? 'transport'
-              : dom === 'retail' || dom === 'shops'
-              ? 'grocery'
-              : (['home', 'transport', 'food', 'grocery', 'orders', 'wishlist'].includes(dom)
-                  ? (dom as DomainType)
-                  : 'home');
-          setDomain(mapped);
-        }}
-      />
+      {notificationsModalOpen && (
+        <Suspense fallback={null}>
+          <NotificationsModal
+            isOpen={notificationsModalOpen}
+            onClose={() => setNotificationsModalOpen(false)}
+            openAuthModal={() => setAuthModalOpen(true)}
+            onNavigatePromo={(dom) => {
+              setActiveStoreForMenu(null);
+              setIsViewingActiveOrder(false);
+              const mapped: DomainType =
+                dom === 'taxi'
+                  ? 'transport'
+                  : dom === 'retail' || dom === 'shops'
+                  ? 'grocery'
+                  : (['home', 'transport', 'food', 'grocery', 'orders', 'wishlist'].includes(dom)
+                      ? (dom as DomainType)
+                      : 'home');
+              setDomain(mapped);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ChatModal
-        isOpen={chatModalOpen}
-        onClose={() => setChatModalOpen(false)}
-        onSelectStore={handleSelectStore}
-        onTrackRide={() => {
-          setChatModalOpen(false);
-          setIsViewingActiveOrder(false);
-          setActiveStoreForMenu(null);
-          setDomain('transport');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        openAuthModal={() => setAuthModalOpen(true)}
-      />
+      {chatModalOpen && (
+        <Suspense fallback={null}>
+          <ChatModal
+            isOpen={chatModalOpen}
+            onClose={() => setChatModalOpen(false)}
+            onSelectStore={handleSelectStore}
+            onTrackRide={() => {
+              setChatModalOpen(false);
+              setIsViewingActiveOrder(false);
+              setActiveStoreForMenu(null);
+              setDomain('transport');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            openAuthModal={() => setAuthModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
-      <TermsModal
-        isOpen={termsModalOpen}
-        onClose={() => setTermsModalOpen(false)}
-      />
+      {termsModalOpen && (
+        <Suspense fallback={null}>
+          <TermsModal
+            isOpen={termsModalOpen}
+            onClose={() => setTermsModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {offersModalOpen && (
-        <OffersModal
-          key={offersModalDomain}
-          isOpen={offersModalOpen}
-          onClose={() => setOffersModalOpen(false)}
-          initialDomain={offersModalDomain}
-          onSelectStore={handleSelectStore}
-          onNavigateDomain={(d) => setDomain(d)}
-        />
+        <Suspense fallback={null}>
+          <OffersModal
+            key={offersModalDomain}
+            isOpen={offersModalOpen}
+            onClose={() => setOffersModalOpen(false)}
+            initialDomain={offersModalDomain}
+            onSelectStore={handleSelectStore}
+            onNavigateDomain={(d) => setDomain(d)}
+          />
+        </Suspense>
       )}
 
       {/* Universal Ola Maps Delivery Location & Address Selection Modal */}
-      <LocationPickerModal
-        isOpen={isLocationModalOpen}
-        onClose={() => setIsLocationModalOpen(false)}
-        openAuthModal={() => setAuthModalOpen(true)}
-      />
+      {isLocationModalOpen && (
+        <Suspense fallback={null}>
+          <LocationPickerModal
+            isOpen={isLocationModalOpen}
+            onClose={() => setIsLocationModalOpen(false)}
+            openAuthModal={() => setAuthModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {(domain !== 'transport' || isViewingActiveOrder) && <Footer />}
 
