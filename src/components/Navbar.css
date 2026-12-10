@@ -309,6 +309,42 @@
   color: #9E00B5;
 }
 
+/* Wishlist Heart Icon beside Cart */
+.unified-wishlist-btn {
+  position: relative;
+}
+
+.unified-wishlist-btn.has-items {
+  border-color: rgba(158, 0, 181, 0.35);
+  background: #FBF0FD;
+  color: #9E00B5;
+}
+
+.unified-wishlist-btn.active {
+  border-color: #9E00B5;
+  background: #F3DDF9;
+  color: #7C008E;
+  box-shadow: 0 2px 10px rgba(158, 0, 181, 0.22);
+}
+
+.unified-wishlist-count-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1.5px solid #FFFFFF;
+}
+
 /* Cart Button */
 .unified-cart-btn {
   position: relative;
@@ -350,6 +386,170 @@
   align-items: center;
   justify-content: center;
   padding: 0 4px;
+}
+
+/* Profile Dropdown & Menu */
+.unified-profile-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.unified-profile-chevron {
+  display: none;
+  color: #6B7280;
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+
+.unified-profile-chevron.rotated {
+  transform: rotate(180deg);
+}
+
+@media (min-width: 768px) {
+  .unified-profile-chevron {
+    display: inline-flex;
+  }
+}
+
+.unified-profile-menu-btn.open {
+  border-color: #9E00B5;
+  background: #FBF0FD;
+}
+
+.unified-profile-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 248px;
+  max-width: calc(100vw - 24px);
+  background: #FFFFFF;
+  border-radius: 16px;
+  border: 1px solid rgba(158, 0, 181, 0.14);
+  box-shadow: 0 16px 40px rgba(27, 27, 32, 0.14), 0 4px 12px rgba(158, 0, 181, 0.08);
+  padding: 8px;
+  z-index: 1200;
+  animation: qDropIn 0.14s ease-out;
+}
+
+@keyframes qDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.profile-dropdown-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+}
+
+.profile-dropdown-avatar-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #9E00B5 0%, #7C008E 100%);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.profile-dropdown-avatar-sm img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-dropdown-user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-dropdown-user-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-dropdown-user-sub {
+  font-size: 11.5px;
+  color: #6B7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-dropdown-divider {
+  height: 1px;
+  background: #F1F5F9;
+  margin: 6px 4px;
+}
+
+.profile-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: #1F2937;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.profile-dropdown-item:hover {
+  background: #FBF0FD;
+  color: #7C008E;
+}
+
+.profile-dropdown-item.active {
+  background: linear-gradient(135deg, rgba(158, 0, 181, 0.12) 0%, rgba(124, 0, 142, 0.1) 100%);
+  color: #7C008E;
+  font-weight: 700;
+}
+
+.profile-dropdown-item.danger {
+  color: #DC2626;
+}
+
+.profile-dropdown-item.danger:hover {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.profile-dropdown-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: #9E00B5;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Profile / Sign In */
@@ -533,15 +733,15 @@
 
   .unified-location-capsule {
     padding: 4px 7px;
-    max-width: 112px;
+    max-width: 96px;
     min-width: 0;
-    flex: 0 1 112px;
+    flex: 0 1 96px;
     gap: 4px;
     overflow: hidden;
   }
 
   .unified-location-address {
-    max-width: 72px;
+    max-width: 58px;
     font-size: 11px;
   }
 

@@ -43,13 +43,32 @@ export const OfferService = {
   getCachedOffers(domain: 'food' | 'grocery' | 'all' = 'all'): OfferItem[] {
     const mem = _offersCache.get(domain);
     if (mem && mem.data.length > 0) return mem.data;
-    try {
-      const raw = sessionStorage.getItem(`qkr_cache_offers_${domain}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed?.data)) return parsed.data;
+    if (domain !== 'all') {
+      const memAll = _offersCache.get('all');
+      if (memAll && memAll.data.length > 0) {
+        return memAll.data.filter(o => o.domain === domain || o.domain === 'all');
       }
-    } catch {}
+    }
+    const keysToTry = domain === 'all' ? ['qkr_cache_offers_all'] : [`qkr_cache_offers_${domain}`, 'qkr_cache_offers_all'];
+    for (const key of keysToTry) {
+      for (const storage of [
+        typeof localStorage !== 'undefined' ? localStorage : null,
+        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+      ]) {
+        try {
+          const raw = storage?.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed?.data) && Date.now() - (parsed.ts || 0) < 1_800_000) {
+              const list = parsed.data as OfferItem[];
+              return key === 'qkr_cache_offers_all' && domain !== 'all'
+                ? list.filter(o => o.domain === domain || o.domain === 'all')
+                : list;
+            }
+          }
+        } catch {}
+      }
+    }
     return [];
   },
 
@@ -58,9 +77,31 @@ export const OfferService = {
    * with linked restaurant branding and background images.
    */
   async getActiveOffers(domain: 'food' | 'grocery' | 'all' = 'all', forceFresh = false): Promise<OfferItem[]> {
+    if (domain !== 'all') {
+      const allOffers = await this.getActiveOffers('all', forceFresh);
+      return allOffers.filter(o => o.domain === domain || o.domain === 'all');
+    }
+
     const cached = _offersCache.get(domain);
     if (!forceFresh && cached && Date.now() - cached.ts < OFFERS_CACHE_TTL_MS) {
       return cached.data;
+    }
+
+    if (!forceFresh) {
+      const keysToTry = ['qkr_cache_offers_all'];
+      for (const key of keysToTry) {
+        try {
+          const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed?.data) && Date.now() - (parsed.ts || 0) < OFFERS_CACHE_TTL_MS) {
+              const list = parsed.data as OfferItem[];
+              _offersCache.set('all', { data: list, ts: parsed.ts });
+              return list;
+            }
+          }
+        } catch {}
+      }
     }
 
     if (!forceFresh && _inFlightOffers.has(domain)) {
@@ -153,14 +194,32 @@ export const OfferService = {
       >();
 
       if (storeIds.size > 0) {
-        const { data: storesData } = await supabase
-          .from('stores')
-          .select('id, name, image_url, is_active, store_type')
-          .in('id', Array.from(storeIds));
+        const cachedAllStores = [
+          ...CatalogService.getCachedStores('food'),
+          ...CatalogService.getCachedStores('grocery'),
+        ];
+        for (const s of cachedAllStores) {
+          if (storeIds.has(s.id)) {
+            storeLookup.set(s.id, {
+              id: s.id,
+              name: s.name,
+              image_url: s.imageUrl || null,
+              is_active: s.isActive !== false,
+              store_type: s.category || 'food',
+            });
+          }
+        }
+        const missingIds = Array.from(storeIds).filter(id => !storeLookup.has(id));
+        if (missingIds.length > 0) {
+          const { data: storesData } = await supabase
+            .from('stores')
+            .select('id, name, image_url, is_active, store_type')
+            .in('id', missingIds);
 
-        (storesData || []).forEach((s: any) => {
-          storeLookup.set(s.id, s);
-        });
+          (storesData || []).forEach((s: any) => {
+            storeLookup.set(s.id, s);
+          });
+        }
       }
 
       const items: OfferItem[] = [];
@@ -340,9 +399,14 @@ export const OfferService = {
         });
       }
 
-      _offersCache.set(domain, { data: items, ts: Date.now() });
+      const now = Date.now();
+      _offersCache.set(domain, { data: items, ts: now });
+      const serialized = JSON.stringify({ data: items, ts: now });
       try {
-        sessionStorage.setItem(`qkr_cache_offers_${domain}`, JSON.stringify({ data: items, ts: Date.now() }));
+        localStorage.setItem(`qkr_cache_offers_${domain}`, serialized);
+      } catch {}
+      try {
+        sessionStorage.setItem(`qkr_cache_offers_${domain}`, serialized);
       } catch {}
       return items;
     } catch (err: any) {
@@ -355,6 +419,20 @@ export const OfferService = {
 
     _inFlightOffers.set(domain, promise);
     return promise;
+  },
+
+  invalidateOffersCache(): void {
+    _offersCache.clear();
+    for (const k of ['qkr_cache_offers_all', 'qkr_cache_offers_food', 'qkr_cache_offers_grocery']) {
+      for (const storage of [
+        typeof localStorage !== 'undefined' ? localStorage : null,
+        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+      ]) {
+        try {
+          storage?.removeItem(k);
+        } catch {}
+      }
+    }
   },
 
   /**

@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase';
+import { getAppConfig } from '../config/appConfig';
 import { CatalogItem, DeliveryFeeConfig, LocationPoint, Poi, Store, Vehicle } from '../types';
 import { CatalogService } from './catalogService';
 import { olaMapsService } from './olaMapsService';
@@ -325,7 +326,7 @@ export const LOCAL_LANDMARK_RE =
 const EXTERNAL_TOWN_RE =
   /\b(sathyamangalam|sathy|annur|avinashi|gobichettipalayam|gobi|mettupalayam|bhavanisagar|bannari|sirumugai|karumathampatti|coimbatore|kovai|erode|tiruppur|tirupur|pollachi|salem|ooty|kotagiri|coonoor|gandhipuram|saravanampatti|sulur|palladam|perundurai|nambiyur|anthiyur|tamil\s*nadu)\b/i;
 
-let _edgeFunctionDisabled = import.meta.env.VITE_ENABLE_AI_EDGE_FUNCTION !== 'true';
+let _edgeFunctionDisabled = !getAppConfig().enableAiEdgeFunction;
 
 function normalizeText(s: string): string {
   return s

@@ -61,7 +61,7 @@ interface CartContextType {
   requireDeliveryAddress: () => boolean;
   savedAddresses: FoodAddress[];
   loadingAddresses: boolean;
-  refreshSavedAddresses: () => Promise<FoodAddress[]>;
+  refreshSavedAddresses: (force?: boolean) => Promise<FoodAddress[]>;
   customerPhone: string;
   setCustomerPhone: (phone: string) => void;
   secondaryPhone: string;
@@ -235,6 +235,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return '';
     }
   });
+  const customerPhoneRef = useRef(customerPhone);
+  customerPhoneRef.current = customerPhone;
+  const savedAddressesRef = useRef<FoodAddress[]>(savedAddresses);
+  savedAddressesRef.current = savedAddresses;
+  const addressFetchInFlightRef = useRef<Promise<FoodAddress[]> | null>(null);
+  const lastAddressSyncRef = useRef<{ userId: string; ts: number }>({ userId: '', ts: 0 });
 
   const [secondaryPhone, setSecondaryPhoneState] = useState<string>(() => {
     try {
@@ -294,13 +300,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Sync items & prune stores that no longer have items
   useEffect(() => {
-    localStorage.setItem('quickora_web_cart', JSON.stringify(items));
+    try {
+      localStorage.setItem('quickora_web_cart', JSON.stringify(items));
+    } catch {}
     if (items.length === 0) {
       setStores([]);
-      localStorage.removeItem('quickora_web_cart_stores');
-      localStorage.removeItem('quickora_web_cart_store');
       setAppliedCoupon(null);
-      localStorage.removeItem('quickora_web_applied_coupon');
+      try {
+        localStorage.removeItem('quickora_web_cart_stores');
+        localStorage.removeItem('quickora_web_cart_store');
+        localStorage.removeItem('quickora_web_applied_coupon');
+      } catch {}
       return;
     }
 
@@ -328,8 +338,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (stores.length > 0) {
-      localStorage.setItem('quickora_web_cart_stores', JSON.stringify(stores));
-      localStorage.setItem('quickora_web_cart_store', JSON.stringify(stores[0]));
+      try {
+        localStorage.setItem('quickora_web_cart_stores', JSON.stringify(stores));
+        localStorage.setItem('quickora_web_cart_store', JSON.stringify(stores[0]));
+      } catch {}
     }
   }, [stores]);
 
@@ -378,65 +390,89 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   }, [hasConfirmedAddress]);
 
-  const refreshSavedAddresses = useCallback(async (): Promise<FoodAddress[]> => {
+  const refreshSavedAddresses = useCallback(async (force = true): Promise<FoodAddress[]> => {
     if (!user?.id) {
       setSavedAddresses([]);
       setDeliveryLocation(UNSELECTED_LOCATION);
+      lastAddressSyncRef.current = { userId: '', ts: 0 };
       return [];
     }
+
+    if (
+      !force &&
+      lastAddressSyncRef.current.userId === user.id &&
+      Date.now() - lastAddressSyncRef.current.ts < 30_000 &&
+      savedAddressesRef.current.length > 0
+    ) {
+      return savedAddressesRef.current;
+    }
+
+    if (addressFetchInFlightRef.current) {
+      return addressFetchInFlightRef.current;
+    }
+
     setLoadingAddresses(true);
-    try {
-      const list = await AddressService.list(true);
-      setSavedAddresses(list);
-      if (list.length === 0) {
-        setDeliveryLocation(UNSELECTED_LOCATION);
+    const task = (async () => {
+      try {
+        const list = await AddressService.list(true);
+        lastAddressSyncRef.current = { userId: user.id, ts: Date.now() };
+        setSavedAddresses(list);
+        if (list.length === 0) {
+          setDeliveryLocation(UNSELECTED_LOCATION);
+          return [];
+        }
+        setDeliveryLocation((prev) => {
+          const matched = prev?.addressId ? list.find((a) => a.id === prev.addressId) : undefined;
+          const chosen = matched || list.find((a) => a.is_default) || list[0];
+          const formatted = formatFoodAddress(chosen);
+          return {
+            lat: chosen.lat,
+            lng: chosen.lng,
+            address: formatted,
+            label: chosen.label || 'Home',
+            addressId: chosen.id,
+            recipientName: chosen.name,
+            primaryPhone: chosen.phone,
+            secondary_phone: chosen.secondary_phone || undefined,
+            secondaryPhone: chosen.secondary_phone || undefined,
+            doorFlat: chosen.door_flat,
+            street: chosen.street,
+            landmark: chosen.landmark || undefined,
+          };
+        });
+        const firstPhoneSource = list.find((a) => a.is_default) || list[0];
+        if (!customerPhoneRef.current && firstPhoneSource?.phone) {
+          const clean = firstPhoneSource.phone.replace(/\D/g, '').slice(-10);
+          if (clean.length === 10) setCustomerPhone(clean);
+        }
+        if (firstPhoneSource?.secondary_phone) {
+          const cleanSec = firstPhoneSource.secondary_phone.replace(/\D/g, '').slice(-10);
+          if (cleanSec.length === 10) setSecondaryPhone(cleanSec);
+        }
+        return list;
+      } catch {
         return [];
+      } finally {
+        addressFetchInFlightRef.current = null;
+        setLoadingAddresses(false);
       }
-      setDeliveryLocation((prev) => {
-        const matched = prev?.addressId ? list.find((a) => a.id === prev.addressId) : undefined;
-        const chosen = matched || list.find((a) => a.is_default) || list[0];
-        const formatted = formatFoodAddress(chosen);
-        return {
-          lat: chosen.lat,
-          lng: chosen.lng,
-          address: formatted,
-          label: chosen.label || 'Home',
-          addressId: chosen.id,
-          recipientName: chosen.name,
-          primaryPhone: chosen.phone,
-          secondaryPhone: chosen.secondary_phone || undefined,
-          doorFlat: chosen.door_flat,
-          street: chosen.street,
-          landmark: chosen.landmark || undefined,
-        };
-      });
-      const firstPhoneSource = list.find((a) => a.is_default) || list[0];
-      if (!customerPhone && firstPhoneSource?.phone) {
-        const clean = firstPhoneSource.phone.replace(/\D/g, '').slice(-10);
-        if (clean.length === 10) setCustomerPhone(clean);
-      }
-      if (firstPhoneSource?.secondary_phone) {
-        const cleanSec = firstPhoneSource.secondary_phone.replace(/\D/g, '').slice(-10);
-        if (cleanSec.length === 10) setSecondaryPhone(cleanSec);
-      }
-      return list;
-    } catch {
-      return [];
-    } finally {
-      setLoadingAddresses(false);
-    }
-  }, [user?.id, customerPhone, setCustomerPhone, setSecondaryPhone]);
+    })();
+
+    addressFetchInFlightRef.current = task;
+    return task;
+  }, [user?.id, setCustomerPhone, setSecondaryPhone]);
 
   useEffect(() => {
     if (!user?.id) {
       setSavedAddresses([]);
       setDeliveryLocation(UNSELECTED_LOCATION);
+      lastAddressSyncRef.current = { userId: '', ts: 0 };
       try {
         localStorage.removeItem('quickora_web_delivery_location');
       } catch {}
       return;
     }
-    refreshSavedAddresses();
+    refreshSavedAddresses(false);
   }, [user?.id, refreshSavedAddresses]);
 
   const addItem = (

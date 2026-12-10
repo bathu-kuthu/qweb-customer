@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { supabase } from '../../config/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useCart } from '../../context/CartContext';
 import { RideService } from '../../services/rideService';
 import { CatalogService } from '../../services/catalogService';
-import { mountGoogleSignInButton } from '../../utils/googleIdentity';
 import { Ride, Order } from '../../types';
 import {
   Clock,
@@ -37,10 +38,10 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   onTrackRide,
   onExploreStores,
 }) => {
-  const { user, signInWithGoogleIdToken } = useAuth();
+  const { user } = useAuth();
   const { lang } = useLanguage();
-  const googleOrdersSlotRef = useRef<HTMLDivElement | null>(null);
-  const [googleSlotReady, setGoogleSlotReady] = useState(false);
+  const { addItem, setIsOpen: setCartOpen } = useCart();
+  const ORDERS_PAGE_SIZE = 20;
 
   // Top Domain Toggle: 'food_orders' | 'rides'
   const [domainMode, setDomainMode] = useState<'food_orders' | 'rides'>('food_orders');
@@ -51,14 +52,31 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   // Status Tabs matching Android: 'Active' | 'Completed' | 'Cancelled'
   const [activeTab, setActiveTab] = useState<'Active' | 'Completed' | 'Cancelled'>('Active');
 
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<Order[]>(() => {
+    if (!user?.id) return [];
+    try {
+      const raw = localStorage.getItem(`qkr_cache_orders_${user.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data)) return parsed.data;
+      }
+    } catch {}
+    return [];
+  });
   const [rides, setRides] = useState<Ride[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => orders.length === 0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [trackingOrder, setTrackingOrder] = useState<Order | null>(null);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user?.id) {
+      setOrders([]);
+      setRides([]);
+      setHasMoreOrders(false);
       setLoading(false);
       setRefreshing(false);
       return;
@@ -66,11 +84,15 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
 
     try {
       const [userOrders, userRides] = await Promise.all([
-        CatalogService.getUserOrders(user.id),
+        CatalogService.getUserOrders(user.id, ORDERS_PAGE_SIZE, 0),
         RideService.getUserRides(user.id),
       ]);
       setOrders(userOrders);
+      setHasMoreOrders(userOrders.length >= ORDERS_PAGE_SIZE);
       setRides(userRides);
+      try {
+        localStorage.setItem(`qkr_cache_orders_${user.id}`, JSON.stringify({ data: userOrders, ts: Date.now() }));
+      } catch {}
 
       if (initialTrackingOrderId) {
         const found = userOrders.find((o) => o.id === initialTrackingOrderId);
@@ -84,35 +106,89 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
     }
   }, [user?.id, initialTrackingOrderId]);
 
+  const handleLoadMore = async () => {
+    if (!user?.id || loadingMore || !hasMoreOrders) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = await CatalogService.getUserOrders(user.id, ORDERS_PAGE_SIZE, orders.length);
+      if (nextPage.length > 0) {
+        setOrders((prev) => {
+          const seen = new Set(prev.map((o) => o.id));
+          return [...prev, ...nextPage.filter((o) => !seen.has(o.id))];
+        });
+      }
+      setHasMoreOrders(nextPage.length >= ORDERS_PAGE_SIZE);
+    } catch {
+      // ignore load-more failure safely
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleReorder = async (order: Order) => {
+    if (reorderingId) return;
+    setReorderingId(order.id);
+    setActionMessage(null);
+    try {
+      const res = await CatalogService.prepareReorder(order);
+      if (!res.success || !res.store || !res.matched) {
+        setActionMessage(res.message || 'Unable to reorder right now.');
+        return;
+      }
+      const dom: 'food' | 'grocery' = res.store.category === 'grocery' ? 'grocery' : 'food';
+      for (const entry of res.matched) {
+        addItem(
+          entry.item,
+          res.store.name,
+          dom,
+          {
+            id: res.store.id,
+            name: res.store.name,
+            minOrder: res.store.minOrder,
+            latitude: res.store.latitude,
+            longitude: res.store.longitude,
+            address: res.store.address,
+          },
+          entry.quantity
+        );
+      }
+      if (res.skippedCount && res.skippedCount > 0) {
+        setActionMessage(`${res.matched.length} item(s) added to cart (${res.skippedCount} unavailable skipped).`);
+      }
+      setCartOpen(true);
+    } finally {
+      setReorderingId(null);
+    }
+  };
+
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (user || !googleOrdersSlotRef.current) {
-      setGoogleSlotReady(false);
-      return;
-    }
-    let cancelled = false;
-    const container = googleOrdersSlotRef.current;
-    void mountGoogleSignInButton(container, {
-      width: Math.min(320, Math.max(250, (container.parentElement?.clientWidth || 320) - 8)),
-      theme: 'filled_blue',
-      promptOneTap: false,
-      onCredential: async (credential, nonce) => {
-        if (cancelled) return;
-        await signInWithGoogleIdToken(credential, nonce);
-      },
-      onUnavailable: () => {
-        if (!cancelled) setGoogleSlotReady(false);
-      },
-    }).then((ok) => {
-      if (!cancelled && ok) setGoogleSlotReady(true);
-    });
+    if (!user?.id) return;
+    const channel = supabase
+      .channel(`orders_history_sync_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        () => {
+          void loadData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rides', filter: `user_id=eq.${user.id}` },
+        () => {
+          void loadData();
+        }
+      )
+      .subscribe();
+
     return () => {
-      cancelled = true;
+      void supabase.removeChannel(channel);
     };
-  }, [user, signInWithGoogleIdToken]);
+  }, [user?.id, loadData]);
 
 
   // Filtered orders matching Android filteredOrders logic
@@ -121,7 +197,7 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
       // 1. Status Filter
       let statusMatch = false;
       if (activeTab === 'Active') {
-        statusMatch = ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'on_way'].includes(o.status) && o.payment_status !== 'failed';
+        statusMatch = ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'on_way'].includes(o.status) && o.payment_status !== 'failed';
       } else if (activeTab === 'Completed') {
         statusMatch = o.status === 'delivered';
       } else if (activeTab === 'Cancelled') {
@@ -142,9 +218,25 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   }, [orders, activeTab, categoryFilter]);
 
   const getStatusBadge = (status: string) => {
-    if (status === 'delivered') return { text: lang === 'ta' ? 'முடிவடைந்தது' : 'Completed', color: '#7C008E', bg: '#FBF0FD' };
-    if (status === 'cancelled') return { text: lang === 'ta' ? 'ரத்து செய்யப்பட்டது' : 'Cancelled', color: '#EF4444', bg: '#FEE2E2' };
-    return { text: lang === 'ta' ? 'நேரலை ஆர்டர்' : 'Active Order', color: '#9E00B5', bg: '#FBF0FD' };
+    switch ((status || '').toLowerCase()) {
+      case 'pending':
+        return { text: lang === 'ta' ? 'நிலுவையில்' : 'Pending', color: '#B45309', bg: '#FEF3C7' };
+      case 'confirmed':
+        return { text: lang === 'ta' ? 'உறுதி செய்யப்பட்டது' : 'Confirmed', color: '#7C008E', bg: '#FBF0FD' };
+      case 'preparing':
+        return { text: lang === 'ta' ? 'தயாராகிறது' : 'Preparing', color: '#9E00B5', bg: '#FBF0FD' };
+      case 'ready':
+        return { text: lang === 'ta' ? 'தயார்' : 'Ready', color: '#047857', bg: '#D1FAE5' };
+      case 'out_for_delivery':
+      case 'on_way':
+        return { text: lang === 'ta' ? 'வழியில் உள்ளது' : 'Out for Delivery', color: '#1D4ED8', bg: '#DBEAFE' };
+      case 'delivered':
+        return { text: lang === 'ta' ? 'டெலிவரி ஆனது' : 'Delivered', color: '#15803D', bg: '#DCFCE7' };
+      case 'cancelled':
+        return { text: lang === 'ta' ? 'ரத்து செய்யப்பட்டது' : 'Cancelled', color: '#DC2626', bg: '#FEE2E2' };
+      default:
+        return { text: status || 'Pending', color: '#9E00B5', bg: '#FBF0FD' };
+    }
   };
 
   if (!user) {
@@ -161,17 +253,8 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
               : 'Track live deliveries, receipts, and ride bookings synced to your Quickora account.'}
           </p>
 
-          <div
-            ref={googleOrdersSlotRef}
-            className={googleSlotReady ? 'orders-google-slot' : 'hidden'}
-          />
-
           <button type="button" className="orders-login-btn" onClick={openAuthModal}>
-            {googleSlotReady
-              ? lang === 'ta'
-                ? 'மின்னஞ்சல் மூலம் உள்நுழைக'
-                : 'Sign In with Email'
-              : lang === 'ta'
+            {lang === 'ta'
               ? 'Google / மின்னஞ்சலில் உள்நுழைக'
               : 'Continue with Google or Email'}
           </button>
@@ -463,21 +546,63 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
                             </button>
                           </>
                         ) : (
-                          <button
-                            className="order-btn-primary full-width"
-                            onClick={() => setTrackingOrder(item)}
-                          >
-                            {lang === 'ta' ? 'விவரங்களைக் காண்க' : 'View Details'}
-                            <ArrowRight size={14} />
-                          </button>
+                          <>
+                            <button
+                              className="order-btn-secondary"
+                              onClick={() => setTrackingOrder(item)}
+                            >
+                              {lang === 'ta' ? 'விவரங்களைக் காண்க' : 'View Details'}
+                            </button>
+                            <button
+                              className="order-btn-primary"
+                              disabled={reorderingId === item.id}
+                              onClick={() => void handleReorder(item)}
+                            >
+                              <RotateCcw size={14} />
+                              <span>
+                                {reorderingId === item.id
+                                  ? lang === 'ta' ? 'சேர்க்கிறது...' : 'Adding...'
+                                  : lang === 'ta' ? 'மீண்டும் ஆர்டர்' : 'Reorder'}
+                              </span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
                   );
                 })}
+                {hasMoreOrders && (
+                  <button
+                    type="button"
+                    className="order-btn-secondary"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: '6px' }}
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore
+                      ? lang === 'ta' ? 'மேலும் ஏற்றுகிறது...' : 'Loading more...'
+                      : lang === 'ta' ? 'மேலும் ஆர்டர்களைக் காண்க' : 'Load More Orders'}
+                  </button>
+                )}
               </div>
             )}
           </div>
+          {actionMessage && (
+            <div
+              role="status"
+              style={{
+                margin: '10px 16px 0',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                background: '#FEF3C7',
+                color: '#92400E',
+                fontSize: '13px',
+                fontWeight: 600,
+              }}
+            >
+              {actionMessage}
+            </div>
+          )}
         </>
       )}
 

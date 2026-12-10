@@ -228,15 +228,38 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   // Inline Quickora Map Pin Picker target ('pickup' | 'drop' | null)
   const [mapPickerTarget, setMapPickerTarget] = useState<'pickup' | 'drop' | null>(null);
 
-  const [messages, setMessages] = useState<AiChatMessage[]>([]);
+  const readStoredMessagesForUser = (uidKey?: string | null): AiChatMessage[] => {
+    if (!uidKey) return [];
+    try {
+      const raw = localStorage.getItem(`quickora_ai_history_${uidKey}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.slice(-40);
+        }
+      }
+    } catch {
+      // ignore storage read errors
+    }
+    return [];
+  };
+
+  const [messages, setMessages] = useState<AiChatMessage[]>(() => {
+    const stored = readStoredMessagesForUser(user?.id);
+    return stored.length > 0 ? stored : [];
+  });
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [bookingMessageId, setBookingMessageId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initLoading, setInitLoading] = useState(false);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const activeHistoryUidRef = useRef<string | null>(null);
+  const initInFlightRef = useRef(false);
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -257,23 +280,86 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     timestamp: nowLabel(),
   });
 
+  // Scope AI conversation state & history strictly to the authenticated user (no cross-user leakage)
   useEffect(() => {
-    if (!isOpen) return;
-
-    if (messages.length === 0) {
-      setMessages([createWelcomeMessage(aiLang)]);
+    const uidKey = user?.id || null;
+    if (!uidKey) {
+      activeHistoryUidRef.current = null;
+      setMessages([]);
+      setAwaitingField(null);
+      setRidePickup(null);
+      setRideDrop(null);
+      setPreferredVehicleId(null);
+      setMapPickerTarget(null);
+      return;
     }
 
-    if (!catalogLoaded) {
-      Promise.all([CatalogService.fetchLiveStores(), CatalogService.fetchLiveItems()])
-        .then(([storesData, itemsData]) => {
-          setLiveStores(storesData);
-          setLiveItems(itemsData);
-          setCatalogLoaded(true);
+    if (activeHistoryUidRef.current === uidKey) return;
+    activeHistoryUidRef.current = uidKey;
+
+    const stored = readStoredMessagesForUser(uidKey);
+    if (stored.length > 0) {
+      setMessages(stored);
+      return;
+    }
+    setMessages([createWelcomeMessage(aiLang)]);
+  }, [user?.id]);
+
+  // Persist current authenticated user's AI conversation history
+  useEffect(() => {
+    if (!user?.id || messages.length === 0) return;
+    try {
+      localStorage.setItem(`quickora_ai_history_${user.id}`, JSON.stringify(messages.slice(-40)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [user?.id, messages]);
+
+  const loadAiCatalog = async (forceFresh = false) => {
+    if (initInFlightRef.current) return;
+    initInFlightRef.current = true;
+    setInitLoading(true);
+    setInitError(null);
+    try {
+      const [storesData, itemsData] = await Promise.all([
+        CatalogService.fetchLiveStores(undefined, undefined, undefined, forceFresh),
+        CatalogService.fetchLiveItems(undefined, undefined, forceFresh),
+      ]);
+      if (storesData.length === 0 && itemsData.length === 0) {
+        throw new Error('AI_CATALOG_UNAVAILABLE');
+      }
+      setLiveStores(storesData);
+      setLiveItems(itemsData);
+      setCatalogLoaded(true);
+    } catch {
+      setInitError(
+        pickCopy(aiLang, {
+          tanglish: 'Quickora AI data load aagala. Retry pannunga.',
+          ta: 'Quickora AI தரவை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+          en: 'Unable to load Quickora AI services right now. Please retry.',
         })
-        .catch(() => setCatalogLoaded(true));
+      );
+    } finally {
+      initInFlightRef.current = false;
+      setInitLoading(false);
     }
-  }, [isOpen]);
+  };
+
+  useEffect(() => {
+    if (!isOpen || !user?.id) return;
+
+    if (!catalogLoaded && !initInFlightRef.current) {
+      void loadAiCatalog(false);
+    }
+
+    const onCatalogSync = () => {
+      if (!initInFlightRef.current) {
+        void loadAiCatalog(true);
+      }
+    };
+    window.addEventListener('quickora:catalog-sync', onCatalogSync);
+    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
+  }, [isOpen, user?.id]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1175,6 +1261,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         CatalogService.fetchLiveStores(),
         CatalogService.fetchLiveItems(),
       ]);
+      if (
+        storesData.length === 0 &&
+        itemsData.length === 0 &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine
+      ) {
+        throw new Error('offline');
+      }
       setLiveStores(storesData);
       setLiveItems(itemsData);
       setCatalogLoaded(true);
@@ -1321,6 +1415,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
         {/* ── Conversation Viewport ── */}
         <div className="qai-messages" role="log" aria-live="polite">
+          {initError && (
+            <div className="alert-banner error" role="alert" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span>{initError}</span>
+              <button
+                type="button"
+                className="qai-secondary-btn"
+                onClick={() => void loadAiCatalog()}
+                disabled={initLoading}
+                style={{ flexShrink: 0, padding: '6px 12px' }}
+              >
+                {initLoading ? 'Retrying...' : 'Retry'}
+              </button>
+            </div>
+          )}
           {messages.map((m) => (
             <div key={m.id} className={`qai-msg-group ${m.role}`}>
               {/* 1. Ultra-Crisp 2-Option Premium Launchpad */}

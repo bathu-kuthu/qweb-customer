@@ -46,16 +46,17 @@ declare global {
   }
 }
 
-export const GOOGLE_WEB_CLIENT_ID = (
-  import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID ||
-  import.meta.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
-  '462402237958-cplrrairli5qd4kbgrcqk9uv0dpi0tl0.apps.googleusercontent.com'
-).trim();
+import { getAppConfig } from '../config/appConfig';
+
+export const GOOGLE_WEB_CLIENT_ID = getAppConfig().googleWebClientId;
 
 let gisScriptPromise: Promise<boolean> | null = null;
+let gisInitPromise: Promise<NonNullable<NonNullable<Window['google']>['accounts']>['id'] | null> | null = null;
 let gisInitialized = false;
 let activeRawNonce: string | undefined;
 let activeCredentialHandler: ((credential: string, nonce?: string) => void | Promise<void>) | null = null;
+let credentialDispatchInFlight = false;
+let lastPromptedAt = 0;
 
 async function generateNoncePair(): Promise<{ rawNonce?: string; hashedNonce?: string }> {
   try {
@@ -87,11 +88,19 @@ export function loadGoogleIdentityScript(): Promise<boolean> {
       'script[src="https://accounts.google.com/gsi/client"]'
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)));
-      existing.addEventListener('error', () => {
-        gisScriptPromise = null;
-        resolve(false);
-      });
+      if (window.google?.accounts?.id) {
+        resolve(true);
+        return;
+      }
+      existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          gisScriptPromise = null;
+          resolve(false);
+        },
+        { once: true }
+      );
       return;
     }
 
@@ -112,7 +121,10 @@ export function loadGoogleIdentityScript(): Promise<boolean> {
 
 export function resetGoogleIdentitySession(): void {
   gisInitialized = false;
+  gisInitPromise = null;
   activeRawNonce = undefined;
+  credentialDispatchInFlight = false;
+  lastPromptedAt = 0;
   try {
     window.google?.accounts?.id?.cancel?.();
     window.google?.accounts?.id?.disableAutoSelect?.();
@@ -128,38 +140,58 @@ async function ensureGoogleIdentityInitialized(
     return null;
   }
 
-  const loaded = await loadGoogleIdentityScript();
-  const idApi = window.google?.accounts?.id;
-  if (!loaded || !idApi) {
-    return null;
-  }
-
   activeCredentialHandler = onCredential;
-  if (!gisInitialized) {
-    const { rawNonce, hashedNonce } = await generateNoncePair();
-    activeRawNonce = rawNonce;
-    idApi.initialize({
-      client_id: GOOGLE_WEB_CLIENT_ID,
-      ...(hashedNonce ? { nonce: hashedNonce } : {}),
-      callback: (response) => {
-        if (response?.credential) {
-          const consumedNonce = activeRawNonce;
-          gisInitialized = false;
-          activeRawNonce = undefined;
-          activeCredentialHandler?.(response.credential, consumedNonce);
-        }
-      },
-      context: 'signin',
-      ux_mode: 'popup',
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      itp_support: true,
-      use_fedcm_for_prompt: true,
-    });
-    gisInitialized = true;
+
+  if (gisInitialized && window.google?.accounts?.id) {
+    return window.google.accounts.id;
   }
 
-  return idApi;
+  if (gisInitPromise) {
+    return gisInitPromise;
+  }
+
+  gisInitPromise = (async () => {
+    try {
+      const loaded = await loadGoogleIdentityScript();
+      const idApi = window.google?.accounts?.id;
+      if (!loaded || !idApi) {
+        return null;
+      }
+
+      if (!gisInitialized) {
+        const { rawNonce, hashedNonce } = await generateNoncePair();
+        activeRawNonce = rawNonce;
+        idApi.initialize({
+          client_id: GOOGLE_WEB_CLIENT_ID,
+          ...(hashedNonce ? { nonce: hashedNonce } : {}),
+          callback: (response) => {
+            if (!response?.credential || credentialDispatchInFlight) {
+              return;
+            }
+            credentialDispatchInFlight = true;
+            const currentNonce = activeRawNonce;
+            Promise.resolve(activeCredentialHandler?.(response.credential, currentNonce)).finally(() => {
+              credentialDispatchInFlight = false;
+            });
+          },
+          context: 'signin',
+          ux_mode: 'popup',
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          itp_support: true,
+          use_fedcm_for_prompt: true,
+          use_fedcm_for_button: true,
+        });
+        gisInitialized = true;
+      }
+
+      return idApi;
+    } finally {
+      gisInitPromise = null;
+    }
+  })();
+
+  return gisInitPromise;
 }
 
 export async function initializeAndPromptGoogleOneTap(
@@ -171,9 +203,14 @@ export async function initializeAndPromptGoogleOneTap(
     options?.onPromptMoment?.(false);
     return false;
   }
+  const now = Date.now();
+  if (now - lastPromptedAt < 4000) {
+    return true;
+  }
+  lastPromptedAt = now;
   try {
     idApi.prompt((notification) => {
-      if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.()) {
+      if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.() || notification.isDismissedMoment?.()) {
         options?.onPromptMoment?.(false);
       } else {
         options?.onPromptMoment?.(true);
@@ -194,6 +231,7 @@ export async function mountGoogleSignInButton(
     promptOneTap?: boolean;
     onCredential: (credential: string, nonce?: string) => void | Promise<void>;
     onUnavailable?: () => void;
+    onPromptMoment?: (displayed: boolean) => void;
   }
 ): Promise<boolean> {
   const idApi = await ensureGoogleIdentityInitialized(options.onCredential);
@@ -224,12 +262,22 @@ export async function mountGoogleSignInButton(
     }
   }, 1400);
 
-  // Also display the floating in-page Google One-Tap account chooser automatically when enabled
+  // Display the in-page Google One-Tap chooser once (throttled across StrictMode / re-mounts)
   if (options.promptOneTap !== false) {
-    try {
-      idApi.prompt();
-    } catch {
-      // Ignore One-Tap cooldown if dismissed recently
+    const now = Date.now();
+    if (now - lastPromptedAt >= 4000) {
+      lastPromptedAt = now;
+      try {
+        idApi.prompt((notification) => {
+          if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.() || notification.isDismissedMoment?.()) {
+            options.onPromptMoment?.(false);
+          } else {
+            options.onPromptMoment?.(true);
+          }
+        });
+      } catch {
+        // Ignore One-Tap cooldown if dismissed recently
+      }
     }
   }
 

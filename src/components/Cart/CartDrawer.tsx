@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useCart, formatFoodAddress } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -24,8 +24,6 @@ import {
   ShieldCheck,
   ChefHat
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
-import { load as loadCashfreeSdk } from '@cashfreepayments/cashfree-js';
 
 declare global {
   interface Window {
@@ -105,18 +103,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       ? `${stagedCoupon}:${store?.id || ''}:${subtotal}`
       : null;
 
-  // Check staged coupon status asynchronously when cart opens or subtotal changes
+  // Check staged coupon status asynchronously (debounced on quantity/subtotal changes)
   useEffect(() => {
     if (!stagedValidationKey || !stagedCoupon) return;
     let cancelled = false;
-    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
-      if (cancelled) return;
-      if (!res.valid && res.message) {
-        setStagedHintState({ key: stagedValidationKey, message: res.message });
-      }
-    });
+    const timer = setTimeout(() => {
+      CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
+        if (cancelled) return;
+        if (!res.valid && res.message) {
+          setStagedHintState({ key: stagedValidationKey, message: res.message });
+        }
+      });
+    }, 300);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [stagedValidationKey, stagedCoupon, store?.id, subtotal, user?.id]);
 
@@ -132,14 +133,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'cashfree'>('cod');
   const [cashfreeUnavailableNotice, setCashfreeUnavailableNotice] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const placingRef = useRef(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmClearCart, setConfirmClearCart] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
-  // Fetch authoritative saved addresses from food_addresses when Cart opens
+  // Sync saved addresses from food_addresses when Cart opens (deduped via 30s TTL unless stale)
   useEffect(() => {
     if (user?.id && isOpen) {
-      refreshSavedAddresses();
+      refreshSavedAddresses(false);
     }
   }, [user?.id, isOpen, refreshSavedAddresses]);
 
@@ -248,6 +250,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // Dynamically load Cashfree JS v3 Checkout SDK (via package or CDN fallback)
   const initCashfreeInstance = async (mode: 'sandbox' | 'production') => {
     try {
+      const { load: loadCashfreeSdk } = await import('@cashfreepayments/cashfree-js');
       const sdk = await loadCashfreeSdk({ mode });
       if (sdk && typeof sdk.checkout === 'function') {
         return sdk;
@@ -273,6 +276,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
   const handlePlaceOrder = async () => {
+    if (placingRef.current || placing) return;
     if (!user) {
       openAuthModal();
       return;
@@ -296,6 +300,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         setCashfreeUnavailableNotice(true);
         return;
       }
+      placingRef.current = true;
       setPlacing(true);
       try {
         // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
@@ -406,7 +411,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         };
 
         CatalogService.saveActiveOrderLocal(verifiedOrder);
-        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+        void import('canvas-confetti').then(({ default: confetti }) => {
+          confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+        });
         setPlacedOrder(verifiedOrder);
         clearCart();
         setViewPhase('confirmation');
@@ -422,12 +429,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               : 'Could not place order right now. Please try again.')
         );
       } finally {
+        placingRef.current = false;
         setPlacing(false);
       }
       return;
     }
 
     // ── Cash on Delivery Path ───────────────────────────────────────────────
+    placingRef.current = true;
     setPlacing(true);
     try {
       const order = await CatalogService.placeMultiStoreOrder({
@@ -453,7 +462,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         appliedCouponStoreId: discount > 0 ? appliedCoupon?.store_id : undefined,
       });
 
-      confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+      void import('canvas-confetti').then(({ default: confetti }) => {
+        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
+      });
       setPlacedOrder(order);
       clearCart();
       setViewPhase('confirmation');
@@ -469,6 +480,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             : 'Could not place order right now. Please try again.')
       );
     } finally {
+      placingRef.current = false;
       setPlacing(false);
     }
   };

@@ -99,27 +99,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const lat = deliveryLocation?.lat || 11.3530;
     const lng = deliveryLocation?.lng || 77.1610;
 
-    Promise.all([
-      TrendingService.getTrendingStores('food', lat, lng),
-      TrendingService.getTrendingStores('grocery', lat, lng),
-      OfferService.getActiveOffers('all'),
-    ])
-      .then(([foodList, groceryList, offersList]) => {
-        if (!isMounted) return;
-        setTrendingRestaurants(foodList || []);
-        setTrendingGroceries(groceryList || []);
-        setLivePromos(offersList || []);
-        setLoadingHome(false);
-      })
-      .finally(() => {
-        if (isMounted) setLoadingHome(false);
-      })
-      .catch(err => {
-        console.warn('[HomeView] Data fetch notice:', err);
-      });
+    const loadHomeCatalog = (forceFresh = false) => {
+      Promise.all([
+        TrendingService.getTrendingStores('food', lat, lng, forceFresh),
+        TrendingService.getTrendingStores('grocery', lat, lng, forceFresh),
+        OfferService.getActiveOffers('all', forceFresh),
+      ])
+        .then(([foodList, groceryList, offersList]) => {
+          if (!isMounted) return;
+          setTrendingRestaurants((foodList || []).filter(s => s.is_active !== false && s.isActive !== false));
+          setTrendingGroceries((groceryList || []).filter(s => s.is_active !== false && s.isActive !== false));
+          setLivePromos(offersList || []);
+          setLoadingHome(false);
+        })
+        .finally(() => {
+          if (isMounted) setLoadingHome(false);
+        })
+        .catch(err => {
+          console.warn('[HomeView] Data fetch notice:', err);
+        });
+    };
+
+    loadHomeCatalog(false);
+
+    const onCatalogSync = () => loadHomeCatalog(true);
+    window.addEventListener('quickora:catalog-sync', onCatalogSync);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('quickora:catalog-sync', onCatalogSync);
     };
   }, [deliveryLocation?.lat, deliveryLocation?.lng]);
 
@@ -392,6 +400,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     src={activePromo.imageUrl}
                     alt={activePromo.title}
                     className="hero-banner-bg-img"
+                    decoding="async"
+                    fetchPriority="high"
                   />
                   <div className="hero-banner-bg-scrim" aria-hidden="true" />
                 </>
@@ -702,6 +712,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         alt={promo.title}
                         className="home-promo-ad-bg"
                         loading="lazy"
+                        decoding="async"
                       />
                     )}
                     <div className="home-promo-ad-scrim" aria-hidden="true" />
@@ -862,6 +873,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           alt={store.name}
                           className="store-featured-img"
                           loading="lazy"
+                          decoding="async"
                           onError={e => {
                             (e.target as HTMLImageElement).src = fallbackImg;
                           }}
@@ -1002,6 +1014,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           alt={store.name}
                           className="store-featured-img"
                           loading="lazy"
+                          decoding="async"
                           onError={e => {
                             (e.target as HTMLImageElement).src = fallbackImg;
                           }}

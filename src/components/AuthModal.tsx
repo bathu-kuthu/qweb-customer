@@ -1,5 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { EmailOtpMode, normalizePhone10, useAuth } from '../context/AuthContext';
+import {
+  EmailOtpMode,
+  isProfileOnboardingComplete,
+  isValidIndianMobile,
+  normalizePhone10,
+  useAuth,
+} from '../context/AuthContext';
+import { getAppConfig } from '../config/appConfig';
 import { mountGoogleSignInButton } from '../utils/googleIdentity';
 import {
   X,
@@ -10,6 +17,10 @@ import {
   CheckCircle2,
   RotateCcw,
   Lock,
+  Eye,
+  EyeOff,
+  User as UserIcon,
+  KeyRound,
   Zap,
   UtensilsCrossed,
   Car,
@@ -20,7 +31,17 @@ import {
   LogOut,
 } from 'lucide-react';
 
-const ENABLE_WHATSAPP_LOGIN = import.meta.env.VITE_ENABLE_WHATSAPP_LOGIN === 'true';
+export type AuthModalStep =
+  | 'email'
+  | 'otp'
+  | 'whatsapp'
+  | 'password'
+  | 'signup'
+  | 'forgot'
+  | 'reset_password'
+  | 'profile';
+
+const ENABLE_WHATSAPP_LOGIN = getAppConfig().enableWhatsAppLogin;
 
 interface WhatsAppSessionState {
   sessionId: string;
@@ -70,6 +91,7 @@ interface AuthModalProps {
   onClose: () => void;
   isGate?: boolean;
   requirePhoneCompletion?: boolean;
+  initialStep?: AuthModalStep;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -77,27 +99,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   isGate = false,
   requirePhoneCompletion = false,
+  initialStep = 'email',
 }) => {
   const {
     user,
     isSigningIn,
+    oauthError,
+    clearOAuthError,
     sendEmailOtp,
     verifyEmailOtp,
     startWhatsAppLogin,
     pollWhatsAppLogin,
     signInWithPassword,
+    signUpWithPassword,
+    sendPasswordReset,
+    updatePassword,
     signInWithGoogle,
     signInWithGoogleIdToken,
     updateProfile,
     signOut,
   } = useAuth();
   const lockedOpen = isGate || requirePhoneCompletion;
-  const userNeedsPhone = Boolean(user && !normalizePhone10(user.phone));
-  const [step, setStep] = useState<'email' | 'otp' | 'whatsapp' | 'password' | 'profile'>(() =>
-    userNeedsPhone ? 'profile' : 'email'
+  const userNeedsPhone = Boolean(user && !isProfileOnboardingComplete(user));
+  const [step, setStep] = useState<AuthModalStep>(() =>
+    initialStep === 'reset_password' ? 'reset_password' : userNeedsPhone ? 'profile' : initialStep
   );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [signupName, setSignupName] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [otpLength, setOtpLength] = useState<number>(4);
   const [otpMode, setOtpMode] = useState<EmailOtpMode>('custom_4digit');
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(4).fill(''));
@@ -111,7 +145,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(normalizePhone10(user?.phone) || '');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [error, setError] = useState<string | null>(() => oauthError || null);
   const [resendTimer, setResendTimer] = useState(60);
 
   // References for dynamic 4-digit (or 6/8-digit fallback) OTP input boxes
@@ -120,15 +155,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const waPollingBusyRef = useRef<boolean>(false);
   const waPrewarmingRef = useRef<boolean>(false);
   const googleGisContainerRef = useRef<HTMLDivElement | null>(null);
+  const submittingRef = useRef<boolean>(false);
+  const signInWithGoogleIdTokenRef = useRef(signInWithGoogleIdToken);
+  signInWithGoogleIdTokenRef.current = signInWithGoogleIdToken;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const mountedRef = useRef(true);
   const [gisReady, setGisReady] = useState(false);
 
-  // Mount Google Identity Services button & trigger Google One-Tap bottom sheet
   useEffect(() => {
-    if (!isOpen || step !== 'email' || user) {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (oauthError) {
+      setError(oauthError);
+      clearOAuthError();
+    }
+  }, [oauthError, clearOAuthError]);
+
+  const hasAuthUser = Boolean(user);
+
+  // Mount Google Identity Services button & trigger Google One-Tap bottom sheet once cleanly
+  useEffect(() => {
+    if (!isOpen || step !== 'email' || hasAuthUser) {
       setGisReady(false);
+      setGoogleLoading(false);
       return;
     }
-    let cancelled = false;
+    let effectActive = true;
     const container = googleGisContainerRef.current;
     if (!container) return;
 
@@ -138,34 +196,54 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       theme: 'filled_blue',
       promptOneTap: true,
       onCredential: async (credential, nonce) => {
-        if (cancelled) return;
-        setLoading(true);
+        if (!mountedRef.current) return;
+        setGoogleLoading(true);
         setError(null);
-        const res = await signInWithGoogleIdToken(credential, nonce);
-        setLoading(false);
-        if (res.success) {
-          onClose();
-        } else {
-          setError(res.error || 'Google sign-in failed. Please try again.');
+        try {
+          const res = await signInWithGoogleIdTokenRef.current(credential, nonce);
+          if (!mountedRef.current) return;
+          if (res.success) {
+            onCloseRef.current();
+          } else {
+            setError(res.error || 'Google sign-in failed. Please try again.');
+          }
+        } finally {
+          if (mountedRef.current) setGoogleLoading(false);
         }
       },
       onUnavailable: () => {
-        if (!cancelled) setGisReady(false);
+        if (effectActive && mountedRef.current) setGisReady(false);
       },
     }).then((ok) => {
-      if (!cancelled && ok) setGisReady(true);
+      if (effectActive && mountedRef.current && ok) setGisReady(true);
     });
 
     return () => {
-      cancelled = true;
+      effectActive = false;
     };
-  }, [isOpen, step, user, signInWithGoogleIdToken, onClose]);
+  }, [isOpen, step, hasAuthUser]);
 
-  // Automatically jump to Profile mobile-number step whenever a Google/Email user has no phone set,
+  // Sync initialStep when explicitly switched (e.g. /signup, /forgot-password, /reset-password)
+  useEffect(() => {
+    if (initialStep === 'reset_password') {
+      setStep('reset_password');
+      setError(null);
+      setInfoMessage(null);
+    } else if (!user && (initialStep === 'signup' || initialStep === 'forgot' || initialStep === 'password')) {
+      setStep(initialStep);
+    }
+  }, [initialStep, user]);
+
+  // Automatically jump to Profile onboarding step whenever an authenticated user lacks a valid name or Indian mobile,
   // and sync name + auto-focus the 10-digit phone input for 1-step completion.
   useEffect(() => {
-    if (user && !normalizePhone10(user.phone)) {
-      if (user.name && !name) setName(user.name);
+    if (step === 'reset_password') return;
+    if (user && !isProfileOnboardingComplete(user)) {
+      const candidateName = (user.name || '').trim();
+      const isPlaceholder = ['customer', 'quickora', 'user', 'guest'].includes(candidateName.toLowerCase());
+      if (candidateName && !isPlaceholder && !name) {
+        setName(candidateName);
+      }
       setStep('profile');
     } else if (!user && step === 'profile') {
       setStep('email');
@@ -382,24 +460,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
     const cleanEmail = email.trim();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setError('Please enter a valid email address');
       return;
     }
+    submittingRef.current = true;
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
-    const res = await sendEmailOtp(cleanEmail);
-    setLoading(false);
-    if (res.success) {
-      const nextLen = res.otpLength || 4;
-      setOtpLength(nextLen);
-      setOtpMode(res.mode || 'supabase_otp');
-      setStep('otp');
-      setOtpDigits(Array(nextLen).fill(''));
-      setResendTimer(60);
-    } else {
-      setError(res.error || 'Failed to send verification code. Please try again.');
+    try {
+      const res = await sendEmailOtp(cleanEmail);
+      if (res.success) {
+        const nextLen = res.otpLength || 4;
+        setOtpLength(nextLen);
+        setOtpMode(res.mode || 'supabase_otp');
+        setStep('otp');
+        setOtpDigits(Array(nextLen).fill(''));
+        setResendTimer(60);
+      } else {
+        setError(res.error || 'Failed to send verification code. Please try again.');
+      }
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
     }
   };
 
@@ -449,29 +534,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
     const fullOtp = otpDigits.join('').trim();
     if (fullOtp.length < otpLength) {
       setError(`Please enter the complete ${otpLength}-digit code received in your email.`);
       return;
     }
+    submittingRef.current = true;
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
-    const res = await verifyEmailOtp(email, fullOtp, otpMode);
-    setLoading(false);
-    if (res.success) {
-      if (user && (!user.phone || !user.name)) {
-        setStep('profile');
+    try {
+      const res = await verifyEmailOtp(email, fullOtp, otpMode);
+      if (res.success) {
+        if (user && (!user.phone || !user.name)) {
+          setStep('profile');
+        } else {
+          onClose();
+        }
       } else {
-        onClose();
+        setError(res.error || `Invalid or expired ${otpLength}-digit code. Please try again.`);
       }
-    } else {
-      setError(res.error || `Invalid or expired ${otpLength}-digit code. Please try again.`);
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
     }
   };
 
   const handleResend = async () => {
-    if (resendTimer > 0) return;
+    if (resendTimer > 0 || loading || isSigningIn) return;
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
     const res = await sendEmailOtp(email);
     setLoading(false);
@@ -489,6 +582,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
     const cleanEmail = email.trim();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setError('Please enter a valid email address');
@@ -498,15 +592,138 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Please enter your password');
       return;
     }
+    submittingRef.current = true;
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
-    const res = await signInWithPassword(cleanEmail, password);
-    setLoading(false);
-    if (res.success) {
-      setPassword('');
-      onClose();
-    } else {
-      setError(res.error || 'Invalid email or password.');
+    try {
+      const res = await signInWithPassword(cleanEmail, password);
+      if (res.success) {
+        setPassword('');
+        onClose();
+      } else {
+        setError(res.error || 'Invalid email or password.');
+      }
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
+    }
+  };
+
+  const handleSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
+    const cleanName = signupName.trim();
+    const cleanEmail = email.trim();
+    if (!cleanName || cleanName.length < 2) {
+      setError('Please enter your full name');
+      return;
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    if (!password || password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
+    if (signupPhone.trim() && !normalizePhone10(signupPhone)) {
+      setError('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    submittingRef.current = true;
+    setError(null);
+    setInfoMessage(null);
+    setLoading(true);
+    try {
+      const res = await signUpWithPassword(cleanName, cleanEmail, password, signupPhone);
+      if (res.success) {
+        setPassword('');
+        if (res.requiresEmailConfirmation) {
+          setInfoMessage(`Account created! Please check ${cleanEmail} and click the verification link to sign in.`);
+          setStep('password');
+        } else {
+          onClose();
+        }
+      } else {
+        setError(res.error || 'Could not create account. Please try again.');
+      }
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('Please enter your registered email address');
+      return;
+    }
+    submittingRef.current = true;
+    setError(null);
+    setInfoMessage(null);
+    setLoading(true);
+    try {
+      const res = await sendPasswordReset(cleanEmail);
+      if (res.success) {
+        setInfoMessage(`Password reset link sent to ${cleanEmail}. Check your inbox or spam folder.`);
+      } else {
+        setError(res.error || 'Could not send reset link. Please try again.');
+      }
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current || loading || isSigningIn) return;
+    if (!password || password.length < 6) {
+      setError('New password must be at least 6 characters');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+    submittingRef.current = true;
+    setError(null);
+    setInfoMessage(null);
+    setLoading(true);
+    try {
+      const res = await updatePassword(password);
+      if (res.success) {
+        setPassword('');
+        setConfirmPassword('');
+        onClose();
+      } else {
+        setError(res.error || 'Could not reset password. Please request a new reset link.');
+      }
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
+    }
+  };
+
+  const handleGoogleFallbackClick = async () => {
+    if (googleLoading || loading || waLoading || isSigningIn) return;
+    setError(null);
+    setInfoMessage(null);
+    setGoogleLoading(true);
+    try {
+      const res = await signInWithGoogle();
+      if (!mountedRef.current) return;
+      if (res.success) {
+        onCloseRef.current();
+      } else if (res.error) {
+        setError(res.error);
+      }
+    } finally {
+      if (mountedRef.current) setGoogleLoading(false);
     }
   };
 
@@ -514,23 +731,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     const cleanName = name.trim();
     const cleanPhone = normalizePhone10(phone);
-    if (!cleanName || cleanName.length < 2) {
-      setError('Please enter your full name');
+    const placeholderNames = new Set(['customer', 'quickora', 'user', 'guest']);
+    if (!cleanName || cleanName.length < 2 || placeholderNames.has(cleanName.toLowerCase())) {
+      setError('Please enter your real full name (at least 2 characters).');
       return;
     }
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      setError('Please enter a valid 10-digit mobile number');
+    if (!cleanPhone || !isValidIndianMobile(cleanPhone)) {
+      setError('Please enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.');
       return;
     }
     setError(null);
     setLoading(true);
-    const ok = await updateProfile({ name: cleanName, phone: cleanPhone });
-    setLoading(false);
-    if (!ok) {
-      setError('Could not save mobile number. Please try again.');
-      return;
+    try {
+      const ok = await updateProfile({ name: cleanName, phone: cleanPhone });
+      if (!ok) {
+        setError('Could not save profile details. Please try again.');
+        return;
+      }
+      onClose();
+    } finally {
+      setLoading(false);
     }
-    onClose();
   };
 
   return (
@@ -653,6 +874,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <h2 id="auth-modal-title">
               {step === 'profile'
                 ? 'Add Delivery Mobile Number'
+                : step === 'signup'
+                ? 'Create Quickora Account'
+                : step === 'forgot'
+                ? 'Reset Your Password'
+                : step === 'reset_password'
+                ? 'Set New Password'
                 : ENABLE_WHATSAPP_LOGIN && step === 'whatsapp'
                 ? '1-Tap WhatsApp Login'
                 : isGate
@@ -663,11 +890,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {step === 'email' &&
                 (ENABLE_WHATSAPP_LOGIN
                   ? isGate
-                    ? 'Sign in in 1 tap with WhatsApp, Google, or email code.'
-                    : 'Sign in with WhatsApp mobile number, Google, or email code'
-                  : 'Continue in 1 tap with your Google account, or use a quick email code.')}
+                    ? 'Sign in in 1 tap with WhatsApp, Google, or email.'
+                    : 'Sign in with WhatsApp mobile number, Google, or email'
+                  : 'Continue in 1 tap with Google, or sign in with your email.')}
               {ENABLE_WHATSAPP_LOGIN && step === 'whatsapp' && 'Tap Send in WhatsApp and switch back — you will sign in automatically'}
-              {step === 'password' && 'Enter your registered email and password to continue'}
+              {step === 'password' && 'Sign in with your registered Quickora email and password'}
+              {step === 'signup' && 'Create your Quickora customer account in seconds'}
+              {step === 'forgot' && 'Enter your email and we will send you a password reset link'}
+              {step === 'reset_password' && 'Choose a strong new password for your Quickora account'}
               {step === 'otp' && `Enter the ${otpLength}-digit login code sent to ${email}`}
               {step === 'profile' && 'Riders & stores use this 10-digit number for live delivery updates.'}
             </p>
@@ -679,10 +909,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {infoMessage && (
+            <div className="alert-banner success" role="status" aria-live="polite">
+              {infoMessage}
+            </div>
+          )}
+
           {step === 'email' && (
             <div className="auth-body">
               <div className="auth-quick-stack">
-                {(isSigningIn || loading) && (
+                {(isSigningIn || googleLoading) && (
                   <div className="auth-google-verifying-pill" role="status" aria-live="polite">
                     <span className="btn-spinner" aria-hidden="true" />
                     <span>Signing you in with Google...</span>
@@ -698,10 +934,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <button
                       className="google-auth-btn google-auth-btn--hero"
                       onClick={() => {
-                        void signInWithGoogle();
+                        void handleGoogleFallbackClick();
                       }}
                       type="button"
-                      disabled={loading || waLoading || isSigningIn}
+                      disabled={googleLoading || loading || waLoading || isSigningIn}
                     >
                       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
                         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -804,17 +1040,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </form>
 
-              <div className="auth-alt-action">
+              <div className="auth-alt-action auth-alt-action--split">
                 <button
                   type="button"
                   className="auth-text-btn"
                   onClick={() => {
                     setError(null);
+                    setInfoMessage(null);
                     setStep('password');
                   }}
                 >
                   <Lock size={14} aria-hidden="true" />
-                  <span>Use Email &amp; Password instead</span>
+                  <span>Password Sign In</span>
+                </button>
+                <button
+                  type="button"
+                  className="auth-text-btn"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setPassword('');
+                    setStep('signup');
+                  }}
+                >
+                  <UserIcon size={14} aria-hidden="true" />
+                  <span>Create Account</span>
                 </button>
               </div>
 
@@ -919,24 +1169,281 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
 
-              <label htmlFor="auth-password-secret" className="auth-field-label-spaced">Password</label>
-              <div className="input-group">
+              <div className="auth-label-row">
+                <label htmlFor="auth-password-secret" className="auth-field-label-spaced">Password</label>
+                <button
+                  type="button"
+                  className="auth-inline-link-btn"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setStep('forgot');
+                  }}
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="input-group input-group--with-toggle">
                 <Lock size={18} className="input-icon" aria-hidden="true" />
                 <input
                   id="auth-password-secret"
                   name="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="Enter your password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   required
                 />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  onClick={() => setShowPassword(v => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
+
+              <button className="submit-btn primary auth-primary-cta" disabled={loading || isSigningIn} type="submit">
+                <span>{loading ? 'Signing in...' : 'Sign In'}</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+
+              <div className="auth-alt-action auth-alt-action--split">
+                <button
+                  type="button"
+                  className="auth-text-btn auth-text-btn--compact"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setPassword('');
+                    setStep('email');
+                  }}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Google / Email Code</span>
+                </button>
+                <button
+                  type="button"
+                  className="auth-text-btn auth-text-btn--compact"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setPassword('');
+                    setStep('signup');
+                  }}
+                >
+                  <UserIcon size={14} aria-hidden="true" />
+                  <span>Create Account</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {step === 'signup' && (
+            <form onSubmit={handleSignup} className="auth-form">
+              <label htmlFor="auth-signup-name">Full Name</label>
+              <div className="input-group">
+                <UserIcon size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-signup-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="e.g. Anand Kumar"
+                  value={signupName}
+                  onChange={e => setSignupName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <label htmlFor="auth-signup-email" className="auth-field-label-spaced">Email Address</label>
+              <div className="input-group">
+                <Mail size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-signup-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              <label htmlFor="auth-signup-phone" className="auth-field-label-spaced">
+                Mobile Number (10 digits for delivery updates)
+              </label>
+              <div className="input-group auth-phone-input-group">
+                <span className="auth-phone-prefix-tag" aria-hidden="true">+91</span>
+                <input
+                  id="auth-signup-phone"
+                  name="phone"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
+                  placeholder="9876543210"
+                  value={signupPhone}
+                  onChange={e => setSignupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                />
+              </div>
+
+              <label htmlFor="auth-signup-password" className="auth-field-label-spaced">Password (min 6 characters)</label>
+              <div className="input-group input-group--with-toggle">
+                <Lock size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-signup-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={6}
+                  placeholder="Create a password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  onClick={() => setShowPassword(v => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
+
+              <button className="submit-btn primary auth-primary-cta" disabled={loading || isSigningIn} type="submit">
+                <span>{loading ? 'Creating account...' : 'Create Quickora Account'}</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+
+              <div className="auth-alt-action auth-alt-action--split">
+                <button
+                  type="button"
+                  className="auth-text-btn auth-text-btn--compact"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setPassword('');
+                    setStep('email');
+                  }}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Google / Email Code</span>
+                </button>
+                <button
+                  type="button"
+                  className="auth-text-btn auth-text-btn--compact"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setPassword('');
+                    setStep('password');
+                  }}
+                >
+                  <span>Already have an account? Sign In</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {step === 'forgot' && (
+            <form onSubmit={handleForgotPassword} className="auth-form">
+              <label htmlFor="auth-forgot-email">Registered Email Address</label>
+              <div className="input-group">
+                <Mail size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-forgot-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  required
+                />
               </div>
 
               <button className="submit-btn primary auth-primary-cta" disabled={loading} type="submit">
-                <span>{loading ? 'Signing in...' : 'Sign In'}</span>
-                <ArrowRight size={16} aria-hidden="true" />
+                <span>{loading ? 'Sending reset link...' : 'Send Password Reset Link'}</span>
+                <KeyRound size={16} aria-hidden="true" />
+              </button>
+
+              <div className="auth-alt-action">
+                <button
+                  type="button"
+                  className="auth-text-btn"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMessage(null);
+                    setStep('password');
+                  }}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Back to Password Sign In</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {step === 'reset_password' && (
+            <form onSubmit={handleResetPassword} className="auth-form">
+              <label htmlFor="auth-reset-new-password">New Password (min 6 characters)</label>
+              <div className="input-group input-group--with-toggle">
+                <Lock size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-reset-new-password"
+                  name="new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={6}
+                  placeholder="Enter new password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  onClick={() => setShowPassword(v => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
+
+              <label htmlFor="auth-reset-confirm-password" className="auth-field-label-spaced">Confirm New Password</label>
+              <div className="input-group input-group--with-toggle">
+                <Lock size={18} className="input-icon" aria-hidden="true" />
+                <input
+                  id="auth-reset-confirm-password"
+                  name="confirm-password"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={6}
+                  placeholder="Re-enter new password"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  onClick={() => setShowConfirmPassword(v => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  {showConfirmPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </div>
+
+              <button className="submit-btn primary auth-primary-cta" disabled={loading} type="submit">
+                <span>{loading ? 'Updating password...' : 'Update Password & Continue'}</span>
+                <CheckCircle2 size={16} aria-hidden="true" />
               </button>
 
               <div className="auth-alt-action">
@@ -946,11 +1453,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClick={() => {
                     setError(null);
                     setPassword('');
+                    setConfirmPassword('');
+                    void signOut();
+                    onClose();
                     setStep('email');
                   }}
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
-                  <span>Back to Google / Email Code</span>
+                  <span>Cancel &amp; return to Sign In</span>
                 </button>
               </div>
             </form>
@@ -1048,7 +1558,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <span className="auth-verified-name">{user.name || 'Signed in with Google'}</span>
                     <span className="auth-verified-email">{user.email}</span>
                   </div>
-                  <CheckCircle2 size={18} color="#16A34A" aria-label="Verified" />
+                  <CheckCircle2 size={18} color="#16A34A" aria-label="Verified Email" />
                 </div>
               )}
 
@@ -1083,7 +1593,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               <button className="submit-btn primary auth-primary-cta" disabled={loading} type="submit">
-                <span>{loading ? 'Saving Mobile Number...' : 'Save & Continue'}</span>
+                <span>{loading ? 'Saving Profile...' : 'Save & Continue to Quickora AI'}</span>
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
 

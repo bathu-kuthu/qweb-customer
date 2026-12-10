@@ -103,6 +103,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(initialSearchQuery);
   const [activeMetaFilter, setActiveMetaFilter] = useState<'all' | 'under25' | 'freeDelivery' | 'rating4'>('all');
   const [sortBy, setSortBy] = useState<'fastest' | 'rating' | 'cost' | 'distance'>('fastest');
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
@@ -124,14 +125,23 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [loading, setLoading] = useState<boolean>(() => CatalogService.getCachedStores('food').length === 0);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadData = async (forceFresh = false) => {
+    if (!forceFresh && stores.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [fetchedCats, fetchedStores, fetchedPromos] = await Promise.all([
-        CatalogService.fetchLiveCategories('food'),
-        CatalogService.fetchLiveStores('food'),
-        OfferService.getActiveOffers('food'),
+        CatalogService.fetchLiveCategories('food', forceFresh),
+        CatalogService.fetchLiveStores('food', undefined, undefined, forceFresh),
+        OfferService.getActiveOffers('food', forceFresh),
       ]);
 
       if (fetchedCats && fetchedCats.length > 0) {
@@ -140,19 +150,25 @@ export const FoodView: React.FC<FoodViewProps> = ({
           ...fetchedCats,
         ]);
       }
-      setStores(fetchedStores || []);
+      setStores((fetchedStores || []).filter(s => s.is_active !== false && s.isActive !== false));
       setFoodPromos(fetchedPromos || []);
     } catch (err: any) {
       console.error('[FoodView] Error loading stores:', err);
-      setError('Unable to load restaurants right now. Please check your connection.');
-      setStores([]);
+      if (stores.length === 0) {
+        setError('Unable to load restaurants right now. Please check your connection.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
+    const onCatalogSync = () => {
+      void loadData(true);
+    };
+    window.addEventListener('quickora:catalog-sync', onCatalogSync);
+    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
   }, []);
 
   const handleSelectStore = (store: Store) => {
@@ -174,8 +190,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const filteredAndSortedStores = useMemo(() => {
     let result = stores.filter(store => {
       // 1. Search Query Filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.toLowerCase().trim();
         const matchesName = store.name.toLowerCase().includes(q) || (store.nameTa && store.nameTa.includes(q));
         const matchesCuisine = store.cuisine?.toLowerCase().includes(q) || (store.cuisineTa && store.cuisineTa.includes(q));
         const matchesAddr = store.address?.toLowerCase().includes(q);
@@ -227,7 +243,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
     });
 
     return result;
-  }, [stores, searchQuery, selectedCategory, vegOnly, activeMetaFilter, sortBy]);
+  }, [stores, debouncedSearchQuery, selectedCategory, vegOnly, activeMetaFilter, sortBy]);
 
   // First restaurant name in cart for HUD
   const cartStoreName = cartItems.length > 0 ? cartItems[0].item.storeName : 'Restaurant';
@@ -570,6 +586,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                       alt={store.name}
                       className="food-card-img"
                       loading="lazy"
+                      decoding="async"
                     />
 
                     {/* Speed Badge */}

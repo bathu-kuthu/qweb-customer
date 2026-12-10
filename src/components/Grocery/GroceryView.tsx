@@ -5,7 +5,7 @@ import { useWishlist } from '../../context/WishlistContext';
 import { CatalogService, Promotion } from '../../services/catalogService';
 import { TrendingService } from '../../services/trendingService';
 import { Store, DomainType, CatalogItem } from '../../types';
-import { isInsideServiceZone, ZONE_RADIUS_KM } from '../../utils/serviceZone';
+import { isInsideServiceZone, ZONE_CENTER, ZONE_RADIUS_KM } from '../../utils/serviceZone';
 import { StoreMenuView } from '../Food/StoreMenuView';
 import './GroceryView.css';
 import {
@@ -122,7 +122,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   }, [searchQuery]);
 
   // Load live grocery stores strictly from Supabase / CatalogService (fail closed on error)
-  const loadGroceryStores = useCallback(async () => {
+  const loadGroceryStores = useCallback(async (forceFresh = false) => {
     const hasCoords =
       typeof deliveryLocation?.lat === 'number' &&
       typeof deliveryLocation?.lng === 'number' &&
@@ -136,59 +136,100 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
       return;
     }
 
-    setLoading(true);
+    if (!forceFresh && CatalogService.getCachedStores('grocery').length === 0) {
+      setLoading(true);
+    }
     setLoadError(null);
     try {
-      const userLat = deliveryLocation.lat;
-      const userLng = deliveryLocation.lng;
+      const hasValidDeliveryCoords =
+        typeof deliveryLocation?.lat === 'number' &&
+        Number.isFinite(deliveryLocation.lat) &&
+        typeof deliveryLocation?.lng === 'number' &&
+        Number.isFinite(deliveryLocation.lng) &&
+        isInsideServiceZone(deliveryLocation.lat, deliveryLocation.lng);
 
-      // Only fetch all grocery catalog items when the user actually types a search query!
+      const userLat = hasValidDeliveryCoords ? deliveryLocation.lat : ZONE_CENTER.lat;
+      const userLng = hasValidDeliveryCoords ? deliveryLocation.lng : ZONE_CENTER.lng;
+
+      // Only fetch grocery catalog items when the user actually types a search query!
       // This eliminates the massive catalog_items join on initial Grocery store list open.
       const [fetchedStores, fetchedPromos, groceryFeeConfig] = await Promise.all([
-        CatalogService.fetchLiveStores('grocery', userLat, userLng),
+        CatalogService.fetchLiveStores('grocery', userLat, userLng, forceFresh),
         CatalogService.fetchLivePromotions('grocery'),
         CatalogService.fetchDeliveryFeeConfig('grocery', false),
       ]);
 
-      // Warm grocery items in the background without blocking store list render
-      void CatalogService.fetchLiveItems(undefined, 'grocery').then((items) => {
-        if (items && items.length > 0) setGroceryItems(items);
-      });
-
       // Calculate accurate real-time distance and delivery fee using live 'grocery' config
-      const mapped = (fetchedStores || []).map((s) => {
-        if (s.latitude == null || s.longitude == null) {
-          return { ...s, distanceKm: undefined };
-        }
-        const dist = CatalogService.calculateDistance(userLat, userLng, Number(s.latitude), Number(s.longitude));
-        const feeInfo = CatalogService.calculateDeliveryFee(dist, groceryFeeConfig);
-        return {
-          ...s,
-          distanceKm: dist,
-          deliveryFee: feeInfo.deliveryFee,
-          deliveryTime: feeInfo.deliveryTime || s.deliveryTime || '15-20 mins',
-        };
-      });
+      const mapped = (fetchedStores || [])
+        .filter((s) => s.is_active !== false && s.isActive !== false)
+        .map((s) => {
+          const latNum = s.latitude != null ? Number(s.latitude) : NaN;
+          const lngNum = s.longitude != null ? Number(s.longitude) : NaN;
+          const hasStoreCoords =
+            Number.isFinite(latNum) &&
+            Number.isFinite(lngNum) &&
+            (latNum !== 0 || lngNum !== 0);
+          if (!hasStoreCoords) {
+            return { ...s, distanceKm: undefined };
+          }
+          const dist = CatalogService.calculateDistance(userLat, userLng, latNum, lngNum);
+          const feeInfo = CatalogService.calculateDeliveryFee(dist, groceryFeeConfig);
+          return {
+            ...s,
+            distanceKm: dist,
+            deliveryFee: feeInfo.deliveryFee,
+            deliveryTime: feeInfo.deliveryTime || s.deliveryTime || '15-20 mins',
+          };
+        });
 
       setStores(mapped);
       setPromotions(fetchedPromos || []);
     } catch {
-      setLoadError(
-        lang === 'ta'
-          ? 'மளிகைக் கடைகளை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
-          : 'Unable to load grocery stores right now. Please try again.'
-      );
-      setStores([]);
-      setPromotions([]);
-      setGroceryItems([]);
+      if (CatalogService.getCachedStores('grocery').length === 0) {
+        setLoadError(
+          lang === 'ta'
+            ? 'மளிகைக் கடைகளை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
+            : 'Unable to load grocery stores right now. Please try again.'
+        );
+        setStores([]);
+        setPromotions([]);
+        setGroceryItems([]);
+      }
     } finally {
       setLoading(false);
     }
-  }, [deliveryLocation, lang]);
+  }, [deliveryLocation.lat, deliveryLocation.lng, lang]);
 
   useEffect(() => {
-    loadGroceryStores();
+    void loadGroceryStores(false);
   }, [loadGroceryStores]);
+
+  useEffect(() => {
+    const onCatalogSync = () => {
+      void loadGroceryStores(true);
+      if (groceryItems.length > 0) {
+        void CatalogService.fetchLiveItems(undefined, 'grocery', true).then((items) => {
+          setGroceryItems(items || []);
+        });
+      }
+    };
+    window.addEventListener('quickora:catalog-sync', onCatalogSync);
+    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
+  }, [loadGroceryStores, groceryItems.length]);
+
+  // Lazy-load grocery item search index only when the user actually searches
+  useEffect(() => {
+    if (!debouncedSearch || groceryItems.length > 0) return;
+    let active = true;
+    void CatalogService.fetchLiveItems(undefined, 'grocery').then((items) => {
+      if (active && items && items.length > 0) {
+        setGroceryItems(items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [debouncedSearch, groceryItems.length]);
 
   // Clamp promo index when promotions array length changes
   const safePromoIndex = promotions.length > 0 ? currentPromoIndex % promotions.length : 0;
@@ -219,7 +260,8 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
     setTimeout(() => setCopiedCode(null), 2500);
   };
 
-  // Filtered stores: strictly store-level filtering using authoritative Quickora service zone (fail-closed)
+  // Filtered stores: keep active stores visible during discovery regardless of missing coords or unselected delivery pin;
+  // checkout (`CatalogService.placeOrder`) enforces strict zone delivery validation.
   const eligibleStores = useMemo(() => {
     const hasCoords =
       typeof deliveryLocation?.lat === 'number' &&
@@ -227,13 +269,17 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
       Number.isFinite(deliveryLocation.lat) &&
       Number.isFinite(deliveryLocation.lng);
 
-    if (!hasCoords || !isInsideServiceZone(deliveryLocation.lat, deliveryLocation.lng)) {
-      return [];
-    }
+    const customerInZone = hasCoords && isInsideServiceZone(deliveryLocation.lat, deliveryLocation.lng);
 
     return stores.filter((store) => {
-      if (typeof store.distanceKm !== 'number' || !Number.isFinite(store.distanceKm)) {
+      if (store.is_active === false || store.isActive === false) {
         return false;
+      }
+      if (!customerInZone) {
+        return true;
+      }
+      if (typeof store.distanceKm !== 'number' || !Number.isFinite(store.distanceKm)) {
+        return true;
       }
       return store.distanceKm <= ZONE_RADIUS_KM;
     });
@@ -660,6 +706,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
                         alt={store.name}
                         className="grocery-store-img"
                         loading="lazy"
+                        decoding="async"
                       />
 
                       {/* Status Overlay Badge (Open/Closed) */}

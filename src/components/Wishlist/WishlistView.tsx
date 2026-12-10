@@ -36,25 +36,46 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   const [activeTab, setActiveTab] = useState<'items' | 'stores'>('items');
 
   const [stores, setStores] = useState<Store[]>([]);
-  const [items, setItems] = useState<CatalogItem[]>([]);
+  const [items, setItems] = useState<Array<CatalogItem & { storeDomain?: 'food' | 'grocery'; storeMeta?: any }>>([]);
+  const [unavailableItems, setUnavailableItems] = useState<Array<{ id: string; name: string; storeName: string; price?: number; imageUrl?: string; reason: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchWishlistData = useCallback(async () => {
     try {
-      // 1. Fetch Stores
+      const storeTask =
+        storeWishlistIds.size > 0
+          ? (() => {
+              let storeQuery = supabase
+                .from('stores')
+                .select('id, name, store_type, is_active, rating, order_count, image_url, description, address, latitude, longitude')
+                .in('id', Array.from(storeWishlistIds))
+                .eq('is_active', true);
+              if (domain) {
+                storeQuery = storeQuery.eq('store_type', domain);
+              }
+              return storeQuery;
+            })()
+          : Promise.resolve({ data: null, error: null });
+
+      const itemsTask =
+        wishlistIds.size > 0
+          ? (() => {
+              let itemsQuery = supabase
+                .from('catalog_items')
+                .select('id, store_id, category_id, name, description, price, selling_price, image_url, is_available, order_count, rating, is_veg, store:stores!inner(id, name, store_type, is_active, address, latitude, longitude)')
+                .in('id', Array.from(wishlistIds));
+              if (domain) {
+                itemsQuery = itemsQuery.eq('store.store_type', domain);
+              }
+              return itemsQuery;
+            })()
+          : Promise.resolve({ data: null, error: null });
+
+      const [{ data: storesData, error: storesError }, { data: itemsData, error: itemsError }] =
+        await Promise.all([storeTask, itemsTask]);
+
       if (storeWishlistIds.size > 0) {
-        const storeIdArray = Array.from(storeWishlistIds);
-        let storeQuery = supabase
-          .from('stores')
-          .select('*')
-          .in('id', storeIdArray);
-
-        if (domain) {
-          storeQuery = storeQuery.eq('store_type', domain);
-        }
-
-        const { data: storesData, error: storesError } = await storeQuery;
         if (storesError) {
           console.warn('[Wishlist] Error fetching live stores:', storesError.message);
         }
@@ -96,50 +117,89 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
         setStores([]);
       }
 
-      // 2. Fetch Items
       if (wishlistIds.size > 0) {
-        const itemIdArray = Array.from(wishlistIds);
-        let itemsQuery = supabase
-          .from('catalog_items')
-          .select('*, store:stores!inner(*)')
-          .in('id', itemIdArray);
-
-        if (domain) {
-          itemsQuery = itemsQuery.eq('store.store_type', domain);
-        }
-
-        const { data: itemsData, error: itemsError } = await itemsQuery;
         if (itemsError) {
           console.warn('[Wishlist] Error fetching live catalog items:', itemsError.message);
         }
 
-        const liveItems: CatalogItem[] = (itemsData || []).map((d: any) => ({
-          id: d.id,
-          storeId: d.store_id,
-          storeName: d.store?.name || 'Quickora Merchant',
-          name: d.name,
-          nameTa: d.name_ta || d.name,
-          description: d.description || '',
-          descriptionTa: d.description_ta || '',
-          price: Number(d.price) || 0,
-          originalPrice: d.original_price ? Number(d.original_price) : undefined,
-          discountPercentage: d.discount_percentage
-            ? Number(d.discount_percentage)
-            : undefined,
-          category: d.category_id || 'Special',
-          isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
-          unit: d.description && d.description.length <= 15 ? d.description : '1 pc',
-          rating: Number(d.rating) || 4.8,
-          orderCount: d.order_count || 100,
-          imageUrl:
-            d.image_url ||
-            'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80',
-          isAvailable: d.is_available !== false,
-        }));
+        const availableList: Array<CatalogItem & { storeDomain?: 'food' | 'grocery'; storeMeta?: any }> = [];
+        const unavailableList: Array<{ id: string; name: string; storeName: string; price?: number; imageUrl?: string; reason: string }> = [];
+        const foundIds = new Set<string>();
 
-        setItems(liveItems);
+        for (const d of (itemsData || []) as any[]) {
+          foundIds.add(d.id);
+          const basePrice = Number(d.price) || 0;
+          const selling = d.selling_price != null ? Number(d.selling_price) : null;
+          const effectivePrice = selling !== null && !Number.isNaN(selling) ? selling : basePrice;
+          const storeActive = d.store?.is_active === true;
+          const itemAvail = d.is_available === true;
+          const storeDomain: 'food' | 'grocery' = d.store?.store_type === 'grocery' ? 'grocery' : 'food';
+
+          if (!storeActive || !itemAvail) {
+            unavailableList.push({
+              id: d.id,
+              name: d.name || 'Saved Product',
+              storeName: d.store?.name || 'Quickora Store',
+              price: effectivePrice,
+              imageUrl: d.image_url || undefined,
+              reason: !storeActive
+                ? lang === 'ta' ? 'கடை தற்போது மூடப்பட்டுள்ளது' : 'Store currently inactive'
+                : lang === 'ta' ? 'கையிருப்பில் இல்லை' : 'Currently out of stock',
+            });
+            continue;
+          }
+
+          availableList.push({
+            id: d.id,
+            storeId: d.store_id,
+            storeName: d.store?.name || 'Quickora Merchant',
+            storeDomain,
+            storeMeta: {
+              id: d.store?.id || d.store_id,
+              name: d.store?.name || 'Quickora Merchant',
+              latitude: d.store?.latitude,
+              longitude: d.store?.longitude,
+              address: d.store?.address,
+            },
+            name: d.name,
+            nameTa: d.name_ta || d.name,
+            description: d.description || '',
+            descriptionTa: d.description_ta || '',
+            price: effectivePrice,
+            originalPrice: selling !== null && basePrice > selling ? basePrice : undefined,
+            discountPercentage: d.discount_percentage
+              ? Number(d.discount_percentage)
+              : undefined,
+            category: d.category_id || 'Special',
+            isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
+            unit: d.description && d.description.length <= 15 ? d.description : '1 pc',
+            rating: Number(d.rating) || 4.8,
+            orderCount: d.order_count || 100,
+            imageUrl:
+              d.image_url ||
+              'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80',
+            isAvailable: true,
+          });
+        }
+
+        if (!itemsError && !domain) {
+          for (const savedId of Array.from(wishlistIds)) {
+            if (!foundIds.has(savedId)) {
+              unavailableList.push({
+                id: savedId,
+                name: lang === 'ta' ? 'நீக்கப்பட்ட பொருள்' : 'Discontinued Product',
+                storeName: 'Quickora Store',
+                reason: lang === 'ta' ? 'பொருள் கடைப் பட்டியலில் இருந்து நீக்கப்பட்டது' : 'No longer listed',
+              });
+            }
+          }
+        }
+
+        setItems(availableList);
+        setUnavailableItems(unavailableList);
       } else {
         setItems([]);
+        setUnavailableItems([]);
       }
     } catch (err: any) {
       console.warn('[Wishlist] Handled fetch error:', err?.message || err);
@@ -150,7 +210,41 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   }, [storeWishlistIds, wishlistIds, domain]);
 
   useEffect(() => {
-    fetchWishlistData();
+    // Immediate optimistic filter when user removes an item/store from wishlist
+    setItems(prev => {
+      const next = prev.filter(i => wishlistIds.has(i.id));
+      return next.length === prev.length ? prev : next;
+    });
+    setUnavailableItems(prev => {
+      const next = prev.filter(u => wishlistIds.has(u.id));
+      return next.length === prev.length ? prev : next;
+    });
+    setStores(prev => {
+      const next = prev.filter(s => storeWishlistIds.has(s.id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [wishlistIds, storeWishlistIds]);
+
+  useEffect(() => {
+    const loadedItemIds = new Set([
+      ...items.map(i => i.id),
+      ...unavailableItems.map(u => u.id),
+    ]);
+    const loadedStoreIds = new Set(stores.map(s => s.id));
+    const hasMissingItems = Array.from(wishlistIds).some(id => !loadedItemIds.has(id));
+    const hasMissingStores = Array.from(storeWishlistIds).some(id => !loadedStoreIds.has(id));
+
+    if (loading || hasMissingItems || hasMissingStores) {
+      void fetchWishlistData();
+    }
+  }, [fetchWishlistData, wishlistIds, storeWishlistIds, domain]);
+
+  useEffect(() => {
+    const onCatalogSync = () => {
+      void fetchWishlistData();
+    };
+    window.addEventListener('quickora:catalog-sync', onCatalogSync);
+    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
   }, [fetchWishlistData]);
 
   const onRefresh = async () => {
@@ -247,7 +341,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           </p>
         </div>
       ) : activeTab === 'items' ? (
-        items.length === 0 ? (
+        items.length === 0 && unavailableItems.length === 0 ? (
           <div className="empty-wishlist-box">
             <div className="empty-heart-circle">
               <Heart size={44} color="#EF4444" />
@@ -264,70 +358,134 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
             </p>
             <button className="primary-action-btn" onClick={onExploreFood}>
               {lang === 'ta'
-                ? 'சுவையான உணவுகளை ஆராய்க'
-                : 'Explore Delicious Meals'}{' '}
+                ? 'கடைகளை ஆராய்க'
+                : 'Explore Stores'}{' '}
               <ArrowRight size={16} />
             </button>
           </div>
         ) : (
-          <div className="dishes-grid wishlist-grid">
-            {items.map(item => {
-              const qty = getItemQuantity(item.id);
-              return (
-                <div key={item.id} className="dish-card">
-                  <div className="dish-image-wrapper">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.name}
-                      onError={e => {
-                        (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80';
-                      }}
-                    />
-                    <button
-                      className="dish-fav-btn active"
-                      onClick={() => toggleWishlist(item.id)}
-                      title={
-                        lang === 'ta'
-                          ? 'விருப்பப் பட்டியலிலிருந்து நீக்கு'
-                          : 'Remove from wishlist'
-                      }
-                      aria-label="Remove from wishlist"
-                    >
-                      <Trash2 size={15} color="#EF4444" />
-                    </button>
-                  </div>
-                  <div className="dish-info">
-                    <h4>{lang === 'ta' && item.nameTa ? item.nameTa : item.name}</h4>
-                    <span className="dish-store-sub">
-                      {item.storeName || 'Quickora Partner'}
-                    </span>
-                    <div className="dish-bottom-row">
-                      <span className="current-price">₹{item.price.toFixed(0)}</span>
-                      {qty === 0 ? (
+          <>
+            {items.length > 0 && (
+              <div className="dishes-grid wishlist-grid">
+                {items.map(item => {
+                  const qty = getItemQuantity(item.id);
+                  return (
+                    <div key={item.id} className="dish-card">
+                      <div className="dish-image-wrapper">
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          onError={e => {
+                            (e.target as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80';
+                          }}
+                        />
                         <button
-                          className="add-to-cart-btn"
-                          onClick={() =>
-                            addItem(
-                              item,
-                              item.storeName || 'Quickora Partner',
-                              item.id.startsWith('g') ? 'grocery' : 'food'
-                            )
+                          className="dish-fav-btn active"
+                          onClick={() => toggleWishlist(item.id)}
+                          title={
+                            lang === 'ta'
+                              ? 'விருப்பப் பட்டியலிலிருந்து நீக்கு'
+                              : 'Remove from wishlist'
                           }
+                          aria-label="Remove from wishlist"
                         >
-                          ADD +
+                          <Trash2 size={15} color="#EF4444" />
                         </button>
-                      ) : (
-                        <span className="added-tag">
-                          {lang === 'ta' ? 'கார்ட்டில் உள்ளது' : 'In Cart'} ({qty})
+                      </div>
+                      <div className="dish-info">
+                        <h4>{lang === 'ta' && item.nameTa ? item.nameTa : item.name}</h4>
+                        <span className="dish-store-sub">
+                          {item.storeName || 'Quickora Partner'}
                         </span>
-                      )}
+                        <div className="dish-bottom-row">
+                          <span className="current-price">₹{item.price.toFixed(0)}</span>
+                          {qty === 0 ? (
+                            <button
+                              className="add-to-cart-btn"
+                              onClick={() =>
+                                addItem(
+                                  item,
+                                  item.storeName || 'Quickora Partner',
+                                  item.storeDomain || 'food',
+                                  item.storeMeta
+                                )
+                              }
+                            >
+                              ADD +
+                            </button>
+                          ) : (
+                            <span className="added-tag">
+                              {lang === 'ta' ? 'கார்ட்டில் உள்ளது' : 'In Cart'} ({qty})
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {unavailableItems.length > 0 && (
+              <div style={{ marginTop: items.length > 0 ? '24px' : '8px' }}>
+                <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#6B7280', marginBottom: '10px' }}>
+                  {lang === 'ta'
+                    ? `தற்போது கிடைக்காத பொருட்கள் (${unavailableItems.length})`
+                    : `Unavailable or Discontinued (${unavailableItems.length})`}
+                </h3>
+                <div className="dishes-grid wishlist-grid">
+                  {unavailableItems.map(u => (
+                    <div key={u.id} className="dish-card" style={{ opacity: 0.72 }}>
+                      <div className="dish-image-wrapper">
+                        <img
+                          src={
+                            u.imageUrl ||
+                            'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=80'
+                          }
+                          alt={u.name}
+                          style={{ filter: 'grayscale(0.6)' }}
+                        />
+                        <button
+                          className="dish-fav-btn active"
+                          onClick={() => toggleWishlist(u.id)}
+                          aria-label="Remove unavailable wishlist item"
+                        >
+                          <Trash2 size={15} color="#EF4444" />
+                        </button>
+                      </div>
+                      <div className="dish-info">
+                        <h4>{u.name}</h4>
+                        <span className="dish-store-sub">{u.storeName}</span>
+                        <div className="dish-bottom-row">
+                          <span
+                            style={{
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              color: '#DC2626',
+                              background: '#FEF2F2',
+                              padding: '3px 8px',
+                              borderRadius: '9999px',
+                            }}
+                          >
+                            {u.reason}
+                          </span>
+                          <button
+                            type="button"
+                            className="add-to-cart-btn"
+                            disabled
+                            style={{ opacity: 0.45, cursor: 'not-allowed' }}
+                          >
+                            {lang === 'ta' ? 'கிடைக்காது' : 'Unavailable'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            )}
+          </>
         )
       ) : stores.length === 0 ? (
         <div className="empty-wishlist-box">

@@ -61,7 +61,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       let query = supabase
         .from('notifications')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(40);
 
       if (user?.id) {
         query = query.or(`user_id.eq.${user.id},scope.eq.global`);
@@ -69,7 +70,12 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         query = query.eq('scope', 'global');
       }
 
-      const { data, error } = await query;
+      const [notifRes, engineRes] = await Promise.all([
+        query,
+        supabase.from('note_engine').select('*'),
+      ]);
+
+      const { data, error } = notifRes;
       if (error) {
         console.warn('[NotificationContext] Fetch notifications notice:', error.message);
       }
@@ -77,9 +83,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       // Safe fetch of Note Engine greeting texts to inject as global notifications
       let engineNotifs: AppNotification[] = [];
       try {
-        const { data: engineData, error: engineError } = await supabase
-          .from('note_engine')
-          .select('*');
+        const { data: engineData, error: engineError } = engineRes;
 
         if (!engineError && engineData && engineData.length > 0) {
           const hour = new Date().getHours();

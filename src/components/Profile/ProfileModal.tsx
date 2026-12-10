@@ -23,6 +23,8 @@ import {
   Mail,
   Phone,
   MapPin,
+  Heart,
+  ReceiptText,
 } from 'lucide-react';
 
 interface ProfileModalProps {
@@ -31,6 +33,9 @@ interface ProfileModalProps {
   onOpenTerms: () => void;
   onOpenChat?: () => void;
   onViewOrderDetails?: (orderId: string) => void;
+  onNavigateOrders?: () => void;
+  onNavigateWishlist?: () => void;
+  initialSection?: 'main' | 'addresses' | 'settings';
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -39,6 +44,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onOpenTerms,
   onOpenChat: _onOpenChat,
   onViewOrderDetails,
+  onNavigateOrders,
+  onNavigateWishlist,
+  initialSection = 'main',
 }) => {
   const { user, updateProfile, refreshProfile: reloadProfile, signOut } = useAuth();
   const { deliveryLocation, setDeliveryLocation, setCustomerPhone, setSecondaryPhone } = useCart();
@@ -69,6 +77,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const timer = setTimeout(() => setToast(null), 3000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialSection === 'addresses') {
+      setAddressesModal(true);
+    } else if (initialSection === 'settings') {
+      setPersonalModal(true);
+    }
+  }, [isOpen, initialSection]);
 
   const showToast = (msg: string, type: 'success' | 'error') => {
     setToast({ msg, type });
@@ -280,6 +297,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   ];
 
   const menuItems = [
+    ...(onNavigateOrders
+      ? [
+          {
+            id: 'orders',
+            title: lang === 'ta' ? 'என் ஆர்டர்கள்' : 'My Orders',
+            icon: ReceiptText,
+            sub: lang === 'ta' ? 'உணவு, மளிகை மற்றும் சவாரி வரலாறு' : 'Track deliveries, details & reorder',
+            action: () => {
+              onClose();
+              onNavigateOrders();
+            },
+          },
+        ]
+      : []),
     {
       id: 'personal',
       title: t('profile.personal_info'),
@@ -287,6 +318,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       sub: t('profile.personal_info_sub'),
       action: () => setPersonalModal(true),
     },
+    ...(onNavigateWishlist
+      ? [
+          {
+            id: 'wishlist',
+            title: lang === 'ta' ? 'என் விருப்பப் பட்டியல்' : 'My Wishlist',
+            icon: Heart,
+            sub: lang === 'ta' ? 'சேமித்த உணவுகள் & கடைகள்' : 'Saved dishes and favorite stores',
+            action: () => {
+              onClose();
+              onNavigateWishlist();
+            },
+          },
+        ]
+      : []),
     {
       id: 'addresses',
       title: t('profile.addresses'),
