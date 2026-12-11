@@ -8,7 +8,7 @@ export const Footer: React.FC = () => {
         <div className="footer-brand">
           <span className="brand-title">⚡ Quickora Delivery &amp; Local Logistics</span>
           <p>
-            Coimbatore - Sathy Main Road, Punjai Puliyampatti (Punjaipuliyampatti 638459), Erode District, Tamil Nadu • 24x7 Hyper-Local Delivery &amp; Rides
+            Coimbatore - Sathy Main Road, Punjai Puliyampatti (Punjaipuliyampatti 638459), Erode District, Tamil Nadu • Daily Delivery &amp; Rides (06:00 AM – 11:30 PM IST)
           </p>
         </div>
         <div className="footer-security">
