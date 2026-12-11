@@ -577,9 +577,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <Car size={22} />
                   </div>
                   <div className="transport-title-stack">
-                    <h4 className="transport-card-title">
+                    <h3 className="transport-card-title">
                       {lang === 'ta' ? 'டாக்ஸி புக் செய்க' : 'Book Taxi'}
-                    </h4>
+                    </h3>
                     <p className="transport-card-desc">
                       {lang === 'ta'
                         ? 'பைக் & கார் டாக்ஸி சவாரி'
@@ -621,11 +621,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <Truck size={22} />
                   </div>
                   <div className="transport-title-stack">
-                    <h4 className="transport-card-title">
+                    <h3 className="transport-card-title">
                       {lang === 'ta'
                         ? 'பார்சல் அனுப்புக – பைக் லாஜிஸ்டிக்ஸ்'
                         : 'Send Parcel – Bike Logistics'}
-                    </h4>
+                    </h3>
                     <p className="transport-card-desc">
                       {lang === 'ta'
                         ? 'சாவி, பார்சல் & ஆவணங்கள் உடனடி டெலிவரி'
@@ -646,9 +646,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <section className="home-section-container">
               <div className="section-headline-row">
                 <div>
-                  <h3 className="section-main-heading">
+                  <h2 className="section-main-heading">
                     {lang === 'ta' ? 'சலுகைகள் & விளம்பரங்கள்' : 'Offers & Promotional Ads'}
-                  </h3>
+                  </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? 'உணவகங்களின் நேரடி தள்ளுபடி சலுகைகள் மற்றும் கூப்பன்கள்'
@@ -878,9 +878,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <div className="store-card-body-content">
                         <div>
                           <div className="store-header-line">
-                            <h4 className="store-title-text">
+                            <h3 className="store-title-text">
                               {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
-                            </h4>
+                            </h3>
                             <div className="store-rating-badge">
                               <Star size={12} fill="#F59E0B" color="#F59E0B" />
                               <span className="rating-num-val">
@@ -1021,9 +1021,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <div className="store-card-body-content">
                         <div>
                           <div className="store-header-line">
-                            <h4 className="store-title-text">
+                            <h3 className="store-title-text">
                               {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
-                            </h4>
+                            </h3>
                             <ChevronRight size={18} color="#94A3B8" />
                           </div>
                           <p className="store-cuisine-str">

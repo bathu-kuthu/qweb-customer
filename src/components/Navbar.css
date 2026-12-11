@@ -507,44 +507,45 @@
 
 @media (max-width: 639px) {
   .unified-navbar-container {
-    padding: 7px 10px;
+    padding: 6px 8px;
     gap: 6px;
     min-height: 52px;
   }
 
   .unified-nav-left {
-    gap: 6px;
+    gap: 5px;
     flex: 1 1 0%;
     min-width: 0;
     overflow: hidden;
   }
 
   .unified-brand-logo-btn {
-    gap: 6px;
+    gap: 5px;
+    flex-shrink: 0;
   }
 
   .unified-logo-icon-box {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
   }
 
   .unified-brand-name {
-    font-size: 15.5px;
+    font-size: 14.5px;
   }
 
   .unified-location-capsule {
-    padding: 5px 8px;
-    max-width: 120px;
-    min-width: 68px;
-    min-height: 36px;
-    flex: 0 1 120px;
+    padding: 4px 7px;
+    max-width: 108px;
+    min-width: 0;
+    min-height: 34px;
+    flex: 1 1 84px;
     gap: 4px;
     overflow: hidden;
   }
 
   .unified-location-address {
-    max-width: 78px;
+    max-width: 72px;
     font-size: 11px;
   }
 
@@ -552,7 +553,7 @@
     display: none;
   }
 
-  /* Compact right actions for mobile */
+  /* Compact right actions for mobile with clean tap separation */
   .unified-nav-right {
     gap: 4px;
     flex-shrink: 0;
@@ -563,13 +564,13 @@
   }
 
   .unified-icon-btn {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
   }
 
   .unified-cart-btn {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     padding: 0;
     justify-content: center;
     border-radius: 50%;
@@ -589,23 +590,23 @@
   }
 
   .unified-profile-menu-btn {
-    height: 36px;
+    height: 34px;
     padding: 0;
-    width: 36px;
+    width: 34px;
     justify-content: center;
     border-radius: 50%;
   }
 
   .unified-signin-btn {
-    height: 36px;
-    padding: 0 9px;
+    height: 34px;
+    padding: 0 8px;
     font-size: 11px;
     white-space: nowrap;
   }
 
   .unified-mobile-nav-bar {
-    padding: 5px 8px 7px;
-    gap: 4px;
+    padding: 5px 6px 7px;
+    gap: 3px;
     overflow-x: auto;
     justify-content: flex-start;
     scrollbar-width: none;
@@ -619,9 +620,9 @@
     flex: 1 0 auto;
     min-height: 36px;
     height: 36px;
-    font-size: 11px;
-    gap: 4px;
-    padding: 0 8px;
+    font-size: 10.5px;
+    gap: 3px;
+    padding: 0 6px;
   }
 }
 
