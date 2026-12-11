@@ -484,7 +484,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <span>Privacy Policy</span>
               </a>
               <span className="footer-copyright">
-                © 2025 Quickora. All rights reserved.
+                &copy; {new Date().getFullYear()} Quickora. All rights reserved.
               </span>
             </div>
           </div>

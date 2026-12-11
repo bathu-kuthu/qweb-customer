@@ -383,7 +383,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
       </section>
 
       {/* ── 2. Main Content Container ── */}
-      <main className="grocery-content-container">
+      <div className="grocery-content-container">
         {/* Promotional Banner Carousel (Rotating if multiple) */}
         {activePromo && (
           <section className="grocery-promo-banner-card" aria-label="Promotional Offer">
@@ -777,7 +777,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
             </div>
           )}
         </section>
-      </main>
+      </div>
 
       {/* ── 4. Floating Fast Cart HUD (When Cart Has Items) ── */}
       {totalItems > 0 && (

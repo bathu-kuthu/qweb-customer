@@ -76,7 +76,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
             (d.store_type === 'grocery'
               ? 'Fresh Groceries & Essentials'
               : 'Authentic Delicacies & Meals'),
-          cuisineTa: d.description_ta || 'சுவையான உணவு',
+          cuisineTa: d.description_ta || (d.store_type === 'grocery' ? 'புதிய மளிகை & தினசரி தேவைகள்' : 'சுவையான உணவு'),
           imageUrl:
             d.image_url ||
             'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
@@ -264,7 +264,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
             </p>
             <button className="primary-action-btn" onClick={onExploreFood}>
               {lang === 'ta'
-                ? 'சுவையான உணவுகளை ஆராய்க'
+                ? 'உணவு & மளிகைக் கடைகளை ஆராய்க'
                 : 'Explore Delicious Meals'}{' '}
               <ArrowRight size={16} />
             </button>

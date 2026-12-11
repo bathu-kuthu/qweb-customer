@@ -154,7 +154,7 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
           <div className="orders-unauth-icon-circle">
             <ShoppingBag size={42} color="#9E00B5" aria-hidden="true" />
           </div>
-          <h2>{lang === 'ta' ? 'உங்கள் ஆர்டர்களைக் காண உள்நுழையவும்' : 'Sign in to view your orders'}</h2>
+          <h1>{lang === 'ta' ? 'உங்கள் ஆர்டர்களைக் காண உள்நுழையவும்' : 'Sign in to view your orders'}</h1>
           <p>
             {lang === 'ta'
               ? 'உங்கள் உண்மையான உணவு, மளிகை மற்றும் சவாரி ஆர்டர்கள் அனைத்தும் இங்கு தோன்றும்.'
@@ -216,9 +216,9 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
               <ArrowLeft size={20} color="#0F172A" />
             </button>
           )}
-          <h2 className="orders-header-title">
+          <h1 className="orders-header-title">
             {lang === 'ta' ? 'என் ஆர்டர்கள்' : 'My Orders'}
-          </h2>
+          </h1>
         </div>
 
         <div className="orders-top-header-right">

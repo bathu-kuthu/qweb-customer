@@ -1230,9 +1230,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           en: 'Search dish or grocery...',
         })
       : pickCopy(aiLang, {
-          tanglish: 'Type or speak (Tanglish / தமிழ் / Eng)...',
-          ta: 'தமிழ் / Tanglish / English-ல் கேளுங்கள்...',
-          en: 'Ask in English, Tanglish, or Tamil...',
+          tanglish: 'Ask in Tanglish / தமிழ் / Eng...',
+          ta: 'தமிழ் / English-ல் கேளுங்கள்...',
+          en: 'Ask Quickora AI...',
         });
 
   const showRideStepBar = Boolean(ridePickup || rideDrop || awaitingField === 'pickup' || awaitingField === 'drop');
@@ -1944,7 +1944,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {voiceLocale === 'ta-IN' ? '🎤 தமிழ்/Tanglish' : '🎤 EN/Tanglish'}
+                {voiceLocale === 'ta-IN' ? '🎤 தமிழ்' : '🎤 EN'}
               </button>
               <button
                 type="button"

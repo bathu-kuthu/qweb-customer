@@ -547,7 +547,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="cart-empty-icon-wrap">
                   <ShoppingBag size={48} color="#9E00B5" />
                 </div>
-                <h4 className="cart-empty-title">{t('cart.empty')}</h4>
+                <h4 className="cart-empty-title">
+                  {t('cart.empty_title') || (lang === 'ta' ? 'கூடை காலியாக உள்ளது' : 'Cart is empty')}
+                </h4>
                 <p className="cart-empty-desc">
                   {lang === 'ta'
                     ? 'உங்கள் கூடையில் பொருட்கள் எதுவும் இல்லை. சிறந்த உணவகங்கள் அல்லது மளிகைக் கடைகளை ஆராயுங்கள்!'
@@ -833,7 +835,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <input
                           type="text"
                           className="cart-coupon-input"
-                          placeholder={lang === 'ta' ? 'கூப்பன் குறியீட்டை உள்ளிடுக' : 'Enter promo or coupon code'}
+                          placeholder={lang === 'ta' ? 'கூப்பன் குறியீடு' : 'Promo or coupon code'}
                           value={couponInput}
                           onChange={e => {
                             setCouponInput(e.target.value);
@@ -1321,7 +1323,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <input
                     type="text"
                     className="checkout-instructions-input"
-                    placeholder="e.g. Less spicy, extra sauce, leave at door..."
+                    placeholder={
+                      domain === 'food'
+                        ? lang === 'ta'
+                          ? 'எ.கா. காரம் குறைவாக, வாசலில் வைக்கவும்...'
+                          : 'e.g. Less spicy, extra sauce, leave at door...'
+                        : lang === 'ta'
+                        ? 'எ.கா. வந்தவுடன் அழைக்கவும், கேட்டில் வைக்கவும்...'
+                        : 'e.g. Call on arrival, leave at gate...'
+                    }
                     value={deliveryNotes}
                     onChange={e => setDeliveryNotes(e.target.value)}
                   />

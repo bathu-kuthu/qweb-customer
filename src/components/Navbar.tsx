@@ -181,13 +181,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Quickora AI Assistant */}
-          <button
-            type="button"
-            className="unified-ai-pill-btn unified-hide-mobile"
-            onClick={openChat}
-            title={lang === 'ta' ? 'Quickora AI வழிகாட்டி' : 'Quickora AI Assistant'}
-            aria-label="Open Quickora AI Assistant"
-          >
+            <button
+              type="button"
+              className="unified-ai-pill-btn unified-hide-mobile"
+              onClick={openChat}
+              title={lang === 'ta' ? 'Quickora AI வழிகாட்டி' : 'Quickora AI Assistant'}
+              aria-label={lang === 'ta' ? 'Quickora AI' : 'Ask AI'}
+            >
             <Sparkles size={15} aria-hidden="true" />
             <span>{lang === 'ta' ? 'Quickora AI' : 'Ask AI'}</span>
           </button>
@@ -222,7 +222,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="unified-cart-btn"
             onClick={() => setIsOpen(true)}
             title={lang === 'ta' ? 'கூடை' : 'Cart'}
-            aria-label="View Cart"
+            aria-label={lang === 'ta' ? 'கூடை' : 'Cart'}
           >
             <ShoppingCart size={17} />
             <span className="cart-txt">{lang === 'ta' ? 'கூடை' : 'Cart'}</span>
@@ -257,8 +257,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               className="unified-signin-btn"
               onClick={openAuthModal}
-              title="Sign In"
-              aria-label="Sign In"
+              title={lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
+              aria-label={lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
             >
               <UserIcon size={16} />
               <span>{lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}</span>

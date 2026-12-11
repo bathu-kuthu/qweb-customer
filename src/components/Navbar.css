@@ -107,15 +107,16 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
+  padding: 6px 12px;
   border-radius: 9999px;
   background: #F6F2FA;
   border: 1px solid rgba(214, 192, 211, 0.55);
   cursor: pointer;
   max-width: 260px;
+  min-width: 132px;
+  flex-shrink: 1;
   transition: all 0.18s ease;
   user-select: none;
-  min-width: 0;
 }
 
 .unified-location-capsule:hover {
@@ -132,6 +133,7 @@
 .unified-location-text-col {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -532,16 +534,17 @@
   }
 
   .unified-location-capsule {
-    padding: 4px 7px;
-    max-width: 112px;
-    min-width: 0;
-    flex: 0 1 112px;
+    padding: 5px 8px;
+    max-width: 120px;
+    min-width: 68px;
+    min-height: 36px;
+    flex: 0 1 120px;
     gap: 4px;
     overflow: hidden;
   }
 
   .unified-location-address {
-    max-width: 72px;
+    max-width: 78px;
     font-size: 11px;
   }
 
@@ -560,13 +563,13 @@
   }
 
   .unified-icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
   }
 
   .unified-cart-btn {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     justify-content: center;
     border-radius: 50%;
@@ -586,29 +589,39 @@
   }
 
   .unified-profile-menu-btn {
-    height: 32px;
+    height: 36px;
     padding: 0;
-    width: 32px;
+    width: 36px;
     justify-content: center;
     border-radius: 50%;
   }
 
   .unified-signin-btn {
-    height: 32px;
-    padding: 0 10px;
+    height: 36px;
+    padding: 0 9px;
     font-size: 11px;
+    white-space: nowrap;
   }
 
   .unified-mobile-nav-bar {
     padding: 5px 8px 7px;
     gap: 4px;
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: none;
+  }
+
+  .unified-mobile-nav-bar::-webkit-scrollbar {
+    display: none;
   }
 
   .unified-mobile-nav-tab {
-    height: 32px;
-    font-size: 11.5px;
+    flex: 1 0 auto;
+    min-height: 36px;
+    height: 36px;
+    font-size: 11px;
     gap: 4px;
-    padding: 0 6px;
+    padding: 0 8px;
   }
 }
 

@@ -107,7 +107,6 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [sortBy, setSortBy] = useState<'fastest' | 'rating' | 'cost' | 'distance'>('fastest');
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
   const [copiedPromo, setCopiedPromo] = useState(false);
-  const [suggestFeedback, setSuggestFeedback] = useState(false);
 
   const [categories, setCategories] = useState<CategoryItem[]>([
     { id: 'all', name: 'All', nameTa: 'அனைத்தும்', icon: '🔥', domain: 'all' },
@@ -280,7 +279,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
       </section>
 
       {/* ── Main Content Container ── */}
-      <main className="food-content-container">
+      <div className="food-content-container">
         {/* Search & Filter Controls */}
         <section className="food-controls-deck">
           {/* Search Bar */}
@@ -292,8 +291,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 className="food-search-input"
                 placeholder={
                   lang === 'ta'
-                    ? 'உணவகங்கள், உணவுகள் அல்லது உணவு வகைகளைத் தேடவும்...'
-                    : 'Search restaurants, artisanal dishes, or cuisines...'
+                    ? 'உணவகங்கள், உணவுகள் தேடு...'
+                    : 'Search restaurants & dishes...'
                 }
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -684,23 +683,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
               className="food-explore-midnight-btn"
               onClick={() => {
                 setSelectedCategory('all');
+                setSearchQuery('');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             >
-              Explore Midnight Kitchens
+              {lang === 'ta' ? 'உணவகங்களைப் பார்க்க' : 'Browse Local Kitchens'}
             </button>
-            <button
-              type="button"
+            <a
+              href="mailto:support@quickora.net?subject=Suggest%20a%20Restaurant%20in%20Punjai%20Puliyampatti"
               className="food-suggest-restaurant-btn"
-              onClick={() => setSuggestFeedback(true)}
+              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              {suggestFeedback
-                ? '✓ Request Received! Team Will Reach Out'
-                : 'Suggest a Restaurant'}
-            </button>
+              {lang === 'ta' ? 'உணவகம் பரிந்துரைக்க' : 'Suggest a Restaurant'}
+            </a>
           </div>
         </section>
-      </main>
+      </div>
 
       {/* ── Floating Fast Cart HUD ── */}
       {totalItems > 0 && (

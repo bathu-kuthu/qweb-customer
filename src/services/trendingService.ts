@@ -216,7 +216,11 @@ export const TrendingService = {
             (d.store_type === 'grocery'
               ? 'Fresh Groceries & Daily Essentials'
               : 'South Indian, Biryani & Traditional Meals'),
-          cuisineTa: d.description_ta || 'சுவையான உணவு & பிரியாணி',
+          cuisineTa:
+            d.description_ta ||
+            (domain === 'grocery'
+              ? 'புதிய மளிகை & தினசரி தேவைகள்'
+              : 'சுவையான உணவு & பிரியாணி'),
           imageUrl:
             d.image_url && d.image_url.startsWith('http') && !d.image_url.includes('localhost')
               ? d.image_url

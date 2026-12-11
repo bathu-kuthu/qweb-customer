@@ -279,7 +279,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* ── Scrollable Main Content Viewport ── */}
-      <main className="home-main-scrollable">
+      <div className="home-main-scrollable">
         <div className="home-content-stack">
           {/* Search & Filter Bar */}
           <div className="home-search-bar-wrap">
@@ -291,8 +291,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="search-input-field"
                 placeholder={
                   lang === 'ta'
-                    ? 'உணவகங்கள், மளிகை அல்லது உணவுகளைத் தேடுங்கள்...'
-                    : 'Search restaurants, groceries, or dishes...'
+                    ? 'உணவு, மளிகை தேடுங்கள்...'
+                    : 'Search food, groceries, dishes...'
                 }
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
@@ -543,9 +543,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* ── 4. Transport Services Section ── */}
           <section className="home-section-container">
             <div className="section-headline-row">
-              <h3 className="section-main-heading">
+              <h2 className="section-main-heading">
                 {lang === 'ta' ? 'சவாரி & பார்சல் சேவைகள்' : 'Transport Services'}
-              </h3>
+              </h2>
             </div>
 
             <div className="transport-services-grid">
@@ -764,9 +764,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <section className="home-section-container" aria-busy="true" aria-label="Loading restaurants">
               <div className="section-headline-row">
                 <div>
-                  <h3 className="section-main-heading">
+                  <h2 className="section-main-heading">
                     {lang === 'ta' ? 'சிறந்த உணவகங்கள்' : 'Top Restaurants'}
-                  </h3>
+                  </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? 'உங்கள் அருகிலுள்ள நேரடி உணவகங்களை ஏற்றுகிறது...'
@@ -791,9 +791,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <section className="home-section-container">
               <div className="section-headline-row">
                 <div>
-                  <h3 className="section-main-heading">
+                  <h2 className="section-main-heading">
                     {lang === 'ta' ? 'சிறந்த உணவகங்கள்' : 'Top Restaurants'}
-                  </h3>
+                  </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? 'உங்கள் அருகிலுள்ள சிறந்த உணவகங்கள்'
@@ -924,9 +924,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <section className="home-section-container" aria-busy="true" aria-label="Loading grocery stores">
               <div className="section-headline-row">
                 <div>
-                  <h3 className="section-main-heading">
+                  <h2 className="section-main-heading">
                     {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
-                  </h3>
+                  </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? 'நேரடி மளிகைக் கடைகளை ஏற்றுகிறது...'
@@ -951,9 +951,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <section className="home-section-container">
               <div className="section-headline-row">
                 <div>
-                  <h3 className="section-main-heading">
+                  <h2 className="section-main-heading">
                     {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
-                  </h3>
+                  </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? '20 நிமிடங்களுக்குள் புதிய மளிகைப் பொருட்கள்'
@@ -977,12 +977,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ? store.offers[0]
                       : `${store.deliveryTime || `${store.deliveryTimeMins || 15} mins`} EXPRESS`;
 
-                  // Derive authentic category chips from store's actual cuisine/description
-                  const rawChips = (store.cuisine || 'Fresh Produce, Dairy, Daily Staples')
-                    .split(',')
+                  // Derive concise tag pills; skip long prose sentences and duplicates matching subtitle
+                  const subtitleStr = (store.cuisine || store.description || '').trim();
+                  const parsedChips = subtitleStr
+                    .split(/[,•|]+/)
                     .map(s => s.trim())
-                    .filter(Boolean)
+                    .filter(s => s.length > 0 && s.length <= 22 && !/[!?.]/.test(s) && s.toLowerCase() !== subtitleStr.toLowerCase())
                     .slice(0, 3);
+                  const rawChips = parsedChips.length > 0
+                    ? parsedChips
+                    : lang === 'ta'
+                    ? ['புதிய பொருட்கள்', 'விரைவு டெலிவரி']
+                    : ['Fresh Stock', 'Express Delivery'];
 
                   const fallbackImg =
                     'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80';
@@ -1159,7 +1165,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </section>
         </div>
-      </main>
+      </div>
     </div>
   );
 };

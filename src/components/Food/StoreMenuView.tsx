@@ -430,7 +430,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           </aside>
 
           {/* Right Content */}
-          <main className="grocery-right-content">
+          <div className="grocery-right-content">
             <div className="grocery-content-header-row">
               <h2 className="grocery-content-title">
                 {activeCategory === 'all' ? 'All Items' : activeCategory}
@@ -575,7 +575,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                 })}
               </div>
             )}
-          </main>
+          </div>
         </div>
 
         {/* Floating Cart Pill (Quickora Brand Tokens) */}
@@ -894,13 +894,34 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
             </button>
           </div>
         ) : Object.keys(groupedDishes).length === 0 ? (
-          /* Empty State */
+          /* Empty State — differentiate empty store catalog vs filtered out */
           <div className="menu-empty-state">
             <Utensils size={48} color="#9CA3AF" />
-            <p className="empty-txt">No items match your filter.</p>
-            <button className="empty-retry-btn" onClick={() => { setActiveCategory('all'); setVegOnly(false); }}>
-              <span>Show All Dishes</span>
-            </button>
+            <p className="empty-txt">
+              {dishes.length === 0 && !menuSearchQuery
+                ? lang === 'ta'
+                  ? 'இந்த உணவகத்தின் மெனு விரைவில் புதுப்பிக்கப்படும்.'
+                  : 'Menu items for this store are being updated.'
+                : lang === 'ta'
+                ? 'தேர்ந்தெடுத்த வடிகட்டிக்கு பொருந்தும் உணவுகள் இல்லை.'
+                : 'No items match your filter.'}
+            </p>
+            {dishes.length > 0 || activeCategory !== 'all' || vegOnly || menuSearchQuery ? (
+              <button
+                className="empty-retry-btn"
+                onClick={() => {
+                  setActiveCategory('all');
+                  setVegOnly(false);
+                  setMenuSearchQuery('');
+                }}
+              >
+                <span>{lang === 'ta' ? 'அனைத்து உணவுகளைக் காட்டு' : 'Show All Dishes'}</span>
+              </button>
+            ) : (
+              <button className="empty-retry-btn" onClick={onBack}>
+                <span>{lang === 'ta' ? 'உணவகங்களுக்குத் திரும்பு' : 'Back to Restaurants'}</span>
+              </button>
+            )}
           </div>
         ) : (
           /* Grouped Categories and Dishes */
