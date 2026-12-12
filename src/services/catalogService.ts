@@ -1,7 +1,8 @@
 import { supabase } from '../config/supabase';
 import { Store, CatalogItem, Order, CartItem, CartStoreInfo, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
 import { isInsideServiceZone, ZONE_RADIUS_KM } from '../utils/serviceZone';
-import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, DEFAULT_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, DEFAULT_MULTI_STORE_CONFIG, DEFAULT_GROCERY_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import { getRoute } from './rideService';
 import { fetchSharedActivePromotions, fetchSharedFeeConfigRows, fetchSharedRawStores } from './sharedCatalogCache';
 
 export interface Promotion {
@@ -67,12 +68,18 @@ function writePersistentCache<T>(key: string, data: T): void {
 }
 
 const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
+  service_type: 'food',
   base_fee: 30,
   included_km: 2,
   fee_per_km: 14,
   minimum_fee: 30,
   maximum_fee: null,
   gst_percentage: 18,
+  is_active: true,
+};
+
+const GROCERY_DEFAULT_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
+  ...DEFAULT_GROCERY_MULTI_STORE_CONFIG,
   is_active: true,
 };
 
@@ -261,18 +268,38 @@ export const CatalogService = {
             _cachedDeliveryFeeConfigs[row.service_type] = row;
           }
         }
-        const matched =
-          data.find(r => r.service_type === domain) ||
-          data[0];
+        const matched = data.find(r => r.service_type === domain);
         if (matched) return matched;
+        if (domain === 'grocery') return GROCERY_DEFAULT_FEE_CONFIG;
+        if (data[0]) return data[0];
       }
 
       // Resilient canonical fallback matching Android FeeConfigService.getFreshDeliveryForBilling
-      return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
+      return _cachedDeliveryFeeConfigs[domain] || (domain === 'grocery' ? GROCERY_DEFAULT_FEE_CONFIG : DEFAULT_DELIVERY_FEE_CONFIG);
     } catch (err: any) {
       console.warn('[CatalogService] Live delivery fee config notice, using canonical fallback:', err?.message || err);
-      return _cachedDeliveryFeeConfigs[domain] || DEFAULT_DELIVERY_FEE_CONFIG;
+      return _cachedDeliveryFeeConfigs[domain] || (domain === 'grocery' ? GROCERY_DEFAULT_FEE_CONFIG : DEFAULT_DELIVERY_FEE_CONFIG);
     }
+  },
+
+  async calculateRoadDistanceKm(
+    fromLat: number,
+    fromLng: number,
+    toLat: number,
+    toLng: number
+  ): Promise<{ distanceKm: number; routeSource: 'osrm_road' | 'haversine_est' }> {
+    const haversine = this.calculateDistance(fromLat, fromLng, toLat, toLng);
+    try {
+      const route = await Promise.race([
+        getRoute(fromLat, fromLng, toLat, toLng),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
+      ]);
+      const roadKm = route ? Number(route.distanceKm.toFixed(2)) : NaN;
+      if (Number.isFinite(roadKm) && roadKm > 0 && roadKm <= ZONE_RADIUS_KM * 2.5) {
+        return { distanceKm: roadKm, routeSource: 'osrm_road' };
+      }
+    } catch {}
+    return { distanceKm: haversine, routeSource: 'haversine_est' };
   },
 
   calculateDeliveryFee(
@@ -280,21 +307,22 @@ export const CatalogService = {
     config?: Partial<DeliveryFeeConfig>
   ): { deliveryFee: number; deliveryTime: string; gstAmount: number; isGstApplicable: boolean; totalDeliveryCharge: number } {
     const activeCfg = config || _cachedDeliveryFeeConfigs['food'] || DEFAULT_DELIVERY_FEE_CONFIG;
+    const isGroceryCfg = activeCfg.service_type === 'grocery' || (Number(activeCfg.included_km) === 0 && Number(activeCfg.fee_per_km) === 12);
     const baseFee = Number(activeCfg.base_fee ?? 30);
-    const includedKm = Number(activeCfg.included_km ?? 2);
-    const feePerKm = Number(activeCfg.fee_per_km ?? 14);
+    const includedKm = Number(activeCfg.included_km ?? (isGroceryCfg ? 0 : 2));
+    const feePerKm = Number(activeCfg.fee_per_km ?? (isGroceryCfg ? 12 : 14));
     const minFee = Number(activeCfg.minimum_fee ?? baseFee);
     const maxFee = activeCfg.maximum_fee != null ? Number(activeCfg.maximum_fee) : null;
-    const gstPercentage = Number(activeCfg.gst_percentage ?? 18);
+    const gstPercentage = Number(activeCfg.gst_percentage ?? (isGroceryCfg ? 0 : 18));
 
     const safeDist = Math.max(0, Number(distanceKm) || 0);
     const extraKm = Math.max(0, safeDist - includedKm);
-    const calculatedFee = Number((baseFee + extraKm * feePerKm).toFixed(2));
+    const calculatedFee = baseFee + extraKm * feePerKm;
     let deliveryFee = Math.max(minFee, calculatedFee);
     if (maxFee != null && maxFee >= minFee) {
       deliveryFee = Math.min(maxFee, deliveryFee);
     }
-    deliveryFee = Number(deliveryFee.toFixed(2));
+    deliveryFee = isGroceryCfg ? Math.round(deliveryFee) : Number(deliveryFee.toFixed(2));
 
     let gstAmount = 0;
     let isGstApplicable = false;
@@ -913,7 +941,7 @@ export const CatalogService = {
 
     const { data: storeData, error: storeError } = await supabase
       .from('stores')
-      .select('id, name, is_active, latitude, longitude')
+      .select('id, name, store_type, is_active, latitude, longitude')
       .eq('id', storeId)
       .maybeSingle();
 
@@ -942,7 +970,7 @@ export const CatalogService = {
 
     const { data: liveItems, error: itemsError } = await supabase
       .from('catalog_items')
-      .select('id, name, price, selling_price, store_id, is_available')
+      .select('id, name, price, selling_price, store_id, is_available, is_active, source')
       .in('id', itemIds);
 
     if (itemsError) {
@@ -962,18 +990,29 @@ export const CatalogService = {
       throw new Error(`The following item(s) are no longer listed in this store's catalog: ${missingNames}`);
     }
 
+    const isGroceryDomain = payload.domain === 'grocery' || storeData.store_type === 'grocery';
+
     // Backend Cross-Store Boundary check on live database records
-    const crossStoreItems = liveItems.filter(item => item.store_id && item.store_id !== storeId);
+    // For manual grocery fulfilment, global ai_seed catalog items (store_id IS NULL) are valid across active grocery stores.
+    const crossStoreItems = liveItems.filter(
+      item => item.store_id && item.store_id !== storeId
+    );
     if (crossStoreItems.length > 0) {
       const crossNames = crossStoreItems.map(item => item.name).join(', ');
       throw new Error(`Cross-store order rejected. The following item(s) belong to a different store: ${crossNames}`);
     }
 
-    // Ensure every item is available (inventory source of truth: is_available)
-    const unavailableItems = liveItems.filter(item => item.is_available === false);
-    if (unavailableItems.length > 0) {
-      const unavailableNames = unavailableItems.map(item => item.name).join(', ');
-      throw new Error(`The following item(s) are currently out of stock: ${unavailableNames}`);
+    // Stock enforcement stays strict for Food; disabled/manual fulfilment applies for Grocery (Round 3 rule 6)
+    const inactiveOrUnavailable = liveItems.filter(item =>
+      isGroceryDomain ? item.is_active === false : item.is_available === false
+    );
+    if (inactiveOrUnavailable.length > 0) {
+      const unavailableNames = inactiveOrUnavailable.map(item => item.name).join(', ');
+      throw new Error(
+        isGroceryDomain
+          ? `The following item(s) have been discontinued: ${unavailableNames}`
+          : `The following item(s) are currently out of stock: ${unavailableNames}`
+      );
     }
 
     // Validate quantities and authoritatively recompute subtotal from live database prices
@@ -1029,9 +1068,15 @@ export const CatalogService = {
 
     let authoritativeDistKm: number;
     if (hasStoreCoords) {
-      authoritativeDistKm = this.calculateDistance(payload.deliveryLat!, payload.deliveryLng!, storeLat!, storeLng!);
-      if (authoritativeDistKm > ZONE_RADIUS_KM) {
+      const straightKm = this.calculateDistance(payload.deliveryLat!, payload.deliveryLng!, storeLat!, storeLng!);
+      if (straightKm > ZONE_RADIUS_KM) {
         throw new Error(`Selected store only delivers within ${ZONE_RADIUS_KM} km of the store.`);
+      }
+      if (isGroceryDomain) {
+        const roadRes = await this.calculateRoadDistanceKm(storeLat!, storeLng!, payload.deliveryLat!, payload.deliveryLng!);
+        authoritativeDistKm = roadRes.distanceKm;
+      } else {
+        authoritativeDistKm = straightKm;
       }
     } else if (typeof payload.distanceKm === 'number' && Number.isFinite(payload.distanceKm) && payload.distanceKm >= 0 && payload.distanceKm <= ZONE_RADIUS_KM) {
       authoritativeDistKm = Number(payload.distanceKm.toFixed(2));
@@ -1039,7 +1084,7 @@ export const CatalogService = {
       throw new Error('Unable to verify delivery distance within our service zone.');
     }
 
-    const liveFeeConfig = await this.fetchDeliveryFeeConfig(payload.domain, true);
+    const liveFeeConfig = await this.fetchDeliveryFeeConfig(isGroceryDomain ? 'grocery' : payload.domain, true);
     const feeInfo = this.calculateDeliveryFee(authoritativeDistKm, liveFeeConfig);
     const authoritativeDeliveryFee = feeInfo.deliveryFee;
     const authoritativeGst = feeInfo.gstAmount;
@@ -1269,7 +1314,8 @@ export const CatalogService = {
       throw new Error(`Delivery address is outside our ${ZONE_RADIUS_KM} km service zone.`);
     }
 
-    const liveFeeConfig = await this.fetchDeliveryFeeConfig('food', true);
+    const hasGroceryStops = payload.storeGroups.some((g) => g.store.domain === 'grocery');
+    const liveFeeConfig = await this.fetchDeliveryFeeConfig(hasGroceryStops ? 'grocery' : 'food', true);
     const maxStores = Number(liveFeeConfig.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order);
     const maxInterKm = Number(liveFeeConfig.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km);
     const minExtraSub = Number(
@@ -1286,7 +1332,7 @@ export const CatalogService = {
 
     const [{ data: liveStoresData, error: storesErr }, { data: liveItemsData, error: itemsErr }] = await Promise.all([
       supabase.from('stores').select('id, name, store_type, address, latitude, longitude, is_active').in('id', storeIds),
-      supabase.from('catalog_items').select('id, name, price, selling_price, store_id, is_available, is_veg, image_url').in('id', allItemIds),
+      supabase.from('catalog_items').select('id, name, price, selling_price, store_id, is_available, is_active, source, is_veg, image_url').in('id', allItemIds),
     ]);
 
     if (storesErr || !liveStoresData || liveStoresData.length !== storeIds.length) {
@@ -1330,13 +1376,20 @@ export const CatalogService = {
       }
 
       let stopSub = 0;
+      const isStoreGrocery = dbStore.store_type === 'grocery';
       const formattedItems = grp.items.map((ci) => {
         const dbItem: any = liveItemMap.get(ci.item.id);
-        if (!dbItem || dbItem.store_id !== dbStore.id) {
+        const belongsToStoreOrSeed =
+          dbItem && (dbItem.store_id === dbStore.id || (isStoreGrocery && dbItem.store_id === null));
+        if (!belongsToStoreOrSeed) {
           throw new Error(`"${ci.item.name}" is no longer available in ${dbStore.name}.`);
         }
-        if (dbItem.is_available === false) {
-          throw new Error(`"${dbItem.name}" is currently out of stock.`);
+        if (isStoreGrocery ? dbItem.is_active === false : dbItem.is_available === false) {
+          throw new Error(
+            isStoreGrocery
+              ? `"${dbItem.name}" has been discontinued.`
+              : `"${dbItem.name}" is currently out of stock.`
+          );
         }
         const unitPrice = dbItem.selling_price != null ? Number(dbItem.selling_price) : Number(dbItem.price);
         stopSub += unitPrice * ci.quantity;
@@ -1360,11 +1413,31 @@ export const CatalogService = {
     }
 
     const totalSubtotal = Number(validatedStops.reduce((acc, s) => acc + s.subtotal, 0).toFixed(2));
+    // Measure OSRM road route across ordered stops -> customer cleanly for Grocery orders
+    let roadRouteKmOverride: number | null = null;
+    if (hasGroceryStops && validatedStores.length > 0) {
+      let prevLat = Number(validatedStores[0].latitude) || 11.3528;
+      let prevLng = Number(validatedStores[0].longitude) || 77.1686;
+      let totalRoadKm = 0;
+      for (let i = 1; i < validatedStores.length; i++) {
+        const nextLat = Number(validatedStores[i].latitude) || 11.3528;
+        const nextLng = Number(validatedStores[i].longitude) || 77.1686;
+        const leg = await this.calculateRoadDistanceKm(prevLat, prevLng, nextLat, nextLng);
+        totalRoadKm += leg.distanceKm;
+        prevLat = nextLat;
+        prevLng = nextLng;
+      }
+      const lastLeg = await this.calculateRoadDistanceKm(prevLat, prevLng, payload.deliveryLat, payload.deliveryLng);
+      totalRoadKm += lastLeg.distanceKm;
+      roadRouteKmOverride = Number(totalRoadKm.toFixed(2));
+    }
+
     const breakdown = calculateMultiStoreDeliveryFee(
       validatedStores,
       payload.deliveryLat,
       payload.deliveryLng,
-      liveFeeConfig
+      liveFeeConfig,
+      { roadRouteKmOverride, isGrocery: hasGroceryStops }
     );
 
     // Authoritatively validate coupon (store-isolated when store-specific)
@@ -1393,9 +1466,10 @@ export const CatalogService = {
 
     // 1. Try authoritative PostgreSQL atomic RPC `checkout_multi_store_order`
     try {
-      const rpcStops = validatedStops.map((s) => ({
+      const rpcStops = validatedStops.map((s, idx) => ({
         store_id: s.store.id,
         items: s.formattedItems,
+        ...(idx === 0 && roadRouteKmOverride != null ? { road_distance_km: roadRouteKmOverride } : {}),
       }));
       const { data: rpcData, error: rpcError } = await supabase.rpc('checkout_multi_store_order', {
         p_stops: rpcStops,

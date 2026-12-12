@@ -29,6 +29,15 @@ import { DomainType, Store } from '../../types';
 import { TrendingService } from '../../services/trendingService';
 import { CatalogService } from '../../services/catalogService';
 import { OfferService, OfferItem } from '../../services/offerService';
+import {
+  GroceryCatalogService,
+  UnifiedGroceryParentProduct,
+  UnifiedGroceryProduct,
+  toCartCatalogItem,
+} from '../../services/groceryCatalogService';
+import { GroceryProductCard } from '../Grocery/GroceryProductCard';
+import { GroceryVariantSheet } from '../Grocery/GroceryVariantSheet';
+import '../Grocery/GroceryView.css';
 import './HomeView.css';
 
 interface HomeViewProps {
@@ -61,6 +70,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     stageCoupon,
     appliedCoupon,
     stagedCoupon,
+    items: cartItems,
+    addItem,
+    updateQuantity,
   } = useCart();
 
   // Search & Filter State
@@ -78,6 +90,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [trendingGroceries, setTrendingGroceries] = useState<Store[]>(() =>
     TrendingService.getCachedTrendingStores('grocery')
   );
+  const [dailyGroceryParents, setDailyGroceryParents] = useState<UnifiedGroceryParentProduct[]>([]);
+  const [homeVariantParent, setHomeVariantParent] = useState<UnifiedGroceryParentProduct | null>(null);
   const [loadingHome, setLoadingHome] = useState<boolean>(
     () =>
       TrendingService.getCachedTrendingStores('food').length === 0 &&
@@ -103,12 +117,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       TrendingService.getTrendingStores('food', lat, lng),
       TrendingService.getTrendingStores('grocery', lat, lng),
       OfferService.getActiveOffers('all'),
+      GroceryCatalogService.fetchUnifiedCatalog(false, lat, lng).catch(() => null),
     ])
-      .then(([foodList, groceryList, offersList]) => {
+      .then(([foodList, groceryList, offersList, grocerySnap]) => {
         if (!isMounted) return;
         setTrendingRestaurants(foodList || []);
         setTrendingGroceries(groceryList || []);
         setLivePromos(offersList || []);
+        if (grocerySnap?.parentProducts) {
+          const staples = grocerySnap.parentProducts
+            .filter((pp) => pp.defaultVariant.isStaple || pp.defaultVariant.orderCount7d > 0)
+            .slice(0, 40);
+          setDailyGroceryParents(staples);
+        }
         setLoadingHome(false);
       })
       .finally(() => {
@@ -179,15 +200,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return q || pureVegFilter || fastDeliveryFilter ? filtered.slice(0, 6) : filtered.slice(0, 3);
   }, [trendingRestaurants, searchQuery, pureVegFilter, fastDeliveryFilter]);
 
-  // Filtered Top Grocery Stores
-  const displayGroceryStores = useMemo(() => {
+  // Filtered Daily Grocery Essentials parent products (1 card per product; zero grocery store cards)
+  const displayGroceryParents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = trendingGroceries.filter(s => {
-      if (fastDeliveryFilter && (s.deliveryTimeMins || 20) > 20) return false;
-      return storeMatchesSearch(s, q);
+    const filtered = dailyGroceryParents.filter((pp) => {
+      const p = pp.defaultVariant;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.nameTa.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q)
+      );
     });
-    return q || fastDeliveryFilter ? filtered.slice(0, 6) : filtered.slice(0, 3);
-  }, [trendingGroceries, searchQuery, fastDeliveryFilter]);
+    return filtered.slice(0, 10);
+  }, [dailyGroceryParents, searchQuery]);
+
+  const homeCartQtyMap = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const ci of cartItems) m.set(ci.item.id, (m.get(ci.item.id) || 0) + ci.quantity);
+    return m;
+  }, [cartItems]);
 
   // Handle clicking a restaurant/grocery card
   const handleStoreClick = (store: Store) => {
@@ -266,7 +299,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const noSearchMatches =
     hasActiveSearchOrFilters &&
     displayRestaurants.length === 0 &&
-    displayGroceryStores.length === 0;
+    displayGroceryParents.length === 0;
 
   return (
     <div className="quickora-home-portal">
@@ -299,7 +332,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onKeyDown={e => {
                   if (e.key === 'Enter' && searchQuery.trim()) {
                     const targetDomain =
-                      displayGroceryStores.length > 0 && displayRestaurants.length === 0
+                      displayGroceryParents.length > 0 && displayRestaurants.length === 0
                         ? 'grocery'
                         : 'food';
                     if (onSearchSubmit) {
@@ -919,45 +952,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </section>
           )}
 
-          {/* ── 6. Dynamic Top Grocery Stores (Daily Trending IST) ── */}
-          {loadingHome && trendingGroceries.length === 0 ? (
-            <section className="home-section-container" aria-busy="true" aria-label="Loading grocery stores">
-              <div className="section-headline-row">
-                <div>
-                  <h2 className="section-main-heading">
-                    {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
-                  </h2>
-                  <p className="section-subtext">
-                    {lang === 'ta'
-                      ? 'நேரடி மளிகைக் கடைகளை ஏற்றுகிறது...'
-                      : 'Fetching live grocery stores near your location...'}
-                  </p>
-                </div>
-              </div>
-              <div className="stores-cards-grid">
-                {[1, 2, 3].map(idx => (
-                  <div key={idx} className="home-store-skeleton-card">
-                    <div className="home-skeleton-img" />
-                    <div className="home-skeleton-body">
-                      <div className="home-skeleton-line w-70" />
-                      <div className="home-skeleton-line w-45" />
-                      <div className="home-skeleton-line w-90" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : (!noSearchMatches && displayGroceryStores.length > 0) && (
+          {/* ── 6. Unified Daily Grocery Products Strip (0 Grocery Store Cards) ── */}
+          {(!noSearchMatches && displayGroceryParents.length > 0) && (
             <section className="home-section-container">
               <div className="section-headline-row">
                 <div>
                   <h2 className="section-main-heading">
-                    {lang === 'ta' ? 'சிறந்த மளிகைக் கடைகள்' : 'Top Grocery Stores'}
+                    {lang === 'ta' ? 'தினசரி மளிகை பொருட்கள்' : 'Daily Grocery Essentials'}
                   </h2>
                   <p className="section-subtext">
                     {lang === 'ta'
-                      ? '20 நிமிடங்களுக்குள் புதிய மளிகைப் பொருட்கள்'
-                      : 'Fresh essentials delivered in under 20 minutes'}
+                      ? 'அரிசி, பருப்பு, காய்கறி — நேரடியாக ஆர்டர் செய்யுங்கள்'
+                      : 'Fresh rice, dal, oils & produce matched at best local rates'}
                   </p>
                 </div>
                 <button
@@ -970,80 +976,46 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </button>
               </div>
 
-              <div className="stores-cards-grid">
-                {displayGroceryStores.map(store => {
-                  const expressTag =
-                    store.offers && store.offers.length > 0
-                      ? store.offers[0]
-                      : `${store.deliveryTime || `${store.deliveryTimeMins || 15} mins`} EXPRESS`;
-
-                  // Derive concise tag pills; skip long prose sentences and duplicates matching subtitle
-                  const subtitleStr = (store.cuisine || store.description || '').trim();
-                  const parsedChips = subtitleStr
-                    .split(/[,•|]+/)
-                    .map(s => s.trim())
-                    .filter(s => s.length > 0 && s.length <= 22 && !/[!?.]/.test(s) && s.toLowerCase() !== subtitleStr.toLowerCase())
-                    .slice(0, 3);
-                  const rawChips = parsedChips.length > 0
-                    ? parsedChips
-                    : lang === 'ta'
-                    ? ['புதிய பொருட்கள்', 'விரைவு டெலிவரி']
-                    : ['Fresh Stock', 'Express Delivery'];
-
-                  const fallbackImg =
-                    'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&auto=format&fit=crop&q=80';
-
-                  return (
-                    <div
-                      key={store.id}
-                      className="store-modern-card"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleStoreClick(store)}
-                      onKeyDown={e => e.key === 'Enter' && handleStoreClick(store)}
-                    >
-                      <div className="store-image-container grocery-height">
-                        <img
-                          src={store.imageUrl || fallbackImg}
-                          alt={store.name}
-                          className="store-featured-img"
-                          loading="lazy"
-                          onError={e => {
-                            (e.target as HTMLImageElement).src = fallbackImg;
-                          }}
-                        />
-                        <span className="store-tag-badge badge-express-grocery">
-                          <Zap size={12} color="#9E00B5" />
-                          <span>{expressTag}</span>
-                        </span>
-                      </div>
-
-                      <div className="store-card-body-content">
-                        <div>
-                          <div className="store-header-line">
-                            <h3 className="store-title-text">
-                              {lang === 'ta' && store.nameTa ? store.nameTa : store.name}
-                            </h3>
-                            <ChevronRight size={18} color="#94A3B8" />
-                          </div>
-                          <p className="store-cuisine-str">
-                            {lang === 'ta' && store.cuisineTa
-                              ? store.cuisineTa
-                              : store.cuisine || store.description || 'Fresh Groceries & Essentials'}
-                          </p>
-                          <div className="grocery-tags-cluster">
-                            {rawChips.map(chip => (
-                              <span key={chip} className="grocery-item-chip">
-                                {chip}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="qg-hscroll-row">
+                {displayGroceryParents.map(pp => (
+                  <GroceryProductCard
+                    key={pp.parentGroupKey}
+                    product={pp.defaultVariant}
+                    parent={pp}
+                    lang={lang}
+                    quantityInCart={homeCartQtyMap.get(pp.defaultVariant.id) || 0}
+                    cartQtyMap={homeCartQtyMap}
+                    onAdd={p => {
+                      addItem(
+                        toCartCatalogItem(p),
+                        p.fulfillingStoreName || 'Quickora Puliyampatti Store',
+                        'grocery',
+                        p.fulfillingStoreDetails || undefined,
+                        1
+                      );
+                    }}
+                    onUpdateQty={(p, delta) => updateQuantity(p.id, delta)}
+                    onOpenVariants={setHomeVariantParent}
+                  />
+                ))}
               </div>
+
+              <GroceryVariantSheet
+                parent={homeVariantParent}
+                lang={lang}
+                cartQtyMap={homeCartQtyMap}
+                onClose={() => setHomeVariantParent(null)}
+                onAdd={p => {
+                  addItem(
+                    toCartCatalogItem(p),
+                    p.fulfillingStoreName || 'Quickora Puliyampatti Store',
+                    'grocery',
+                    p.fulfillingStoreDetails || undefined,
+                    1
+                  );
+                }}
+                onUpdateQty={(p, delta) => updateQuantity(p.id, delta)}
+              />
             </section>
           )}
 

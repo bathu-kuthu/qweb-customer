@@ -243,9 +243,16 @@ export function AppContent() {
   }, [authLoading, user, domain]);
 
   const handleSelectStore = (store: Store) => {
-    setActiveStoreForMenu(store);
     setIsViewingActiveOrder(false);
-    setDomain(store.category === 'grocery' ? 'grocery' : 'food');
+    // Grocery has no public storefront page; route grocery references directly to unified catalog
+    if (store.category === 'grocery') {
+      setActiveStoreForMenu(null);
+      setDomain('grocery');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setActiveStoreForMenu(store);
+    setDomain('food');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -574,26 +581,18 @@ export function AppContent() {
             )}
 
             {domain === 'grocery' && (
-              activeStoreForMenu ? (
-                <StoreMenuView
-                  key={activeStoreForMenu.id}
-                  store={activeStoreForMenu}
-                  onBack={() => setActiveStoreForMenu(null)}
-                />
-              ) : (
-                <GroceryView
-                  onBack={() => {
-                    setHomeSearchQuery('');
-                    setDomain('home');
-                  }}
-                  onSelectStore={handleSelectStore}
-                  setDomain={setDomain}
-                  openAuthModal={() => setAuthModalOpen(true)}
-                  openNotifications={() => setNotificationsModalOpen(true)}
-                  openProfile={() => setProfileModalOpen(true)}
-                  initialSearchQuery={homeSearchQuery}
-                />
-              )
+              <GroceryView
+                onBack={() => {
+                  setHomeSearchQuery('');
+                  setDomain('home');
+                }}
+                onSelectStore={handleSelectStore}
+                setDomain={setDomain}
+                openAuthModal={() => setAuthModalOpen(true)}
+                openNotifications={() => setNotificationsModalOpen(true)}
+                openProfile={() => setProfileModalOpen(true)}
+                initialSearchQuery={homeSearchQuery}
+              />
             )}
 
             {domain === 'orders' && (

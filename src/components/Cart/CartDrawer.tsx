@@ -1146,7 +1146,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                     <div className="cart-receipt-row">
                       <span className="cart-receipt-label">
-                        {t('cart.delivery_fee')} ({feeBreakdown.primaryIncludedKm} km base)
+                        {feeBreakdown.primaryIncludedKm === 0
+                          ? `${t('cart.delivery_fee')} (Base ₹${feeBreakdown.primaryBaseFee})`
+                          : `${t('cart.delivery_fee')} (${feeBreakdown.primaryIncludedKm} km base)`}
                       </span>
                       <span className="cart-receipt-val">₹{feeBreakdown.primaryBaseFee.toFixed(2)}</span>
                     </div>
@@ -1163,7 +1165,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {feeBreakdown.extraKm > 0 && (
                       <div className="cart-receipt-row">
                         <span className="cart-receipt-label muted">
-                          Extra Distance ({feeBreakdown.extraKm.toFixed(1)} km × ₹{feeBreakdown.perKmRate})
+                          {feeBreakdown.primaryIncludedKm === 0
+                            ? `Road Distance (${feeBreakdown.extraKm.toFixed(1)} km × ₹${feeBreakdown.perKmRate})`
+                            : `Extra Distance (${feeBreakdown.extraKm.toFixed(1)} km × ₹${feeBreakdown.perKmRate})`}
                         </span>
                         <span className="cart-receipt-val muted">+₹{feeBreakdown.extraDistanceFee.toFixed(2)}</span>
                       </div>
@@ -1497,6 +1501,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <span className="cart-receipt-label">
                       {isMultiStore
                         ? `Multi-Store Delivery (${storeGroups.length} stops · ~${distanceKm.toFixed(1)} km)`
+                        : feeBreakdown.primaryIncludedKm === 0
+                        ? `Grocery Delivery (₹${feeBreakdown.primaryBaseFee} + ${distanceKm.toFixed(1)} km road × ₹${feeBreakdown.perKmRate})`
                         : `Delivery Fee (~${distanceKm.toFixed(1)} km)`}
                     </span>
                     <span className="cart-receipt-val">

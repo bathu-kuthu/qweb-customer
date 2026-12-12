@@ -531,22 +531,30 @@
   }
 
   .unified-brand-name {
-    font-size: 14.5px;
+    font-size: 13.5px;
   }
 
   .unified-location-capsule {
     padding: 4px 7px;
-    max-width: 108px;
+    max-width: 170px;
     min-width: 0;
-    min-height: 34px;
-    flex: 1 1 84px;
+    min-height: 32px;
+    flex: 1 1 88px;
     gap: 4px;
     overflow: hidden;
   }
 
+  .unified-loc-chevron {
+    display: none;
+  }
+
   .unified-location-address {
-    max-width: 72px;
-    font-size: 11px;
+    max-width: 100%;
+    width: 100%;
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .unified-location-label {
@@ -555,7 +563,7 @@
 
   /* Compact right actions for mobile with clean tap separation */
   .unified-nav-right {
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
   }
 

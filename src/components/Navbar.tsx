@@ -60,8 +60,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const currentAddress = hasSelectedAddress
     ? deliveryLocation.address
     : lang === 'ta'
-    ? 'டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும்'
-    : 'Select delivery address';
+    ? 'இடம்'
+    : 'Location';
+  const addressLabelFull = hasSelectedAddress ? deliveryLocation.address : 'Select delivery address';
   const addressTag = hasSelectedAddress && deliveryLocation?.label ? deliveryLocation.label.toUpperCase() : null;
 
   return (
@@ -92,11 +93,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div
             className="unified-location-capsule"
             onClick={() => setIsLocationModalOpen(true)}
-            title={currentAddress}
+            title={addressLabelFull}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => e.key === 'Enter' && setIsLocationModalOpen(true)}
-            aria-label={`Delivering to: ${currentAddress}`}
+            aria-label={`Delivering to: ${addressLabelFull}`}
           >
             <MapPin size={16} className="unified-loc-pin-icon" />
             <div className="unified-location-text-col">
@@ -171,7 +172,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {openOffers && (
             <button
               type="button"
-              className="unified-icon-btn"
+              className="unified-icon-btn unified-hide-mobile"
               onClick={openOffers}
               title={lang === 'ta' ? 'சலுகைகள் & கூப்பன்கள்' : 'Offers & Coupons'}
               aria-label="Offers and Deals"

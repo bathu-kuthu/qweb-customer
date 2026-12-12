@@ -634,16 +634,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('quickora_web_staged_coupon');
   };
 
+  const [osrmRoadKm, setOsrmRoadKm] = useState<number | null>(null);
+  const activeCartDomain: 'food' | 'grocery' = useMemo(() => {
+    if (store?.domain === 'grocery' || items.some((i) => i.domain === 'grocery')) {
+      return 'grocery';
+    }
+    return 'food';
+  }, [store?.domain, items]);
+
   // Fetch live delivery fee config from DB for preview accuracy
   useEffect(() => {
     let cancelled = false;
-    CatalogService.fetchDeliveryFeeConfig(store?.domain || 'food', false).then((cfg) => {
+    CatalogService.fetchDeliveryFeeConfig(activeCartDomain, false).then((cfg) => {
       if (!cancelled) setLiveFeeConfig(cfg);
     });
     return () => {
       cancelled = true;
     };
-  }, [store?.domain]);
+  }, [activeCartDomain]);
 
   // Grouped store breakdown (with per-store minimum checks)
   const storeGroups: CartStoreGroup[] = useMemo(() => {
@@ -670,6 +678,49 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .filter((g) => g.items.length > 0);
   }, [stores, items, multiStoreConfig.minExtraStoreSubtotal]);
 
+  // Measure live OSRM road route distance for Grocery delivery fee transparency
+  useEffect(() => {
+    if (activeCartDomain !== 'grocery' || storeGroups.length === 0) {
+      setOsrmRoadKm(null);
+      return;
+    }
+    const targetLat = Number(deliveryLocation.lat);
+    const targetLng = Number(deliveryLocation.lng);
+    if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng) || targetLat === 0) {
+      setOsrmRoadKm(null);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const stops = storeGroups.map((g) => g.store);
+        let prevLat = Number(stops[0].latitude) || 11.3528;
+        let prevLng = Number(stops[0].longitude) || 77.1686;
+        let totalRoad = 0;
+        for (let i = 1; i < stops.length; i++) {
+          const nLat = Number(stops[i].latitude) || 11.3528;
+          const nLng = Number(stops[i].longitude) || 77.1686;
+          const leg = await CatalogService.calculateRoadDistanceKm(prevLat, prevLng, nLat, nLng);
+          totalRoad += leg.distanceKm;
+          prevLat = nLat;
+          prevLng = nLng;
+        }
+        const finalLeg = await CatalogService.calculateRoadDistanceKm(prevLat, prevLng, targetLat, targetLng);
+        totalRoad += finalLeg.distanceKm;
+        if (!cancelled && Number.isFinite(totalRoad) && totalRoad > 0) {
+          setOsrmRoadKm(Number(totalRoad.toFixed(2)));
+        }
+      } catch {
+        if (!cancelled) setOsrmRoadKm(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCartDomain, storeGroups, deliveryLocation.lat, deliveryLocation.lng]);
+
   // Authoritative Financial Calculations
   const totalItems = useMemo(() => items.reduce((acc, cur) => acc + cur.quantity, 0), [items]);
   const subtotal = useMemo(
@@ -680,15 +731,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Pooled Optimal-Route Multi-Store Fee Breakdown
   const feeBreakdown = useMemo(() => {
     if (storeGroups.length === 0) {
-      return calculateMultiStoreDeliveryFee([], deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig);
+      return calculateMultiStoreDeliveryFee([], deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig, {
+        isGrocery: activeCartDomain === 'grocery',
+      });
     }
     return calculateMultiStoreDeliveryFee(
       storeGroups.map((g) => g.store),
       deliveryLocation.lat,
       deliveryLocation.lng,
-      liveFeeConfig
+      liveFeeConfig,
+      {
+        roadRouteKmOverride: activeCartDomain === 'grocery' ? osrmRoadKm : null,
+        isGrocery: activeCartDomain === 'grocery',
+      }
     );
-  }, [storeGroups, deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig]);
+  }, [storeGroups, deliveryLocation.lat, deliveryLocation.lng, liveFeeConfig, activeCartDomain, osrmRoadKm]);
 
   const distanceKm = feeBreakdown.optimalRouteKm || 1.8;
   const deliveryFee = items.length > 0 ? feeBreakdown.deliveryFee : 0;

@@ -59,7 +59,9 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           console.warn('[Wishlist] Error fetching live stores:', storesError.message);
         }
 
-        const liveStores: Store[] = (storesData || []).map((d: any) => ({
+        const liveStores: Store[] = (storesData || [])
+          .filter((d: any) => d.store_type !== 'grocery')
+          .map((d: any) => ({
           id: d.id,
           name: d.name,
           nameTa: d.name_ta || d.name,
