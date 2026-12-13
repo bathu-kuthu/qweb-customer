@@ -184,24 +184,28 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
           if (!isMounted) return;
           mountQuickoraEnrichedLayersDeferred(map);
 
-          // Pickup marker
+          // Pickup marker (DOM-safe, zero innerHTML)
           const pEl = document.createElement('div');
           pEl.className = 'ola-pill-marker-container';
-          pEl.innerHTML = `
-            <div class="ola-marker-pill-badge pickup-pill-color">● ${isTamilRef.current ? 'தொடக்க இடம்' : 'Pickup'}</div>
-            <div class="ola-marker-pin-dot pickup-dot-color"></div>
-          `;
+          const pBadge = document.createElement('div');
+          pBadge.className = 'ola-marker-pill-badge pickup-pill-color';
+          pBadge.textContent = `● ${isTamilRef.current ? 'தொடக்க இடம்' : 'Pickup'}`;
+          const pDot = document.createElement('div');
+          pDot.className = 'ola-marker-pin-dot pickup-dot-color';
+          pEl.append(pBadge, pDot);
           pickupMarkerRef.current = olaMaps.addMarker({ element: pEl, anchor: 'bottom' })
             .setLngLat([pLng, pLat])
             .addTo(map);
 
-          // Drop marker
+          // Drop marker (DOM-safe, zero innerHTML)
           const dEl = document.createElement('div');
           dEl.className = 'ola-pill-marker-container';
-          dEl.innerHTML = `
-            <div class="ola-marker-pill-badge drop-pill-color">● ${isTamilRef.current ? 'இலக்கு' : 'Drop'}</div>
-            <div class="ola-marker-pin-dot drop-dot-color"></div>
-          `;
+          const dBadge = document.createElement('div');
+          dBadge.className = 'ola-marker-pill-badge drop-pill-color';
+          dBadge.textContent = `● ${isTamilRef.current ? 'இலக்கு' : 'Drop'}`;
+          const dDot = document.createElement('div');
+          dDot.className = 'ola-marker-pin-dot drop-dot-color';
+          dEl.append(dBadge, dDot);
           dropMarkerRef.current = olaMaps.addMarker({ element: dEl, anchor: 'bottom' })
             .setLngLat([dLng, dLat])
             .addTo(map);
@@ -305,14 +309,30 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
     if (!driverMarkerRef.current) {
       const driverEl = document.createElement('div');
       driverEl.className = 'ola-vehicle-route-marker';
-      driverEl.innerHTML = `
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
-          <circle cx="7" cy="17" r="2"/>
-          <path d="M9 17h6"/>
-          <circle cx="17" cy="17" r="2"/>
-        </svg>
-      `;
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      const p1 = document.createElementNS(svgNS, 'path');
+      p1.setAttribute('d', 'M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2');
+      const c1 = document.createElementNS(svgNS, 'circle');
+      c1.setAttribute('cx', '7');
+      c1.setAttribute('cy', '17');
+      c1.setAttribute('r', '2');
+      const p2 = document.createElementNS(svgNS, 'path');
+      p2.setAttribute('d', 'M9 17h6');
+      const c2 = document.createElementNS(svgNS, 'circle');
+      c2.setAttribute('cx', '17');
+      c2.setAttribute('cy', '17');
+      c2.setAttribute('r', '2');
+      svg.append(p1, c1, p2, c2);
+      driverEl.appendChild(svg);
       driverMarkerRef.current = olaMaps.addMarker({ element: driverEl, anchor: 'center' })
         .setLngLat([driverLocation.lng, driverLocation.lat])
         .addTo(map);

@@ -172,7 +172,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           <div className="orders-unauth-icon-circle">
             <Heart size={42} color="#9E00B5" aria-hidden="true" />
           </div>
-          <h2>{lang === 'ta' ? 'விருப்பப் பட்டியலைக் காண உள்நுழையவும்' : 'Sign in to view your favorites'}</h2>
+          <h1>{lang === 'ta' ? 'விருப்பப் பட்டியலைக் காண உள்நுழையவும்' : 'Sign in to view your favorites'}</h1>
           <p>
             {lang === 'ta'
               ? 'நீங்கள் சேமித்த உணவுகள் மற்றும் உணவகங்களைப் பார்க்க உங்கள் கணக்கில் உள்நுழையவும்.'
@@ -201,9 +201,9 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       {/* Header Row */}
       <div className="wishlist-header-row">
         <div>
-          <h2>
+          <h1>
             {lang === 'ta' ? 'என் விருப்பப் பட்டியல்' : 'My Wishlist & Favorites'}
-          </h2>
+          </h1>
           <span className="sub">
             {lang === 'ta'
               ? 'சேமிக்கப்பட்ட உணவுகள் மற்றும் பிடித்த உணவகங்கள்'

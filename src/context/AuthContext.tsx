@@ -84,6 +84,21 @@ const extractPhoneFromWaEmail = (email?: string | null): string | null => {
   return normalizePhone10(match[1]);
 };
 
+const AUTH_TIMEOUT_MS = 6000;
+const USER_PROFILE_COLUMNS =
+  'id, auth_id, name, email, phone, avatar, total_rides, total_spent, rating, preferred_language, is_driver';
+
+const _inFlightProfileSync = new Map<string, Promise<User | null>>();
+
+function withAuthTimeout<T>(promise: PromiseLike<T>, ms = AUTH_TIMEOUT_MS, label = 'Auth operation'): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
 const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
@@ -194,113 +209,127 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     metadata?: any,
     isEmailVerified: boolean = false
   ): Promise<User | null> => {
-    try {
-      // 1. Authoritative lookup: search by auth_id (FK to auth.users.id) or id
-      let data: any = null;
-      const { data: matchedUser, error: queryErr } = await supabase
-        .from('users')
-        .select('*')
-        .or(`auth_id.eq.${authId},id.eq.${authId}`)
-        .maybeSingle();
+    const existingSync = _inFlightProfileSync.get(authId);
+    if (existingSync) {
+      return existingSync;
+    }
 
-      if (!queryErr && matchedUser) {
-        data = matchedUser;
-      }
-
-      // 2. Legacy lookup fallback: safely link ONLY when email ownership is verified,
-      // unambiguous (single match), and without overwriting an existing auth_id
-      if (!data && email && isEmailVerified) {
-        const cleanEmail = email.trim().toLowerCase();
-        const { data: byEmail, error: emailQueryErr } = await supabase
-          .from('users')
-          .select('*')
-          .eq('email', cleanEmail);
-
-        if (!emailQueryErr && byEmail && byEmail.length === 1) {
-          const candidate = byEmail[0];
-          // Never overwrite an existing auth_id belonging to another account
-          if (candidate.auth_id === null || candidate.auth_id === undefined) {
-            try {
-              const { data: updatedProfile, error: linkErr } = await supabase
-                .from('users')
-                .update({ auth_id: authId, updated_at: new Date().toISOString() })
-                .eq('id', candidate.id)
-                .is('auth_id', null)
-                .select('*')
-                .maybeSingle();
-
-              if (!linkErr && updatedProfile) {
-                data = updatedProfile;
-              } else {
-                data = candidate;
-              }
-            } catch (linkErr) {
-              console.warn('[AuthContext] Notice: Could not link auth_id to legacy user profile:', linkErr);
-              data = candidate;
-            }
-          }
-        } else if (byEmail && byEmail.length > 1) {
-          console.warn(`[AuthContext] Ambiguous email match: ${byEmail.length} users with email ${cleanEmail}. Skipping automatic legacy link for security.`);
-        }
-      }
-
-      const publicEmail =
-        email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
-      const waEmailPhone = extractPhoneFromWaEmail(email);
-      const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
-      const dbPhone = normalizePhone10(data?.phone);
-      // Authoritative phone priority: WhatsApp verified email phone -> auth user_metadata phone -> public.users phone
-      const resolvedPhone = waEmailPhone || metaPhone || dbPhone || null;
-
-      const rawMetaName = metadata?.full_name || metadata?.name || null;
-      const cleanDataName =
-        data?.name && data.name.trim() && data.name.trim().toLowerCase() !== 'quickora'
-          ? data.name.trim()
-          : data?.name?.trim() || null;
-      const metaName =
-        cleanDataName ||
-        rawMetaName ||
-        publicEmail?.split('@')[0] ||
-        (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
-      const metaAvatar = metadata?.avatar_url || metadata?.picture || null;
-
-      if (data && (data.name || data.id)) {
-        const enriched: User = {
-          ...data,
-          name: cleanDataName || metaName,
-          phone: resolvedPhone,
-          email:
-            data.email && !String(data.email).toLowerCase().endsWith('@phone.quickora.net')
-              ? data.email
-              : publicEmail,
-          avatar: data.avatar || data.avatar_url || metaAvatar,
-          avatar_url: data.avatar_url || data.avatar || metaAvatar,
-          total_rides: data.total_rides ?? 0,
-          total_spent: data.total_spent ?? 0,
-          rating: data.rating ?? 5.0,
-          preferred_language: data.preferred_language || undefined,
-        };
-        setUser(enriched);
-        localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
-
-        // Self-heal: sync missing resolved phone or auth_id on public.users in background
-        if ((resolvedPhone && dbPhone !== resolvedPhone) || !data.auth_id) {
-          const healPayload: Record<string, any> = { updated_at: new Date().toISOString() };
-          if (resolvedPhone && dbPhone !== resolvedPhone) healPayload.phone = resolvedPhone;
-          if (!data.auth_id) healPayload.auth_id = authId;
+    const syncTask = (async (): Promise<User | null> => {
+      try {
+        // 1. Authoritative lookup: search by auth_id (FK to auth.users.id) or id with explicit columns
+        let data: any = null;
+        const { data: matchedUser, error: queryErr } = await withAuthTimeout(
           supabase
             .from('users')
-            .update(healPayload)
-            .eq('id', data.id || authId)
-            .then(() => {});
+            .select(USER_PROFILE_COLUMNS)
+            .or(`auth_id.eq.${authId},id.eq.${authId}`)
+            .maybeSingle(),
+          AUTH_TIMEOUT_MS,
+          'Profile lookup'
+        );
+
+        if (!queryErr && matchedUser) {
+          data = matchedUser;
         }
-        if (resolvedPhone && metaPhone !== resolvedPhone) {
-          supabase.auth
-            .updateUser({ data: { phone: resolvedPhone, full_name: enriched.name } })
-            .catch(() => {});
+
+        // 2. Legacy lookup fallback: safely link ONLY when email ownership is verified,
+        // unambiguous (single match), and without overwriting an existing auth_id
+        if (!data && email && isEmailVerified) {
+          const cleanEmail = email.trim().toLowerCase();
+          const { data: byEmail, error: emailQueryErr } = await withAuthTimeout(
+            supabase
+              .from('users')
+              .select(USER_PROFILE_COLUMNS)
+              .eq('email', cleanEmail),
+            AUTH_TIMEOUT_MS,
+            'Legacy email lookup'
+          );
+
+          if (!emailQueryErr && byEmail && byEmail.length === 1) {
+            const candidate = byEmail[0];
+            if (candidate.auth_id === null || candidate.auth_id === undefined) {
+              try {
+                const { data: updatedProfile, error: linkErr } = await withAuthTimeout(
+                  supabase
+                    .from('users')
+                    .update({ auth_id: authId, updated_at: new Date().toISOString() })
+                    .eq('id', candidate.id)
+                    .is('auth_id', null)
+                    .select(USER_PROFILE_COLUMNS)
+                    .maybeSingle(),
+                  AUTH_TIMEOUT_MS,
+                  'Legacy auth_id link'
+                );
+
+                data = !linkErr && updatedProfile ? updatedProfile : candidate;
+              } catch (linkErr) {
+                console.warn('[AuthContext] Notice: Could not link auth_id to legacy user profile:', linkErr);
+                data = candidate;
+              }
+            }
+          } else if (byEmail && byEmail.length > 1) {
+            console.warn(`[AuthContext] Ambiguous email match: ${byEmail.length} users with email ${cleanEmail}. Skipping automatic legacy link for security.`);
+          }
         }
-        return enriched;
-      } else {
+
+        const publicEmail =
+          email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
+        const waEmailPhone = extractPhoneFromWaEmail(email);
+        const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
+        const dbPhone = normalizePhone10(data?.phone);
+        // Authoritative phone priority: WhatsApp verified email phone -> auth user_metadata phone -> public.users phone
+        const resolvedPhone = waEmailPhone || metaPhone || dbPhone || null;
+
+        const rawMetaName = metadata?.full_name || metadata?.name || null;
+        const cleanDataName =
+          data?.name && data.name.trim() && data.name.trim().toLowerCase() !== 'quickora'
+            ? data.name.trim()
+            : data?.name?.trim() || null;
+        const metaName =
+          cleanDataName ||
+          rawMetaName ||
+          publicEmail?.split('@')[0] ||
+          (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
+        const metaAvatar = metadata?.avatar_url || metadata?.picture || null;
+
+        if (data && (data.name || data.id)) {
+          const enriched: User = {
+            ...data,
+            name: cleanDataName || metaName,
+            phone: resolvedPhone,
+            email:
+              data.email && !String(data.email).toLowerCase().endsWith('@phone.quickora.net')
+                ? data.email
+                : publicEmail,
+            avatar: data.avatar || data.avatar_url || metaAvatar,
+            avatar_url: data.avatar_url || data.avatar || metaAvatar,
+            total_rides: data.total_rides ?? 0,
+            total_spent: data.total_spent ?? 0,
+            rating: data.rating ?? 5.0,
+            preferred_language: data.preferred_language || undefined,
+          };
+          setUser(enriched);
+          localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
+
+          // Self-heal: sync missing resolved phone or auth_id on public.users in background
+          if ((resolvedPhone && dbPhone !== resolvedPhone) || !data.auth_id) {
+            const healPayload: Record<string, any> = { updated_at: new Date().toISOString() };
+            if (resolvedPhone && dbPhone !== resolvedPhone) healPayload.phone = resolvedPhone;
+            if (!data.auth_id) healPayload.auth_id = authId;
+            supabase
+              .from('users')
+              .update(healPayload)
+              .eq('id', data.id || authId)
+              .then(() => {});
+          }
+          if (resolvedPhone && metaPhone !== resolvedPhone) {
+            supabase.auth
+              .updateUser({ data: { phone: resolvedPhone, full_name: enriched.name } })
+              .catch(() => {});
+          }
+          return enriched;
+        }
+
         const newProfile: User = {
           id: authId,
           name: metaName,
@@ -309,15 +338,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           avatar_url: metaAvatar,
         };
         try {
-          await supabase.from('users').upsert({
-            id: authId,
-            auth_id: authId,
-            name: metaName,
-            email: publicEmail,
-            phone: resolvedPhone,
-            avatar: metaAvatar,
-            updated_at: new Date().toISOString()
-          });
+          await withAuthTimeout(
+            supabase.from('users').upsert({
+              id: authId,
+              auth_id: authId,
+              name: metaName,
+              email: publicEmail,
+              phone: resolvedPhone,
+              avatar: metaAvatar,
+              updated_at: new Date().toISOString(),
+            }),
+            AUTH_TIMEOUT_MS,
+            'Profile upsert'
+          );
         } catch {
           // Ignore RLS insert error if any
         }
@@ -329,23 +362,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(newProfile);
         localStorage.setItem('quickora_web_user', JSON.stringify(newProfile));
         return newProfile;
+      } catch {
+        const fallbackPhone =
+          extractPhoneFromWaEmail(email) || normalizePhone10(metadata?.phone || metadata?.phone_e164);
+        const fallbackEmail =
+          email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
+        const fallbackUser: User = {
+          id: authId,
+          name: metadata?.full_name || fallbackEmail?.split('@')[0] || 'Customer',
+          email: fallbackEmail,
+          phone: fallbackPhone,
+          avatar_url: metadata?.avatar_url || null,
+        };
+        setUser(fallbackUser);
+        return fallbackUser;
+      } finally {
+        _inFlightProfileSync.delete(authId);
       }
-      return data ? ({ ...data } as User) : null;
-    } catch {
-      const fallbackPhone =
-        extractPhoneFromWaEmail(email) || normalizePhone10(metadata?.phone || metadata?.phone_e164);
-      const fallbackEmail =
-        email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
-      const fallbackUser: User = {
-        id: authId,
-        name: metadata?.full_name || fallbackEmail?.split('@')[0] || 'Customer',
-        email: fallbackEmail,
-        phone: fallbackPhone,
-        avatar_url: metadata?.avatar_url || null,
-      };
-      setUser(fallbackUser);
-      return fallbackUser;
-    }
+    })();
+
+    _inFlightProfileSync.set(authId, syncTask);
+    return syncTask;
   };
 
   useEffect(() => {
@@ -370,8 +407,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Initial Session Check — hydrate user immediately from JWT metadata in 0ms,
     //    then enrich from public.users in the background!
-    supabase.auth
-      .getSession()
+    withAuthTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, 'Initial session check')
       .then(({ data: { session } }) => {
         if (!mounted) return;
         if (session?.user) {
@@ -488,12 +524,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // 2. Fallback: Supabase Auth built-in Email OTP (supports both Google & Email OTP on the same account)
-      const { error } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: {
-          shouldCreateUser: true,
-        },
-      });
+      const { error } = await withAuthTimeout(
+        supabase.auth.signInWithOtp({
+          email: cleanEmail,
+          options: {
+            shouldCreateUser: true,
+          },
+        }),
+        AUTH_TIMEOUT_MS,
+        'Send email OTP'
+      );
 
       if (error) {
         console.warn('[AuthContext] signInWithOtp error:', error.status, error.message);
@@ -564,11 +604,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: true };
       }
 
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: cleanToken,
-        type: 'email',
-      });
+      const { data, error } = await withAuthTimeout(
+        supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanToken,
+          type: 'email',
+        }),
+        AUTH_TIMEOUT_MS,
+        'Verify email OTP'
+      );
 
       if (error || !data.user) {
         return {
@@ -703,10 +747,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Please enter both email and password.' };
     }
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
-      });
+      const { data, error } = await withAuthTimeout(
+        supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        }),
+        AUTH_TIMEOUT_MS,
+        'Password sign-in'
+      );
 
       if (error || !data.user) {
         return { success: false, error: 'Invalid email or password.' };
@@ -821,11 +869,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsSigningIn(true);
     setProfileSyncing(true);
     try {
-      const { data, error } = await supabase.auth.signInWithIdToken({
-        provider: 'google',
-        token: idToken,
-        ...(nonce ? { nonce } : {}),
-      });
+      const { data, error } = await withAuthTimeout(
+        supabase.auth.signInWithIdToken({
+          provider: 'google',
+          token: idToken,
+          ...(nonce ? { nonce } : {}),
+        }),
+        AUTH_TIMEOUT_MS,
+        'Google ID token sign-in'
+      );
 
       if (error || !data?.user) {
         return { success: false, error: 'Google sign-in could not be completed. Please try again.' };

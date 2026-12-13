@@ -322,6 +322,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 ref={searchInputRef}
                 type="text"
                 className="search-input-field"
+                aria-label={
+                  lang === 'ta'
+                    ? 'உணவு, மளிகை தேடுங்கள்'
+                    : 'Search food, groceries, and dishes'
+                }
                 placeholder={
                   lang === 'ta'
                     ? 'உணவு, மளிகை தேடுங்கள்...'

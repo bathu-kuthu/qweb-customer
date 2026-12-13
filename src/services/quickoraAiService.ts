@@ -1,10 +1,12 @@
 import { supabase } from '../config/supabase';
 import { CatalogItem, DeliveryFeeConfig, LocationPoint, Poi, Store, Vehicle } from '../types';
 import { CatalogService } from './catalogService';
+import { GroceryCatalogService, toCartCatalogItem } from './groceryCatalogService';
 import { olaMapsService } from './olaMapsService';
 import { fetchLocalPois, getClosestPoi, DEFAULT_PUNJAI_PULIYAMPATTI, FALLBACK_POIS } from './poiService';
 import { ALL_VEHICLES, FeeConfigService, calculateDistanceKm, getRoute } from './rideService';
 import { DEFAULT_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import aiNluCalibration from '../data/ai_nlu_calibration.json';
 import {
   ZONE_CENTER,
   ZONE_RADIUS_KM,
@@ -45,12 +47,23 @@ export type AiIntent =
   | 'set_pickup'
   | 'set_drop'
   | 'confirm_ride'
+  | 'cancel_ride'
   | 'food_search'
+  | 'grocery_search'
+  | 'add_to_cart'
+  | 'view_cart'
+  | 'checkout_order'
   | 'restaurant_list'
   | 'multi_store_info'
+  | 'landmark_info'
   | 'order_status'
   | 'greeting'
   | 'general';
+
+export interface AiParsedOrderItem {
+  query: string;
+  quantity: number;
+}
 
 export interface AiResolvedPlace {
   name: string;
@@ -107,6 +120,9 @@ export interface AiIntentOutput {
   vehicleHint: string | null;
   useGpsPickup: boolean;
   provider: 'groq' | 'gemini' | 'openrouter' | 'local';
+  orderItems?: AiParsedOrderItem[];
+  checkoutReady?: boolean;
+  domainHint?: 'food' | 'grocery' | 'transport';
 }
 
 const DISH_SYNONYMS: Record<string, string[]> = {
@@ -191,9 +207,19 @@ const TAMIL_WORD_TRANSLATIONS: Array<[RegExp, string]> = [
   [/திருப்பூர்/g, ' tiruppur '],
   [/ஈரோடு/g, ' erode '],
   [/கோயம்புத்தூர்|கோவை/g, ' coimbatore '],
-  [/பஸ் ஸ்டாண்ட்|பேருந்து நிலையம்/g, ' bus stand '],
-  [/மருத்துவமனை|ஹாஸ்பிடல்/g, ' hospital '],
-  [/கோவில்/g, ' temple '],
+  [/பஸ்\s*ஸ்டாண்ட்|பேருந்து\s*நிலையம்/g, ' bus stand '],
+  [/பஸ்\s*ஸ்டாப்|பேருந்து\s*நிறுத்தம்/g, ' bus stop '],
+  [/மருத்துவமனை|ஹாஸ்பிடல்|ஆஸ்பத்திரி/g, ' hospital '],
+  [/கோவில்|கோயில்/g, ' temple '],
+  [/பள்ளி|பள்ளிக்கூடம்/g, ' school '],
+  [/கல்லூரி/g, ' college '],
+  [/அரசு/g, ' government '],
+  [/தெரு|வீதி/g, ' street '],
+  [/சாலை|ரோடு/g, ' road '],
+  [/நகர்/g, ' nagar '],
+  [/ரேஷன்\s*கடை/g, ' ration shop '],
+  [/பஞ்சாயத்து/g, ' panchayat '],
+  [/தண்ணீர்\s*தொட்டி/g, ' water tank '],
   [/போகணும்|போகவேண்டும்|போகனும்|போனும்/g, ' poganum '],
   [/வேணும்|வேண்டும்/g, ' venum '],
   [/இருந்து/g, ' irundhu '],
@@ -265,10 +291,12 @@ export function normalizeVoiceAndTanglish(raw: string): string {
     .replace(/\b(grevy|gravey|kirevi|kuzhambu|kulambu)\b/gi, 'gravy')
     .replace(/\b(venom|when um|veenum|venam\s+illa)\b/gi, 'venum')
     .replace(/\b(poga\s*num|poke\s*a\s*num|pokanum|poganam|ponum|po\s*num|bogano|boganum)\b/gi, 'poganum')
-    .replace(/\b(cavalry\s*palayam|kavali\s*palayam|kavili\s*palayam|kavilipalyam|kavilipalaiyam|kavilipalam)\b/gi, 'kavilipalayam')
+    .replace(/\b(cavalry\s*palayam|kavali\s*palayam|kavili\s*palayam|kavilipalyam|kavilipaalaiyam|kavilipalaiyam|kavilipalam)\b/gi, 'kavilipalayam')
     .replace(/\b(puliya\s*patti|puliampatti|puliyampati|puliyambatti)\b/gi, 'puliyampatti')
-    .replace(/\b(vaduga\s*palayam|vadugapalyam)\b/gi, 'vadugapalayam')
-    .replace(/\b(koppam\s*palayam|kopam\s*palayam|koppampalyam)\b/gi, 'koppampalayam')
+    .replace(/\b(vaduga\s*palayam|vadugapalyam|vadugapaalaiyam)\b/gi, 'vadugapalayam')
+    .replace(/\b(koppam\s*palayam|kopam\s*palayam|koppampalyam|koppampaalaiyam)\b/gi, 'koppampalayam')
+    .replace(/paalaiyam\b/gi, 'palayam')
+    .replace(/palaiyam\b/gi, 'palayam')
     .replace(/\b(sathy\s*mangalam|sathymangalam|sathiyamangalam)\b/gi, 'sathyamangalam')
     .replace(/\b(briyani|biriyani|birani)\b/gi, 'biryani')
     .replace(/\s+/g, ' ')
@@ -285,8 +313,24 @@ const VEHICLE_KEYWORDS: Array<{ id: string; patterns: string[] }> = [
   { id: 'log_truck', patterns: ['pickup truck', 'lorry', 'truck', 'heavy', 'லாரி'] },
 ];
 
-// Regional shortcuts & common spelling corrections (both local POIs & nearby non-POI Tamil Nadu towns)
+const CALIBRATION_DATA = aiNluCalibration as {
+  intent_token_weights?: Record<string, Record<string, number>>;
+  domain_token_weights?: Record<string, Record<string, number>>;
+  poi_aliases?: Record<string, string>;
+  grocery_keywords?: string[];
+  vehicle_keywords?: Record<string, string[]>;
+};
+
+const CALIBRATED_GROCERY_TERMS: string[] = Array.isArray(CALIBRATION_DATA.grocery_keywords)
+  ? CALIBRATION_DATA.grocery_keywords
+      .map((s) => String(s).toLowerCase().trim())
+      .filter((s) => s.length >= 3)
+  : [];
+
 const PLACE_ALIASES: Record<string, string> = {
+  ...(Object.fromEntries(
+    Object.entries(CALIBRATION_DATA.poi_aliases || {}).filter(([k]) => k !== 'town')
+  )),
   sathy: 'Sathyamangalam',
   sathymangalam: 'Sathyamangalam',
   puliyampatti: 'Punjai Puliyampatti',
@@ -330,9 +374,33 @@ let _edgeFunctionDisabled = import.meta.env.VITE_ENABLE_AI_EDGE_FUNCTION !== 'tr
 function normalizeText(s: string): string {
   return s
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function sanitizeSlot(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const cleaned = value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || null;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesPatternToken(textLower: string, pattern: string): boolean {
+  const p = pattern.toLowerCase().trim();
+  if (!p) return false;
+  if (/^[a-z0-9\s]+$/.test(p)) {
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(p)}(?:$|[^a-z0-9])`, 'i');
+    return re.test(textLower);
+  }
+  return textLower.includes(p);
 }
 
 function levenshtein(a: string, b: string): number {
@@ -361,8 +429,16 @@ function similarity(a: string, b: string): number {
 
 function detectVehicleHint(text: string): string | null {
   const lower = text.toLowerCase();
+  const calibratedVehicles = CALIBRATION_DATA.vehicle_keywords;
+  if (calibratedVehicles) {
+    for (const [id, patterns] of Object.entries(calibratedVehicles)) {
+      if (Array.isArray(patterns) && patterns.some((p) => matchesPatternToken(lower, p))) {
+        return id;
+      }
+    }
+  }
   for (const entry of VEHICLE_KEYWORDS) {
-    if (entry.patterns.some((p) => lower.includes(p))) {
+    if (entry.patterns.some((p) => matchesPatternToken(lower, p))) {
       return entry.id;
     }
   }
@@ -406,11 +482,117 @@ function expandDishTokens(query: string): string[] {
   return Array.from(expanded);
 }
 
+const GROCERY_KEYWORD_RE =
+  /\b(grocery|groceries|maligai|supermarket|ponni|rice|arisi|dal|paruppu|toor|urad|moong|oil|ennai|sunflower|gingelly|milk|paal|aavin|curd|thayir|butter|ghee|tomato|thakkali|onion|vengayam|potato|urulai|carrot|beans|egg|muttai|sugar|sakkarai|jaggery|vellam|salt|uppu|atta|maida|rava|soap|shampoo|detergent|biscuit|tea|banana|apple|vegetables|veggies|fruits|kg|kgs|gm|gms|ltr|litre|litres|ml)\b/i;
+
+const GROCERY_TAMIL_RE =
+  /(மளிகை|அரிசி|பொன்னி|பருப்பு|எண்ணெய்|பால்|தயிர்|தக்காளி|வெங்காயம்|உருளை|முட்டை|சர்க்கரை|உப்பு|காய்கறி|பழம்|பிஸ்கட்)/;
+
+const FOOD_DISH_GUARD_RE =
+  /\b(biryani|briyani|parotta|parota|dosa|dosai|masala\s+dosa|idli|idly|meals|sapadu|saapadu|filter\s+coffee|chicken\s+biryani|chicken\s+65|chicken\s+fried\s+rice|chicken\s+gravy|mutton|paneer|tandoori|shawarma|gravy|chapati|roti|naan|poori|pongal|vada|noodles|fried\s+rice)\b/i;
+
+const PACK_UNIT_FOLLOWING_RE = /^(?:kg|kgs|g|gm|gms|grams?|l|ltr|ltrs|litre|litres|ml)\b/i;
+
+const QUANTITY_ITEM_RE =
+  /\b(\d{1,2})\s*(?:x|nos?|plates?|packets?|packs?|pcs?)?\s+(?!kg\b|kgs\b|g\b|gm\b|gms\b|grams?\b|l\b|ltr\b|ltrs\b|litres?\b|ml\b)([a-z0-9][a-z0-9\s]{1,40})/i;
+
+const EXPLICIT_ORDER_VERB_RE =
+  /\b(add|add\s+pannu|add\s+pannunga|add\s+to\s+cart|cart[\s-]*(?:la|il)?\s*podu|podu\s+cart|order|buy|want|give|pack|kodu|kudunga|pannu|pannunga|podu|venum|vendum|vaanganum|vanganum)\b/i;
+
+const EXPLICIT_ORDER_TAMIL_RE = /(சேர்|வாங்க|ஆர்டர்|கொடு|கொடுங்க|வேணும்|வேண்டும்|பண்ணு|போடு)/;
+
+const NON_UNIT_QTY_ITEM_RE =
+  /\b([1-9]|1\d|20)\s+(?!kg\b|kgs\b|g\b|gm\b|gms\b|grams?\b|l\b|ltr\b|ltrs\b|litres?\b|ml\b|km\b|mins?\b)[a-z]/i;
+
+const ADD_TO_CART_RE =
+  /\b(add\s+pannu|add\s+pannunga|add\s+to\s+cart|cart[\s-]*(?:la|il)?\s*podu|podu\s+cart|order\s+pannu|pack\s+pannu)\b/i;
+
+function extractOrderItems(raw: string): AiParsedOrderItem[] {
+  const sanitized = sanitizeSlot(raw) || '';
+  const normalized = normalizeVoiceAndTanglish(sanitized);
+  const parts = normalized.split(/\s*(?:,|&|\band\b|\baprom\b|\bplus\b)\s*/i);
+  const items: AiParsedOrderItem[] = [];
+
+  for (const part of parts) {
+    const cleanPart = part.trim();
+    if (!cleanPart) continue;
+    const m = cleanPart.match(QUANTITY_ITEM_RE);
+    if (m) {
+      const restTrimmed = m[2].trim();
+      if (!PACK_UNIT_FOLLOWING_RE.test(restTrimmed)) {
+        const qty = Math.max(1, Math.min(20, parseInt(m[1], 10) || 1));
+        const itemText = sanitizeSlot(stripDishFillerWords(restTrimmed) || restTrimmed);
+        if (itemText && itemText.length >= 2 && !/^(km|min|mins|rupees|rs|stores?)$/i.test(itemText)) {
+          items.push({ query: itemText, quantity: qty });
+          continue;
+        }
+      }
+    }
+    const stripped = sanitizeSlot(stripDishFillerWords(cleanPart));
+    if (stripped && stripped.length >= 2) {
+      items.push({ query: stripped, quantity: 1 });
+    }
+  }
+
+  return items.slice(0, 4);
+}
+
+function scoreCalibratedKeywords(lowerText: string): {
+  bestIntent: AiIntent | null;
+  bestScore: number;
+  domainHint: 'food' | 'grocery' | 'transport' | undefined;
+} {
+  const padded = ` ${lowerText} `;
+  const intentWeights = CALIBRATION_DATA.intent_token_weights || {};
+  let bestIntent: AiIntent | null = null;
+  let bestScore = 0;
+
+  for (const [intent, tokenMap] of Object.entries(intentWeights)) {
+    if (!tokenMap || typeof tokenMap !== 'object') continue;
+    let score = 0;
+    for (const [tok, weight] of Object.entries(tokenMap)) {
+      const t = String(tok).toLowerCase().trim();
+      if (!t || t.length < 2) continue;
+      if (lowerText === t || padded.includes(` ${t} `)) {
+        score += Number(weight) || 0;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIntent = intent as AiIntent;
+    }
+  }
+
+  const domWeights = CALIBRATION_DATA.domain_token_weights || {};
+  let bestDomain: 'food' | 'grocery' | 'transport' | undefined;
+  let bestDomScore = 0;
+  for (const dom of ['food', 'grocery', 'transport'] as const) {
+    const tokenMap = domWeights[dom];
+    if (!tokenMap) continue;
+    let s = 0;
+    for (const [term, w] of Object.entries(tokenMap)) {
+      const t = String(term).toLowerCase().trim();
+      if (!t || t.length < 2) continue;
+      if (padded.includes(` ${t} `)) s += Number(w) || 0;
+    }
+    if (s > bestDomScore) {
+      bestDomScore = s;
+      bestDomain = dom;
+    }
+  }
+
+  return {
+    bestIntent: bestScore >= 0.85 ? bestIntent : null,
+    bestScore,
+    domainHint: bestDomScore >= 0.6 ? bestDomain : undefined,
+  };
+}
+
 /**
  * Local zero-latency NLU parser (Tanglish + Tamil + English)
- * Trained on Rides (local + external map places), Live Food/Grocery search, and Multi-Store Delivery Rules.
+ * Trained on Rides (local + external map places), Live Food/Grocery search, Cart/Checkout actions, and Multi-Store Delivery Rules.
  */
-function parseIntentLocally(
+export function parseIntentLocally(
   message: string,
   awaitingField: 'pickup' | 'drop' | 'dish' | null,
   pois: Poi[],
@@ -418,13 +600,85 @@ function parseIntentLocally(
   liveStores: Store[],
   lang: AiLang
 ): AiIntentOutput {
-  const rawTrimmed = message.trim();
+  const rawTrimmed = sanitizeSlot(message) || message.trim();
   const normalizedMsg = normalizeVoiceAndTanglish(rawTrimmed);
-  const trimmed = normalizedMsg || rawTrimmed;
+  const trimmed = sanitizeSlot(normalizedMsg) || rawTrimmed;
   const lower = trimmed.toLowerCase();
   const vehicleHint = detectVehicleHint(lower) || detectVehicleHint(rawTrimmed.toLowerCase());
+  const calibration = scoreCalibratedKeywords(lower);
 
-  // 0a. Instant Ride Confirmation ("ok", "confirm", "book pannu", "yes", "sari", "சரி", "புக் பண்ணு")
+  // 0. Ride cancellation ("cancel my ride", "cancel ride", "ride cancel pannu", "ரைடு ரத்து")
+  if (
+    /\b(cancel\s+(?:my\s+|the\s+|this\s+)?(?:ride|cab|auto|bike|booking|trip)|ride\s+cancel(?:\s+pannu|\s+pannunga)?|drop\s+cancel)\b/i.test(
+      lower
+    ) ||
+    /(ரைடு\s*ரத்து|பயணம்\s*ரத்து|கேன்சல்)/.test(rawTrimmed)
+  ) {
+    return {
+      intent: 'cancel_ride',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+      domainHint: 'transport',
+    };
+  }
+
+  // 0a. Explicit Checkout / View Cart / Order Status intents
+  if (
+    /\b(checkout|place\s+order|confirm\s+order|pay\s+now|checkout\s+pannu|order\s+confirm\s+pannu)\b/i.test(lower) ||
+    /(செக்அவுட்|ஆர்டர்\s*உறுதி)/.test(rawTrimmed)
+  ) {
+    return {
+      intent: 'checkout_order',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+      checkoutReady: true,
+    };
+  }
+
+  if (
+    /\b(view\s+cart|open\s+cart|show\s+cart|my\s+cart|cart\s+kaattu|cart\s+paaru)\b/i.test(lower) ||
+    /^(cart|koodai)$/i.test(lower) ||
+    /(கூடையை\s*காட்டு|கார்ட்)/.test(rawTrimmed)
+  ) {
+    return {
+      intent: 'view_cart',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  if (
+    /\b(order\s+status|track\s+(?:my\s+)?order|where\s+is\s+(?:my\s+)?order|order\s+enga|delivery\s+status)\b/i.test(lower) ||
+    /(ஆர்டர்\s*நிலை|என்\s*ஆர்டர்)/.test(rawTrimmed)
+  ) {
+    return {
+      intent: 'order_status',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+    };
+  }
+
+  // 0b. Instant Ride Confirmation ("ok", "confirm", "book pannu", "yes", "sari", "சரி", "புக் பண்ணு")
   if (
     /^(ok|okay|yes|confirm|book|sari|seri|done|sure|go ahead|book\s+pannu|book\s+pannunga|confirm\s+pannu|confirm\s+pannunga|ride\s+confirm|auto\s+book\s+pannu|cab\s+book\s+pannu|சரி|ஓகே|புக்|புக்\s*பண்ணு|புக்\s*செய்|உறுதி|போலாம்)$/i.test(
       rawTrimmed
@@ -445,7 +699,7 @@ function parseIntentLocally(
     };
   }
 
-  // 0b. Multi-store delivery fee / rules query
+  // 0c. Multi-store delivery fee / rules query
   const isMultiStoreQuery =
     /\b(multi[\s-]?store|2\s*stores?|3\s*stores?|two\s*stores?|three\s*stores?|rendu\s*(?:kadai|hotel|shop|store)|moonu\s*(?:kadai|hotel|shop|store)|extra\s*stop|extra\s*store|delivery\s*(?:charge|fee)|base\s*fee|combine\s*order|same\s*cart)\b/i.test(
       lower
@@ -550,20 +804,57 @@ function parseIntentLocally(
   }
 
   // 4. Direct place name check (Check BEFORE food fallback so place names like "Kavilipalayam" or "Annur" are NEVER mistaken for dishes!)
-  const strippedPlaceCandidate = stripVehicleAndFillerWords(trimmed).replace(/(?:ku|kku)$/i, '').trim();
-  const directPoiHit = matchLocalPois([...FALLBACK_POIS, ...pois], strippedPlaceCandidate || trimmed, 1);
+  const strippedPlaceCandidate = sanitizeSlot(stripVehicleAndFillerWords(trimmed).replace(/(?:ku|kku)$/i, '')) || '';
+  const directPoiHit = matchLocalPois([...FALLBACK_POIS, ...pois], rawTrimmed, 1);
   const isKnownPlace =
     (directPoiHit.length > 0 && directPoiHit[0].score >= 0.74) ||
     EXTERNAL_TOWN_RE.test(lower) ||
     LOCAL_LANDMARK_RE.test(lower);
 
+  const hasCalibratedGroceryPhrase =
+    lower.length >= 4 &&
+    CALIBRATED_GROCERY_TERMS.some((kw) => matchesPatternToken(lower, kw));
+
+  const isFoodDishGuard = FOOD_DISH_GUARD_RE.test(lower);
+
+  const isGroceryContext =
+    GROCERY_KEYWORD_RE.test(lower) ||
+    GROCERY_TAMIL_RE.test(rawTrimmed) ||
+    (!isFoodDishGuard && (calibration.domainHint === 'grocery' || hasCalibratedGroceryPhrase));
+
   const looksLikeFoodKeyword =
-    /\b(food|dish|biryani|briyani|parotta|parota|dosa|dosai|idli|idly|meals|sapadu|saapadu|soup|hotel|restaurant|mess|menu|chicken|mutton|paneer|panner|gravy|masala|curry|kulambu|kuzhambu|chapati|roti|naan|poori|pongal|vada|vadai|mushroom|noodles|maggi|fried\s*rice|veg|egg|muttai|milk|paal|tomato|thakkali|onion|vengayam|potato|urulai|oil|banana|apple|grocery|groceries|snack|juice|coffee|tea|order\s+food|hungry|saapda|sapda)\b/i.test(
+    isGroceryContext ||
+    /\b(food|dish|biryani|briyani|parotta|parota|dosa|dosai|idli|idly|meals|sapadu|saapadu|soup|hotel|restaurant|mess|menu|chicken|mutton|paneer|panner|gravy|masala|curry|kulambu|kuzhambu|chapati|roti|naan|poori|pongal|vada|vadai|mushroom|noodles|maggi|fried\s*rice|veg|snack|juice|order\s+food|hungry|saapda|sapda)\b/i.test(
       lower
     ) ||
     /(பிரியாணி|பன்னீர்|கிரேவி|குழம்பு|மசாலா|தோசை|பரோட்டா|இட்லி|சாப்பாடு|சிக்கன்|மட்டன்|உணவு|ஹோட்டல்|மளிகை|தக்காளி|வெங்காயம்|பால்|முட்டை|அரிசி)/.test(
       rawTrimmed
     );
+
+  // 4b. Landmark / local village info query ("where is kavilipalayam", "nearby villages", "bus stand enga irukku")
+  if (
+    !looksLikeFoodKeyword &&
+    (/\b(where\s+is|how\s+far|evlo\s+km|distance\s+to|nearby\s+villages?|nearby\s+landmarks?|which\s+villages?|service\s+area|enga\s+irukku)\b/i.test(
+      lower
+    ) ||
+      /(எங்கே\s*இருக்கு|அருகிலுள்ள\s*கிராமம்|எத்தனை\s*கி\.மீ)/.test(rawTrimmed))
+  ) {
+    const cleanedLandmark = stripVehicleAndFillerWords(trimmed)
+      .replace(/\b(where|is|how|far|evlo|km|distance|nearby|villages?|landmarks?|which|service|area|enga|irukku)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      intent: 'landmark_info',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: cleanedLandmark.length >= 2 ? cleanedLandmark : null,
+      dishQuery: null,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+      domainHint: 'transport',
+    };
+  }
 
   const looksLikeRideKeyword =
     Boolean(vehicleHint) ||
@@ -659,8 +950,8 @@ function parseIntentLocally(
     };
   }
 
-  // 8. Food / Dish / Grocery search
-  const cleanedDishCandidate = stripDishFillerWords(trimmed);
+  // 8. Food / Dish / Grocery search & Direct Add-to-Cart
+  const cleanedDishCandidate = sanitizeSlot(stripDishFillerWords(trimmed)) || '';
   const searchDishStr = cleanedDishCandidate || trimmed;
   const matchesLiveDishOrStore =
     liveItems.some((item) => {
@@ -668,10 +959,42 @@ function parseIntentLocally(
       return searchDishStr.length >= 3 && (n.includes(searchDishStr.toLowerCase()) || searchDishStr.toLowerCase().includes(n));
     }) || liveStores.some((s) => searchDishStr.length >= 3 && s.name.toLowerCase().includes(searchDishStr.toLowerCase()));
 
-  if (looksLikeFoodKeyword || matchesLiveDishOrStore || awaitingField === 'dish') {
-    if (!cleanedDishCandidate && /\b(food|dish|hungry|eat|order\s+food|sapadu|saapda|saapadu|grocery|groceries)\b/i.test(lower)) {
+  const extractedOrderItems = extractOrderItems(rawTrimmed);
+  const hasOrderVerb = EXPLICIT_ORDER_VERB_RE.test(lower) || EXPLICIT_ORDER_TAMIL_RE.test(rawTrimmed);
+  const hasNonUnitCount = NON_UNIT_QTY_ITEM_RE.test(lower);
+  const hasExplicitQtyOrAdd =
+    ADD_TO_CART_RE.test(lower) ||
+    ((hasOrderVerb || hasNonUnitCount) && (looksLikeFoodKeyword || matchesLiveDishOrStore) && extractedOrderItems.length > 0);
+
+  if (hasExplicitQtyOrAdd && (looksLikeFoodKeyword || matchesLiveDishOrStore || extractedOrderItems.length > 0)) {
+    const primaryDish = sanitizeSlot(extractedOrderItems[0]?.query || cleanedDishCandidate || rawTrimmed);
+    return {
+      intent: 'add_to_cart',
+      reply: '',
+      pickupQuery: null,
+      dropQuery: null,
+      dishQuery: primaryDish,
+      vehicleHint: null,
+      useGpsPickup: false,
+      provider: 'local',
+      orderItems:
+        extractedOrderItems.length > 0
+          ? extractedOrderItems
+          : primaryDish
+          ? [{ query: primaryDish, quantity: 1 }]
+          : [],
+      domainHint: isGroceryContext ? 'grocery' : 'food',
+    };
+  }
+
+  if (looksLikeFoodKeyword || matchesLiveDishOrStore || awaitingField === 'dish' || calibration.bestIntent === 'grocery_search' || calibration.bestIntent === 'food_search') {
+    const resolvedIntent: AiIntent = isGroceryContext || (!isFoodDishGuard && calibration.bestIntent === 'grocery_search')
+      ? 'grocery_search'
+      : 'food_search';
+
+    if (!cleanedDishCandidate && /\b(food|dish|hungry|eat|order\s+food|sapadu|saapda|saapadu|grocery|groceries|maligai)\b/i.test(lower)) {
       return {
-        intent: 'food_search',
+        intent: resolvedIntent,
         reply: '',
         pickupQuery: null,
         dropQuery: null,
@@ -679,18 +1002,20 @@ function parseIntentLocally(
         vehicleHint: null,
         useGpsPickup: false,
         provider: 'local',
+        domainHint: resolvedIntent === 'grocery_search' ? 'grocery' : 'food',
       };
     }
 
     return {
-      intent: 'food_search',
+      intent: resolvedIntent,
       reply: '',
       pickupQuery: null,
       dropQuery: null,
-      dishQuery: cleanedDishCandidate || rawTrimmed,
+      dishQuery: sanitizeSlot(cleanedDishCandidate || rawTrimmed),
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      domainHint: resolvedIntent === 'grocery_search' ? 'grocery' : 'food',
     };
   }
 
@@ -699,25 +1024,39 @@ function parseIntentLocally(
     reply: '',
     pickupQuery: null,
     dropQuery: null,
-    dishQuery: cleanedDishCandidate.length >= 2 ? cleanedDishCandidate : trimmed.length >= 2 ? trimmed : null,
+    dishQuery: sanitizeSlot(cleanedDishCandidate.length >= 2 ? cleanedDishCandidate : trimmed.length >= 2 ? trimmed : null),
     vehicleHint,
     useGpsPickup: false,
     provider: 'local',
+    domainHint: calibration.domainHint,
   };
 }
 
 /**
  * Fuzzy-match Punjai Puliyampatti & nearby villages from merged curated + live Supabase `local_pois`
  */
+function phoneticLatinKey(value: string): string {
+  return value
+    .replace(/paalaiyam/g, 'palayam')
+    .replace(/palaiyam/g, 'palayam')
+    .replace(/aa/g, 'a')
+    .replace(/ee/g, 'e')
+    .replace(/oo/g, 'u')
+    .replace(/aiy/g, 'ay');
+}
+
 export function matchLocalPois(
   pois: Poi[],
   rawQuery: string,
   limit = 5
 ): Array<{ poi: Poi; score: number; distFromZoneKm: number }> {
+  const rawTaClean = normalizeText(rawQuery);
   const normalizedQuery = normalizeVoiceAndTanglish(rawQuery);
   const cleanRaw = normalizeText(normalizedQuery || rawQuery);
-  if (!cleanRaw) return [];
+  if (!cleanRaw && !rawTaClean) return [];
   const aliased = PLACE_ALIASES[cleanRaw] ? normalizeText(PLACE_ALIASES[cleanRaw]) : cleanRaw;
+  const cleanPhonetic = phoneticLatinKey(cleanRaw);
+  const aliasedPhonetic = phoneticLatinKey(aliased);
 
   const scored: Array<{ poi: Poi; score: number; distFromZoneKm: number }> = [];
   const seen = new Set<string>();
@@ -728,27 +1067,63 @@ export function matchLocalPois(
     seen.add(en);
 
     const ta = normalizeText(poi.nameTa || '');
+    const parentNorm = normalizeText(poi.parentLocality || '');
+    const aliasNorms = Array.isArray(poi.searchAliases)
+      ? poi.searchAliases.map((a) => normalizeText(a)).filter(Boolean)
+      : [];
     const distFromZoneKm = Number(haversineKm(poi.lat, poi.lng, ZONE_CENTER.lat, ZONE_CENTER.lng).toFixed(1));
 
     let score = 0;
-    if (en === aliased || en === cleanRaw || (ta && (ta === aliased || ta === cleanRaw))) {
+    const enPhonetic = phoneticLatinKey(en);
+    if (
+      en === aliased ||
+      en === cleanRaw ||
+      enPhonetic === aliasedPhonetic ||
+      enPhonetic === cleanPhonetic ||
+      (ta && (ta === rawTaClean || ta === aliased || ta === cleanRaw)) ||
+      aliasNorms.some((a) => a === aliased || a === cleanRaw || a === rawTaClean)
+    ) {
       score = 1.0;
-    } else if (en.startsWith(aliased) || en.startsWith(cleanRaw) || (ta && ta.startsWith(cleanRaw))) {
-      score = 0.92;
-    } else if (en.includes(cleanRaw) || (cleanRaw.length >= 5 && cleanRaw.includes(en)) || (ta && ta.includes(cleanRaw))) {
-      score = 0.84;
+    } else if (
+      en.startsWith(aliased) ||
+      en.startsWith(cleanRaw) ||
+      (ta && (ta.startsWith(rawTaClean) || ta.startsWith(cleanRaw))) ||
+      aliasNorms.some((a) => a.startsWith(cleanRaw) || a.startsWith(rawTaClean))
+    ) {
+      score = 0.93;
+    } else if (
+      en.includes(cleanRaw) ||
+      (cleanRaw.length >= 5 && cleanRaw.includes(en)) ||
+      (ta && rawTaClean.length >= 3 && (ta.includes(rawTaClean) || rawTaClean.includes(ta))) ||
+      (ta && cleanRaw.length >= 3 && (ta.includes(cleanRaw) || cleanRaw.includes(ta))) ||
+      aliasNorms.some((a) => a.includes(cleanRaw) || a.includes(rawTaClean)) ||
+      (parentNorm && (parentNorm.includes(cleanRaw) || (rawTaClean && parentNorm.includes(rawTaClean))))
+    ) {
+      // Reward higher specificity when query has extra tokens (e.g., "Kavilipalayam Bus Stop" > "Kavilipalayam")
+      const specificityRatio = Math.min(
+        1,
+        Math.max(
+          en.length / Math.max(1, cleanRaw.length),
+          ta && rawTaClean ? ta.length / Math.max(1, rawTaClean.length) : 0
+        )
+      );
+      score = 0.78 + 0.14 * specificityRatio;
     } else {
       const fullSim = similarity(cleanRaw, en);
       const wordSims = en.split(' ').map((w) => similarity(cleanRaw, w));
-      const best = Math.max(fullSim, ...wordSims);
+      const taSim = ta && rawTaClean ? similarity(rawTaClean, ta) : 0;
+      const aliasSims = aliasNorms.map((a) => similarity(cleanRaw, a));
+      const best = Math.max(fullSim, taSim, ...wordSims, ...aliasSims);
       if (best >= 0.7) {
         score = best;
       }
     }
 
     if (score >= 0.7) {
-      const zoneBonus = distFromZoneKm <= ZONE_RADIUS_KM ? 0.04 : 0;
-      scored.push({ poi, score: Math.min(1, score + zoneBonus), distFromZoneKm });
+      const zoneBonus = distFromZoneKm <= ZONE_RADIUS_KM ? 0.03 : 0;
+      const tierBonus =
+        poi.zoomTier === 1 && cleanRaw.split(' ').length === 1 && rawTaClean.split(' ').length === 1 ? 0.01 : 0;
+      scored.push({ poi, score: Math.min(1, score + zoneBonus + tierBonus), distFromZoneKm });
     }
   }
 
@@ -779,22 +1154,41 @@ export async function resolveNearbyPlaces(
   const isLocalLandmarkQuery = LOCAL_LANDMARK_RE.test(cleanQuery) && !isExternalTownQuery;
 
   const localHits = matchLocalPois(mergedPois, cleanQuery, 5);
-  const results: AiResolvedPlace[] = localHits.map(({ poi, distFromZoneKm }) => ({
-    name: poi.name.charAt(0).toUpperCase() + poi.name.slice(1),
-    nameTa: poi.nameTa,
-    subtitle: poi.nameTa ? `${poi.nameTa} · Punjai Puliyampatti` : 'Punjai Puliyampatti Zone',
-    address: poi.nameTa ? `${poi.name} (${poi.nameTa}), Punjai Puliyampatti` : `${poi.name}, Punjai Puliyampatti`,
-    lat: poi.lat,
-    lng: poi.lng,
-    distanceFromZoneKm: distFromZoneKm,
-    inZone: distFromZoneKm <= ZONE_RADIUS_KM,
-    source: 'local_poi',
-  }));
+  const results: AiResolvedPlace[] = localHits.map(({ poi, distFromZoneKm }) => {
+    const localityLabel =
+      poi.parentLocality && poi.parentLocality.toLowerCase() !== poi.name.toLowerCase()
+        ? poi.parentLocality
+        : 'Punjai Puliyampatti';
+    return {
+      name: poi.name.charAt(0).toUpperCase() + poi.name.slice(1),
+      nameTa: poi.nameTa,
+      subtitle: poi.nameTa ? `${poi.nameTa} · ${localityLabel}` : `${localityLabel} Zone`,
+      address: poi.nameTa ? `${poi.name} (${poi.nameTa}), ${localityLabel}` : `${poi.name}, ${localityLabel}`,
+      lat: poi.lat,
+      lng: poi.lng,
+      distanceFromZoneKm: distFromZoneKm,
+      inZone: distFromZoneKm <= ZONE_RADIUS_KM,
+      source: 'local_poi',
+    };
+  });
 
-  // Return immediately ONLY on exact/near-exact local village hit when user isn't searching an external town or landmark
-  if (!isExternalTownQuery && !isLocalLandmarkQuery && localHits.length > 0 && localHits[0].score >= 0.92) {
+  // Return immediately on exact curated local POI match (score >= 0.98, even if landmark keyword)
+  // or strong local village hit when user isn't searching an external town or generic landmark.
+  if (
+    !isExternalTownQuery &&
+    localHits.length > 0 &&
+    (localHits[0].score >= 0.98 || (!isLocalLandmarkQuery && localHits[0].score >= 0.92))
+  ) {
     return results;
   }
+
+  const autocompleteBounded = (q: string) =>
+    Promise.race([
+      olaMapsService.autocomplete(q).catch(() => []),
+      new Promise<Awaited<ReturnType<typeof olaMapsService.autocomplete>>>((resolve) =>
+        setTimeout(() => resolve([]), 3500)
+      ),
+    ]);
 
   // External / Map Search via Ola Maps + Komoot Photon + OSM Nominatim (parallel local & regional queries)
   try {
@@ -816,7 +1210,7 @@ export async function resolveNearbyPlaces(
     }
 
     const predictionSets = await Promise.all(
-      queriesToRun.map((q) => olaMapsService.autocomplete(q).catch(() => []))
+      queriesToRun.map((q) => autocompleteBounded(q))
     );
 
     let flatPredictions = predictionSets.flat();
@@ -829,8 +1223,8 @@ export async function resolveNearbyPlaces(
         .trim();
       if (stripped.length >= 3 && stripped.toLowerCase() !== canonicalQuery.toLowerCase()) {
         const retrySets = await Promise.all([
-          olaMapsService.autocomplete(stripped).catch(() => []),
-          olaMapsService.autocomplete(`${stripped}, Erode, Tamil Nadu`).catch(() => []),
+          autocompleteBounded(stripped),
+          autocompleteBounded(`${stripped}, Erode, Tamil Nadu`),
         ]);
         flatPredictions = retrySets.flat();
       }
@@ -928,6 +1322,18 @@ export function shouldShowPlacePicker(query: string, candidates: AiResolvedPlace
   const sameNameCount = candidates.filter((c) => normalizeText(c.name) === topNorm).length;
   if (sameNameCount > 1) return true;
 
+  // Exact unique local POI match (English, aliased, phonetic Tamil transliteration, or Tamil nameTa) auto-selects cleanly
+  const aliasedNorm = normalizeText(PLACE_ALIASES[cleanQ] || query);
+  const topTaNorm = top.nameTa ? normalizeText(top.nameTa) : '';
+  const cleanPhonetic = phoneticLatinKey(cleanQ);
+  const topPhonetic = phoneticLatinKey(topNorm);
+  const isExactTop =
+    topNorm === cleanQ ||
+    topNorm === aliasedNorm ||
+    topPhonetic === cleanPhonetic ||
+    (topTaNorm.length > 0 && topTaNorm === cleanQ);
+  if (isExactTop && top.source === 'local_poi') return false;
+
   // Generic local landmarks without a specific town qualifier (e.g. "Government Hospital", "Bus Stand", "SBI Bank")
   const hasTownQualifier = EXTERNAL_TOWN_RE.test(query) || /puliyampatti|puliampatti/i.test(query);
   if (LOCAL_LANDMARK_RE.test(query) && !hasTownQualifier) {
@@ -935,8 +1341,6 @@ export function shouldShowPlacePicker(query: string, candidates: AiResolvedPlace
   }
 
   // Strong unique local village or unique external town match -> auto-select directly!
-  const aliasedNorm = normalizeText(PLACE_ALIASES[cleanQ] || query);
-  const isExactTop = topNorm === cleanQ || topNorm === aliasedNorm;
   if (isExactTop) return false;
   if (top.source === 'local_poi' && topNorm.startsWith(cleanQ)) return false;
 
@@ -1138,7 +1542,8 @@ export async function autoResolveCurrentPickup(
 export async function searchLiveDishes(
   query: string,
   preloadedStores?: Store[],
-  preloadedItems?: CatalogItem[]
+  preloadedItems?: CatalogItem[],
+  domainHint?: 'food' | 'grocery'
 ): Promise<{
   matches: AiDishMatch[];
   liveStores: Store[];
@@ -1146,15 +1551,50 @@ export async function searchLiveDishes(
   cleanedQuery: string;
   isRelatedFallback?: boolean;
 }> {
-  const [liveStores, liveItems] = await Promise.all([
+  const [liveStores, liveItems, grocerySnapshot] = await Promise.all([
     preloadedStores && preloadedStores.length > 0 ? Promise.resolve(preloadedStores) : CatalogService.fetchLiveStores(),
     preloadedItems && preloadedItems.length > 0 ? Promise.resolve(preloadedItems) : CatalogService.fetchLiveItems(),
+    GroceryCatalogService.fetchUnifiedCatalog(false).catch(() => null),
   ]);
 
   const storeMap = new Map<string, Store>();
   for (const s of liveStores) {
     storeMap.set(s.id, s);
   }
+
+  // Merge live catalog_items + unified grocery catalog items (deduplicated by ID)
+  const combinedItems: CatalogItem[] = [...liveItems];
+  const seenItemIds = new Set(liveItems.map((it) => it.id));
+  if (grocerySnapshot?.products) {
+    for (const gp of grocerySnapshot.products) {
+      if (!gp.inStock || seenItemIds.has(gp.id)) continue;
+      if (gp.fulfillingStoreDetails && !storeMap.has(gp.fulfillingStoreDetails.id)) {
+        storeMap.set(gp.fulfillingStoreDetails.id, gp.fulfillingStoreDetails);
+      }
+      const cartItem = toCartCatalogItem(gp);
+      if (!storeMap.has(cartItem.storeId)) {
+        storeMap.set(cartItem.storeId, {
+          id: cartItem.storeId,
+          name: cartItem.storeName || 'Quickora Puliyampatti Store',
+          category: 'grocery',
+          rating: 4.8,
+          deliveryTimeMins: 15,
+          deliveryTime: '15 mins',
+          cuisine: 'Fresh Groceries & Daily Essentials',
+          imageUrl: cartItem.imageUrl,
+          is_active: true,
+          isActive: true,
+        });
+      }
+      combinedItems.push(cartItem);
+      seenItemIds.add(gp.id);
+    }
+  }
+
+  const packMatch = query.match(/\b(\d+(?:\.\d+)?)\s*(kg|kgs|g|gm|gms|l|ltr|litre|ml)\b/i);
+  const requestedPackNorm = packMatch
+    ? `${packMatch[1]}${packMatch[2].toLowerCase().replace(/^kgs$/, 'kg').replace(/^gms?$/, 'g').replace(/^ltr$/, 'l').replace(/^litre$/, 'l')}`
+    : null;
 
   const stripped = stripDishFillerWords(query);
   const cleanQuery = normalizeText(stripped || normalizeVoiceAndTanglish(query) || query);
@@ -1166,7 +1606,7 @@ export async function searchLiveDishes(
   const tokens = expandDishTokens(cleanQuery);
   const matches: AiDishMatch[] = [];
 
-  for (const item of liveItems) {
+  for (const item of combinedItems) {
     const store = storeMap.get(item.storeId);
     if (!store) continue;
 
@@ -1175,6 +1615,7 @@ export async function searchLiveDishes(
     const hayCat = normalizeText(item.category || '');
     const hayDesc = normalizeText(item.description || '');
     const hayStore = normalizeText(store.name);
+    const hayUnitNorm = (item.unit || '').toLowerCase().replace(/\s+/g, '').replace(/^gms?$/, 'g').replace(/^ltr$/, 'l');
 
     let score = 0;
 
@@ -1208,7 +1649,9 @@ export async function searchLiveDishes(
     }
 
     if (score >= 18) {
-      matches.push({ item, store, score });
+      const domainBoost = domainHint && store.category === domainHint ? 8 : 0;
+      const packBoost = requestedPackNorm && hayUnitNorm === requestedPackNorm ? 24 : 0;
+      matches.push({ item, store, score: score + domainBoost + packBoost });
     }
   }
 
@@ -1224,10 +1667,12 @@ export async function searchLiveDishes(
     };
   }
 
-  // Smart fallback: if exact dish isn't stocked today, return top popular live dishes from open stores
-  // so the user always gets actionable 1-tap items instead of an empty dead-end!
+  // Smart fallback: if exact dish isn't stocked today, return top popular live items from open stores
   const popularFallback: AiDishMatch[] = [];
-  for (const item of liveItems) {
+  const pool = domainHint
+    ? combinedItems.filter((it) => storeMap.get(it.storeId)?.category === domainHint)
+    : combinedItems;
+  for (const item of pool.length > 0 ? pool : combinedItems) {
     const store = storeMap.get(item.storeId);
     if (!store) continue;
     popularFallback.push({ item, store, score: item.orderCount || 10 });
@@ -1329,6 +1774,9 @@ export async function analyzeUserMessage(params: {
           vehicleHint: data.vehicleHint || localResult.vehicleHint,
           useGpsPickup: Boolean(data.useGpsPickup || localResult.useGpsPickup),
           provider: data.provider || 'groq',
+          orderItems: Array.isArray(data.orderItems) ? data.orderItems : localResult.orderItems,
+          checkoutReady: Boolean(data.checkoutReady ?? localResult.checkoutReady),
+          domainHint: data.domainHint || localResult.domainHint,
         };
       }
     } catch {

@@ -33,12 +33,18 @@ export interface Vehicle {
   descriptionTa: string;
 }
 
+export type PoiType = 'town' | 'village' | 'village_location' | 'landmark' | 'street';
+
 export interface Poi {
   id?: number | string;
   name: string;
   nameTa: string;
   lat: number;
   lng: number;
+  poiType?: PoiType;
+  zoomTier?: 1 | 2 | 3;
+  parentLocality?: string;
+  searchAliases?: string[];
 }
 
 export interface TransportFeeConfig {

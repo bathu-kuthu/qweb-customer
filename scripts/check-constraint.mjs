@@ -1,18 +1,8 @@
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { requireSupabaseEnv } from './_env.mjs';
 
-const envPath = resolve(process.cwd(), 'quickora-web/.env');
-const envContent = readFileSync(envPath, 'utf8');
+const { url: SB_URL, key: SB_KEY } = requireSupabaseEnv();
 
-const getEnv = (key) => {
-  const match = envContent.match(new RegExp(`^${key}=(.*)$`, 'm'));
-  return match ? match[1].trim() : '';
-};
-
-const SB_URL = getEnv('EXPO_PUBLIC_SUPABASE_URL');
-const SB_KEY = getEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY');
-
-const { createClient } = await import('../node_modules/@supabase/supabase-js/dist/index.mjs');
+const { createClient } = await import('@supabase/supabase-js');
 const supabase = createClient(SB_URL, SB_KEY);
 
 console.log('Inspecting check constraint rides_sender_phone_format...');

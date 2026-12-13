@@ -1292,6 +1292,11 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   return (
     <div className={`qride-fullscreen-shell step-${bookingStep} ${searchFocused ? 'is-searching' : ''}`}>
+      <h1 className="sr-only">
+        {isTamil
+          ? 'புஞ்சை புளியம்பட்டி டாக்ஸி, ஆட்டோ, பைக் & பார்சல் சேவைகள் — Quickora'
+          : 'Quickora Rides — Auto, Bike Taxi, Cab & Parcel Delivery in Punjai Puliyampatti'}
+      </h1>
       {/* ── TOP HALF (ALWAYS >= 52%–68% ON MOBILE): UNOBSTRUCTED INTERACTIVE MAP STAGE ── */}
       <div className="qride-map-stage" ref={mapStageRef}>
         <div ref={mapContainerRef} className="qride-map-canvas" />

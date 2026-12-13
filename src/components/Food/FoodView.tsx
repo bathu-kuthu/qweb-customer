@@ -126,10 +126,12 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const loadData = async () => {
     setLoading(true);
     setError(null);
+    const lat = deliveryLocation?.lat || 11.3530;
+    const lng = deliveryLocation?.lng || 77.1610;
     try {
       const [fetchedCats, fetchedStores, fetchedPromos] = await Promise.all([
         CatalogService.fetchLiveCategories('food'),
-        CatalogService.fetchLiveStores('food'),
+        CatalogService.fetchLiveStores('food', lat, lng),
         OfferService.getActiveOffers('food'),
       ]);
 
@@ -152,7 +154,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
 
   useEffect(() => {
     loadData();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryLocation?.lat, deliveryLocation?.lng]);
 
   const handleSelectStore = (store: Store) => {
     if (onSelectStore) {
@@ -502,6 +505,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+        ) : error && stores.length === 0 ? (
+          <div className="food-craving-banner text-center py-12 flex flex-col items-center" role="alert">
+            <ShoppingBag size={48} className="text-gray-400 mb-2" aria-hidden="true" />
+            <h3 className="text-lg font-bold text-gray-800">
+              {lang === 'ta' ? 'உணவகங்களை ஏற்ற முடியவில்லை' : 'Could not load restaurants'}
+            </h3>
+            <p className="text-sm text-gray-500 max-w-sm mt-1">{error}</p>
+            <button
+              type="button"
+              className="food-explore-midnight-btn mt-4 inline-flex items-center gap-2"
+              onClick={loadData}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+              <span>{lang === 'ta' ? 'மீண்டும் முயற்சி' : 'Retry'}</span>
+            </button>
           </div>
         ) : filteredAndSortedStores.length === 0 ? (
           <div className="food-craving-banner text-center py-12 flex flex-col items-center">

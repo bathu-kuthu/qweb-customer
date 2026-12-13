@@ -1,0 +1,4507 @@
+[
+  {
+    "name": "Punjai Puliyampatti",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி",
+    "lat": 11.3528,
+    "lng": 77.1686,
+    "is_active": true,
+    "poi_type": "town",
+    "zoom_tier": 1,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "puliyampatti",
+      "puliampatti",
+      "pp",
+      "punjai puliampatti",
+      "town"
+    ],
+    "distance_km": 0
+  },
+  {
+    "name": "Kavilipalayam",
+    "name_ta": "கவிலிபாளையம்",
+    "nameTa": "கவிலிபாளையம்",
+    "lat": 11.383202,
+    "lng": 77.225543,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalyam",
+      "kavilipalaiyam",
+      "kavilipalam",
+      "cavalry palayam"
+    ],
+    "distance_km": 7.068
+  },
+  {
+    "name": "Koppampalayam",
+    "name_ta": "கொப்பம்பாளையம்",
+    "nameTa": "கொப்பம்பாளையம்",
+    "lat": 11.376162,
+    "lng": 77.209192,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Koppampalayam",
+    "search_aliases": [
+      "koppampalyam",
+      "kopampalayam"
+    ],
+    "distance_km": 5.131
+  },
+  {
+    "name": "Kandisalai",
+    "name_ta": "கண்டிசாலை",
+    "nameTa": "கண்டிசாலை",
+    "lat": 11.373682,
+    "lng": 77.204288,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kandisalai",
+    "search_aliases": [
+      "kandhisalai",
+      "kandi salai"
+    ],
+    "distance_km": 4.531
+  },
+  {
+    "name": "Damcity",
+    "name_ta": "டேம்சிட்டி",
+    "nameTa": "டேம்சிட்டி",
+    "lat": 11.377303,
+    "lng": 77.195871,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Damcity",
+    "search_aliases": [
+      "dam city",
+      "bhavanisagar dam city"
+    ],
+    "distance_km": 4.033
+  },
+  {
+    "name": "Chinnan Kuttai",
+    "name_ta": "சின்னக்குட்டை",
+    "nameTa": "சின்னக்குட்டை",
+    "lat": 11.365848,
+    "lng": 77.214973,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Chinnan Kuttai",
+    "search_aliases": [
+      "chinnankuttai",
+      "chinna kuttai"
+    ],
+    "distance_km": 5.26
+  },
+  {
+    "name": "Marampalayam",
+    "name_ta": "மரம்பாளையம்",
+    "nameTa": "மரம்பாளையம்",
+    "lat": 11.351732,
+    "lng": 77.199997,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Marampalayam",
+    "search_aliases": [
+      "marampalyam"
+    ],
+    "distance_km": 3.425
+  },
+  {
+    "name": "Meenkaran Palayam",
+    "name_ta": "மீன்காரன்பாளையம்",
+    "nameTa": "மீன்காரன்பாளையம்",
+    "lat": 11.337509,
+    "lng": 77.24007,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Meenkaran Palayam",
+    "search_aliases": [
+      "meenkaranpalayam",
+      "meenakaranpalayam"
+    ],
+    "distance_km": 7.975
+  },
+  {
+    "name": "Kottakattu Palayam",
+    "name_ta": "கொட்டக்காட்டுபாளையம்",
+    "nameTa": "கொட்டக்காட்டுபாளையம்",
+    "lat": 11.338508,
+    "lng": 77.228287,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kottakattu Palayam",
+    "search_aliases": [
+      "kottakattupalayam",
+      "kottakkattupalayam"
+    ],
+    "distance_km": 6.698
+  },
+  {
+    "name": "Kuttagam",
+    "name_ta": "குட்டகம்",
+    "nameTa": "குட்டகம்",
+    "lat": 11.338428,
+    "lng": 77.218669,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kuttagam",
+    "search_aliases": [
+      "kuttakam",
+      "kutthagam"
+    ],
+    "distance_km": 5.688
+  },
+  {
+    "name": "Komara Palayam",
+    "name_ta": "குமாரபாளையம்",
+    "nameTa": "குமாரபாளையம்",
+    "lat": 11.343887,
+    "lng": 77.210387,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Komara Palayam",
+    "search_aliases": [
+      "komarapalayam",
+      "kumarapalayam"
+    ],
+    "distance_km": 4.662
+  },
+  {
+    "name": "Vaguthu Goundan Pudhur",
+    "name_ta": "வகுத்துகவுண்டன்புதூர்",
+    "nameTa": "வகுத்துகவுண்டன்புதூர்",
+    "lat": 11.346879,
+    "lng": 77.197703,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Vaguthu Goundan Pudhur",
+    "search_aliases": [
+      "vaguthugoundanpudur",
+      "vaguthu goundan pudur"
+    ],
+    "distance_km": 3.24
+  },
+  {
+    "name": "Thanneer Pandhal",
+    "name_ta": "தண்ணீர்பந்தல்",
+    "nameTa": "தண்ணீர்பந்தல்",
+    "lat": 11.339975,
+    "lng": 77.184485,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Thanneer Pandhal",
+    "search_aliases": [
+      "thanneerpandhal",
+      "thaneer pandhal",
+      "thanner pandal"
+    ],
+    "distance_km": 2.243
+  },
+  {
+    "name": "ChellappamPalayam",
+    "name_ta": "செல்லப்பம்பாளையம்",
+    "nameTa": "செல்லப்பம்பாளையம்",
+    "lat": 11.373151,
+    "lng": 77.189345,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "ChellappamPalayam",
+    "search_aliases": [
+      "chellappampalayam",
+      "chellampalayam"
+    ],
+    "distance_km": 3.199
+  },
+  {
+    "name": "Vadugapalayam",
+    "name_ta": "வடுகபாளையம்",
+    "nameTa": "வடுகபாளையம்",
+    "lat": 11.364614,
+    "lng": 77.181862,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "vadugapalyam",
+      "vaduga palayam"
+    ],
+    "distance_km": 1.953
+  },
+  {
+    "name": "Pungampalli",
+    "name_ta": "புங்கம்பள்ளி",
+    "nameTa": "புங்கம்பள்ளி",
+    "lat": 11.399562,
+    "lng": 77.184931,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "pungampali",
+      "poongampalli"
+    ],
+    "distance_km": 5.496
+  },
+  {
+    "name": "Nallur",
+    "name_ta": "நல்லூர்",
+    "nameTa": "நல்லூர்",
+    "lat": 11.38234,
+    "lng": 77.172607,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nalur",
+      "nalloor"
+    ],
+    "distance_km": 3.314
+  },
+  {
+    "name": "Thottipalayam",
+    "name_ta": "தொட்டிபாளையம்",
+    "nameTa": "தொட்டிபாளையம்",
+    "lat": 11.380819,
+    "lng": 77.191294,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Thottipalayam",
+    "search_aliases": [
+      "thottipalyam",
+      "thotti palayam"
+    ],
+    "distance_km": 3.978
+  },
+  {
+    "name": "Pudhupalayam",
+    "name_ta": "புதுப்பாளையம்",
+    "nameTa": "புதுப்பாளையம்",
+    "lat": 11.371064,
+    "lng": 77.165046,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Pudhupalayam",
+    "search_aliases": [
+      "pudhupalyam",
+      "puthupalayam"
+    ],
+    "distance_km": 2.067
+  },
+  {
+    "name": "Ponnampalayam",
+    "name_ta": "பொன்னம்பாளையம்",
+    "nameTa": "பொன்னம்பாளையம்",
+    "lat": 11.365626,
+    "lng": 77.161885,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Ponnampalayam",
+    "search_aliases": [
+      "ponnampalyam",
+      "ponnam palayam"
+    ],
+    "distance_km": 1.603
+  },
+  {
+    "name": "KanakarasamPalayam",
+    "name_ta": "கனகரசம்பாளையம்",
+    "nameTa": "கனகரசம்பாளையம்",
+    "lat": 11.377483,
+    "lng": 77.158106,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "KanakarasamPalayam",
+    "search_aliases": [
+      "kanakarasampalayam",
+      "kanagarasampalayam"
+    ],
+    "distance_km": 2.973
+  },
+  {
+    "name": "DhasamPalayam",
+    "name_ta": "தாசம்பாளையம்",
+    "nameTa": "தாசம்பாளையம்",
+    "lat": 11.383829,
+    "lng": 77.158885,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "DhasamPalayam",
+    "search_aliases": [
+      "dhasampalayam",
+      "dasampalayam"
+    ],
+    "distance_km": 3.609
+  },
+  {
+    "name": "MadhamPalayam",
+    "name_ta": "மாதம்பாளையம்",
+    "nameTa": "மாதம்பாளையம்",
+    "lat": 11.35593,
+    "lng": 77.13868,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "MadhamPalayam",
+    "search_aliases": [
+      "madhampalayam",
+      "mathampalayam"
+    ],
+    "distance_km": 3.28
+  },
+  {
+    "name": "Muduthurai",
+    "name_ta": "முதுதுறை",
+    "nameTa": "முதுதுறை",
+    "lat": 11.350478,
+    "lng": 77.131064,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthrai",
+      "mududurai"
+    ],
+    "distance_km": 4.1
+  },
+  {
+    "name": "Meenampalayam",
+    "name_ta": "மீனம்பாளையம்",
+    "nameTa": "மீனம்பாளையம்",
+    "lat": 11.345433,
+    "lng": 77.116046,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Meenampalayam",
+    "search_aliases": [
+      "meenampalyam"
+    ],
+    "distance_km": 5.788
+  },
+  {
+    "name": "Kaatupalayam",
+    "name_ta": "காட்டுப்பாளையம்",
+    "nameTa": "காட்டுப்பாளையம்",
+    "lat": 11.348961,
+    "lng": 77.109568,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kaatupalayam",
+    "search_aliases": [
+      "kaatupalyam",
+      "kattupalayam"
+    ],
+    "distance_km": 6.45
+  },
+  {
+    "name": "Mel Muduthurai",
+    "name_ta": "மேல் முதுதுறை",
+    "nameTa": "மேல் முதுதுறை",
+    "lat": 11.346506,
+    "lng": 77.102229,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Mel Muduthurai",
+    "search_aliases": [
+      "melmuduthurai",
+      "mel mududurai"
+    ],
+    "distance_km": 7.27
+  },
+  {
+    "name": "Irumborai",
+    "name_ta": "இரும்பொறை",
+    "nameTa": "இரும்பொறை",
+    "lat": 11.346223,
+    "lng": 77.094716,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Irumborai",
+    "search_aliases": [
+      "irumburai",
+      "irumporai"
+    ],
+    "distance_km": 8.088
+  },
+  {
+    "name": "Kanuvakkarai",
+    "name_ta": "கனுவாக்கரை",
+    "nameTa": "கனுவாக்கரை",
+    "lat": 11.33227,
+    "lng": 77.116131,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kanuvakkarai",
+    "search_aliases": [
+      "kanuvakarai",
+      "kanuvakkarai"
+    ],
+    "distance_km": 6.159
+  },
+  {
+    "name": "Sellappampalayam",
+    "name_ta": "செல்லப்பம்பாளையம் தெற்கு",
+    "nameTa": "செல்லப்பம்பாளையம் தெற்கு",
+    "lat": 11.314626,
+    "lng": 77.144603,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Sellappampalayam",
+    "search_aliases": [
+      "sellappampalayam south",
+      "sellapampalayam"
+    ],
+    "distance_km": 4.986
+  },
+  {
+    "name": "Peranayakkan Pudhur",
+    "name_ta": "பெரநாயக்கன்புதூர்",
+    "nameTa": "பெரநாயக்கன்புதூர்",
+    "lat": 11.315781,
+    "lng": 77.190394,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Peranayakkan Pudhur",
+    "search_aliases": [
+      "peranayakkanpudur",
+      "peranaickenpudur"
+    ],
+    "distance_km": 4.753
+  },
+  {
+    "name": "10, Anbalagan St",
+    "name_ta": "அன்பழகன் வீதி",
+    "nameTa": "அன்பழகன் வீதி",
+    "lat": 11.353555,
+    "lng": 77.161285,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anbalagan st",
+      "anbalagan street"
+    ],
+    "distance_km": 0.802
+  },
+  {
+    "name": "178, Thiru Vee ka Street",
+    "name_ta": "திரு. வி. க. வீதி",
+    "nameTa": "திரு. வி. க. வீதி",
+    "lat": 11.352549,
+    "lng": 77.163497,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "thiru vi ka st",
+      "tvk street"
+    ],
+    "distance_km": 0.557
+  },
+  {
+    "name": "1st St",
+    "name_ta": "1வது தெரு",
+    "nameTa": "1வது தெரு",
+    "lat": 11.354742,
+    "lng": 77.171269,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "1st street",
+      "first street"
+    ],
+    "distance_km": 0.362
+  },
+  {
+    "name": "20-44, Puliampatti-Kuttagam Rd",
+    "name_ta": "புளியம்பட்டி - குட்டகம் சாலை",
+    "nameTa": "புளியம்பட்டி - குட்டகம் சாலை",
+    "lat": 11.349397,
+    "lng": 77.172995,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "puliyampatti kuttagam road",
+      "kuttagam rd"
+    ],
+    "distance_km": 0.611
+  },
+  {
+    "name": "20, Rangappa Street",
+    "name_ta": "ரங்கப்பா வீதி",
+    "nameTa": "ரங்கப்பா வீதி",
+    "lat": 11.351639,
+    "lng": 77.168865,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "rangappa street",
+      "rangappa st"
+    ],
+    "distance_km": 0.132
+  },
+  {
+    "name": "209, Anna Nagar Rd",
+    "name_ta": "அண்ணா நகர் சாலை",
+    "nameTa": "அண்ணா நகர் சாலை",
+    "lat": 11.355155,
+    "lng": 77.170353,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anna nagar rd",
+      "anna nagar road"
+    ],
+    "distance_km": 0.324
+  },
+  {
+    "name": "24-14, Kembanna Street",
+    "name_ta": "கெம்பண்ணா தெரு",
+    "nameTa": "கெம்பண்ணா தெரு",
+    "lat": 11.352453,
+    "lng": 77.168883,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kembanna street",
+      "kempanna st"
+    ],
+    "distance_km": 0.049
+  },
+  {
+    "name": "Agro Service Rd",
+    "name_ta": "அக்ரோ சர்வீஸ் சாலை",
+    "nameTa": "அக்ரோ சர்வீஸ் சாலை",
+    "lat": 11.347703,
+    "lng": 77.165063,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "agro service road"
+    ],
+    "distance_km": 0.685
+  },
+  {
+    "name": "Amma Matric School Rd",
+    "name_ta": "அம்மா மெட்ரிக் பள்ளி சாலை",
+    "nameTa": "அம்மா மெட்ரிக் பள்ளி சாலை",
+    "lat": 11.356032,
+    "lng": 77.164206,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "amma matric school road"
+    ],
+    "distance_km": 0.599
+  },
+  {
+    "name": "Arulmigu Annamalaiyar Kovil St",
+    "name_ta": "அருள்மிகு அண்ணாமலையார் கோயில் வீதி",
+    "nameTa": "அருள்மிகு அண்ணாமலையார் கோயில் வீதி",
+    "lat": 11.354121,
+    "lng": 77.166872,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "annamalaiyar kovil street"
+    ],
+    "distance_km": 0.239
+  },
+  {
+    "name": "Arulmigu Kamatchiamman Kovil S St",
+    "name_ta": "அருள்மிகு காமாட்சியம்மன் கோவில் தெரு",
+    "nameTa": "அருள்மிகு காமாட்சியம்மன் கோவில் தெரு",
+    "lat": 11.354337,
+    "lng": 77.167653,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kamatchiamman kovil street"
+    ],
+    "distance_km": 0.2
+  },
+  {
+    "name": "Arulmigu Subbiramaniyar Kovil St",
+    "name_ta": "அருள்மிகு சுப்பிரமணியர் கோயில் வீதி",
+    "nameTa": "அருள்மிகு சுப்பிரமணியர் கோயில் வீதி",
+    "lat": 11.352842,
+    "lng": 77.167483,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "subramaniyar kovil street"
+    ],
+    "distance_km": 0.122
+  },
+  {
+    "name": "Asath St",
+    "name_ta": "அசாத் வீதி",
+    "nameTa": "அசாத் வீதி",
+    "lat": 11.353658,
+    "lng": 77.167218,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "asath street",
+      "azad street"
+    ],
+    "distance_km": 0.178
+  },
+  {
+    "name": "BS Sundaram Street",
+    "name_ta": "பி.எஸ். சுந்தரம் வீதி",
+    "nameTa": "பி.எஸ். சுந்தரம் வீதி",
+    "lat": 11.354279,
+    "lng": 77.164994,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bs sundaram st"
+    ],
+    "distance_km": 0.426
+  },
+  {
+    "name": "Cheran Street",
+    "name_ta": "சேரன் வீதி",
+    "nameTa": "சேரன் வீதி",
+    "lat": 11.351419,
+    "lng": 77.161539,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "cheran st"
+    ],
+    "distance_km": 0.785
+  },
+  {
+    "name": "Church St",
+    "name_ta": "சர்ச் வீதி",
+    "nameTa": "சர்ச் வீதி",
+    "lat": 11.353415,
+    "lng": 77.166785,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "church street"
+    ],
+    "distance_km": 0.209
+  },
+  {
+    "name": "Dhevendhiran Street",
+    "name_ta": "தேவேந்திரன் வீதி",
+    "nameTa": "தேவேந்திரன் வீதி",
+    "lat": 11.353209,
+    "lng": 77.17041,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "devendran street"
+    ],
+    "distance_km": 0.202
+  },
+  {
+    "name": "E 4th street",
+    "name_ta": "கிழக்கு 4வது வீதி",
+    "nameTa": "கிழக்கு 4வது வீதி",
+    "lat": 11.349948,
+    "lng": 77.164841,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "east 4th street"
+    ],
+    "distance_km": 0.518
+  },
+  {
+    "name": "Elango St",
+    "name_ta": "இளங்கோ வீதி",
+    "nameTa": "இளங்கோ வீதி",
+    "lat": 11.354256,
+    "lng": 77.164033,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "elango street",
+      "ilango street"
+    ],
+    "distance_km": 0.524
+  },
+  {
+    "name": "Flower Market Rd",
+    "name_ta": "பூ சந்தை சாலை",
+    "nameTa": "பூ சந்தை சாலை",
+    "lat": 11.348955,
+    "lng": 77.166278,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "flower market road",
+      "poo sandhai road"
+    ],
+    "distance_km": 0.497
+  },
+  {
+    "name": "Jawahar Street",
+    "name_ta": "ஜவஹர் தெரு",
+    "nameTa": "ஜவஹர் தெரு",
+    "lat": 11.340008,
+    "lng": 77.158761,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "jawahar st"
+    ],
+    "distance_km": 1.782
+  },
+  {
+    "name": "Kalainyar St",
+    "name_ta": "கலைஞர் தெரு",
+    "nameTa": "கலைஞர் தெரு",
+    "lat": 11.347408,
+    "lng": 77.162515,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kalaignar st",
+      "kalaignar street"
+    ],
+    "distance_km": 0.894
+  },
+  {
+    "name": "Kumaran St",
+    "name_ta": "குமரன் வீதி",
+    "nameTa": "குமரன் வீதி",
+    "lat": 11.354866,
+    "lng": 77.168681,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kumaran street"
+    ],
+    "distance_km": 0.23
+  },
+  {
+    "name": "Kvk Samy St",
+    "name_ta": "கே.வி.கே. சாமி வீதி",
+    "nameTa": "கே.வி.கே. சாமி வீதி",
+    "lat": 11.354794,
+    "lng": 77.163032,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kvk samy street"
+    ],
+    "distance_km": 0.646
+  },
+  {
+    "name": "Lakshmi Nagar",
+    "name_ta": "லக்ஷ்மி நகர்",
+    "nameTa": "லக்ஷ்மி நகர்",
+    "lat": 11.338755,
+    "lng": 77.157474,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "lakshmi nagar colony"
+    ],
+    "distance_km": 1.977
+  },
+  {
+    "name": "Mambala Thottam street",
+    "name_ta": "மாம்பல தோட்டம் தெரு",
+    "nameTa": "மாம்பல தோட்டம் தெரு",
+    "lat": 11.348438,
+    "lng": 77.174615,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mambazha thottam st"
+    ],
+    "distance_km": 0.816
+  },
+  {
+    "name": "Maraimali Adigal Street",
+    "name_ta": "மறைமலை அடிகள் வீதி",
+    "nameTa": "மறைமலை அடிகள் வீதி",
+    "lat": 11.352968,
+    "lng": 77.164315,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "maraimalai adigal st"
+    ],
+    "distance_km": 0.468
+  },
+  {
+    "name": "Nehru Nagar School Rd",
+    "name_ta": "நேரு நகர் பள்ளி சாலை",
+    "nameTa": "நேரு நகர் பள்ளி சாலை",
+    "lat": 11.358333,
+    "lng": 77.167118,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nehru nagar school road"
+    ],
+    "distance_km": 0.636
+  },
+  {
+    "name": "Old Post Office St",
+    "name_ta": "பழைய தபால் நிலைய தெரு",
+    "nameTa": "பழைய தபால் நிலைய தெரு",
+    "lat": 11.353244,
+    "lng": 77.164965,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "old post office street"
+    ],
+    "distance_km": 0.399
+  },
+  {
+    "name": "Paavadi",
+    "name_ta": "பாவடி",
+    "nameTa": "பாவடி",
+    "lat": 11.353548,
+    "lng": 77.169185,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "paavadi area",
+      "pavadi"
+    ],
+    "distance_km": 0.105
+  },
+  {
+    "name": "Ponnampalyam To Sathy Rd",
+    "name_ta": "பொன்னம்பாளையம் சத்தி சாலை",
+    "nameTa": "பொன்னம்பாளையம் சத்தி சாலை",
+    "lat": 11.366019,
+    "lng": 77.17001,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Ponnampalayam",
+    "search_aliases": [
+      "ponnampalayam sathy rd"
+    ],
+    "distance_km": 1.478
+  },
+  {
+    "name": "Raja Street",
+    "name_ta": "ராஜா தெரு",
+    "nameTa": "ராஜா தெரு",
+    "lat": 11.352159,
+    "lng": 77.169884,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "raja st"
+    ],
+    "distance_km": 0.157
+  },
+  {
+    "name": "Rajaji St",
+    "name_ta": "ராஜாஜி தெரு",
+    "nameTa": "ராஜாஜி தெரு",
+    "lat": 11.353669,
+    "lng": 77.162867,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "rajaji street"
+    ],
+    "distance_km": 0.632
+  },
+  {
+    "name": "Samadhi Street",
+    "name_ta": "சமாதி வீதி",
+    "nameTa": "சமாதி வீதி",
+    "lat": 11.348416,
+    "lng": 77.166142,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "samadhi st",
+      "samanthi st"
+    ],
+    "distance_km": 0.556
+  },
+  {
+    "name": "Sandhai Rd",
+    "name_ta": "சந்தை சாலை",
+    "nameTa": "சந்தை சாலை",
+    "lat": 11.350015,
+    "lng": 77.16356,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sandhai road",
+      "market road"
+    ],
+    "distance_km": 0.631
+  },
+  {
+    "name": "Sidhivinayakar Kovil Street",
+    "name_ta": "சித்தி விநாயகர் கோவில் தெரு",
+    "nameTa": "சித்தி விநாயகர் கோவில் தெரு",
+    "lat": 11.351307,
+    "lng": 77.168639,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sidhivinayakar kovil st"
+    ],
+    "distance_km": 0.166
+  },
+  {
+    "name": "Sokkappa St",
+    "name_ta": "சொக்கப்பா தெரு",
+    "nameTa": "சொக்கப்பா தெரு",
+    "lat": 11.353851,
+    "lng": 77.167348,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sokkappa street",
+      "chokkappa st"
+    ],
+    "distance_km": 0.18
+  },
+  {
+    "name": "Sowdeswari Kovil Street",
+    "name_ta": "சௌடேஸ்வரி கோவில் வீதி",
+    "nameTa": "சௌடேஸ்வரி கோவில் வீதி",
+    "lat": 11.354163,
+    "lng": 77.162793,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sowdeswari kovil st"
+    ],
+    "distance_km": 0.651
+  },
+  {
+    "name": "SRT Theater Rd",
+    "name_ta": "எஸ்.ஆர்.டி தியேட்டர் ரோடு",
+    "nameTa": "எஸ்.ஆர்.டி தியேட்டர் ரோடு",
+    "lat": 11.356918,
+    "lng": 77.168087,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "srt theatre road",
+      "srt road"
+    ],
+    "distance_km": 0.461
+  },
+  {
+    "name": "Sulthan road",
+    "name_ta": "சுல்தான் சாலை",
+    "nameTa": "சுல்தான் சாலை",
+    "lat": 11.349875,
+    "lng": 77.16852,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sultan road"
+    ],
+    "distance_km": 0.325
+  },
+  {
+    "name": "Tagore St",
+    "name_ta": "தாகூர் வீதி",
+    "nameTa": "தாகூர் வீதி",
+    "lat": 11.355076,
+    "lng": 77.169104,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "tagore street"
+    ],
+    "distance_km": 0.259
+  },
+  {
+    "name": "Thiyagi Kumaran Veethi",
+    "name_ta": "தியாகி குமரன் வீதி",
+    "nameTa": "தியாகி குமரன் வீதி",
+    "lat": 11.341664,
+    "lng": 77.158521,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "thiyagi kumaran street"
+    ],
+    "distance_km": 1.656
+  },
+  {
+    "name": "Ukkaram-Puliyampatty Rd",
+    "name_ta": "உக்காரம் - புளியம்பட்டி சாலை",
+    "nameTa": "உக்காரம் - புளியம்பட்டி சாலை",
+    "lat": 11.351692,
+    "lng": 77.169712,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "ukkaram road",
+      "ukkaram puliyampatti rd"
+    ],
+    "distance_km": 0.173
+  },
+  {
+    "name": "Kanur Pudur",
+    "name_ta": "கானூர் புதூர்",
+    "nameTa": "கானூர் புதூர்",
+    "lat": 11.269688,
+    "lng": 77.171898,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kanur Pudur",
+    "search_aliases": [
+      "kanurpudur",
+      "kanoor pudur"
+    ],
+    "distance_km": 9.249
+  },
+  {
+    "name": "Akkarai Sengappalli",
+    "name_ta": "அக்கரை செங்கப்பள்ளி",
+    "nameTa": "அக்கரை செங்கப்பள்ளி",
+    "lat": 11.325346,
+    "lng": 77.081612,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Akkarai Sengappalli",
+    "search_aliases": [
+      "akkarai sengampalli",
+      "sengappalli"
+    ],
+    "distance_km": 9.963
+  },
+  {
+    "name": "Othimalai",
+    "name_ta": "ஓதிமலை",
+    "nameTa": "ஓதிமலை",
+    "lat": 11.365009,
+    "lng": 77.092392,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Othimalai",
+    "search_aliases": [
+      "odhimalai",
+      "othimalai hills"
+    ],
+    "distance_km": 8.418
+  },
+  {
+    "name": "Chinnakallipatti",
+    "name_ta": "சின்னகள்ளிபட்டி",
+    "nameTa": "சின்னகள்ளிபட்டி",
+    "lat": 11.385663,
+    "lng": 77.109325,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Chinnakallipatti",
+    "search_aliases": [
+      "chinna kallipatti",
+      "chinnakallipatty"
+    ],
+    "distance_km": 7.423
+  },
+  {
+    "name": "Solavanur",
+    "name_ta": "சொலவனூர்",
+    "nameTa": "சொலவனூர்",
+    "lat": 11.408776,
+    "lng": 77.154136,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Solavanur",
+    "search_aliases": [
+      "solavanoor",
+      "cholavanur"
+    ],
+    "distance_km": 6.421
+  },
+  {
+    "name": "Panayampalli",
+    "name_ta": "பனையம்பள்ளி",
+    "nameTa": "பனையம்பள்ளி",
+    "lat": 11.399471,
+    "lng": 77.153862,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Panayampalli",
+    "search_aliases": [
+      "panayampali",
+      "panaimpalli"
+    ],
+    "distance_km": 5.433
+  },
+  {
+    "name": "Malliyampatti",
+    "name_ta": "மல்லியம்பட்டி",
+    "nameTa": "மல்லியம்பட்டி",
+    "lat": 11.394764,
+    "lng": 77.134804,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Malliyampatti",
+    "search_aliases": [
+      "malliyampatti village",
+      "maliyampatti"
+    ],
+    "distance_km": 5.945
+  },
+  {
+    "name": "Uilampalayam",
+    "name_ta": "உயிலம்பாளையம்",
+    "nameTa": "உயிலம்பாளையம்",
+    "lat": 11.399306,
+    "lng": 77.138851,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Uilampalayam",
+    "search_aliases": [
+      "uyilampalayam",
+      "uilampalyam"
+    ],
+    "distance_km": 6.104
+  },
+  {
+    "name": "Neelipalayam",
+    "name_ta": "நீலிபாளையம்",
+    "nameTa": "நீலிபாளையம்",
+    "lat": 11.328347,
+    "lng": 77.151003,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Neelipalayam",
+    "search_aliases": [
+      "neelipalyam",
+      "nelipalayam"
+    ],
+    "distance_km": 3.328
+  },
+  {
+    "name": "Karanur",
+    "name_ta": "காரனூர்",
+    "nameTa": "காரனூர்",
+    "lat": 11.332516,
+    "lng": 77.08064,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Karanur",
+    "search_aliases": [
+      "karanoor",
+      "kaaranur"
+    ],
+    "distance_km": 9.851
+  },
+  {
+    "name": "Kallipalayam",
+    "name_ta": "கள்ளிப்பாளையம்",
+    "nameTa": "கள்ளிப்பாளையம்",
+    "lat": 11.341071,
+    "lng": 77.139328,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kallipalayam",
+    "search_aliases": [
+      "kallipaalayam",
+      "kallipalyam"
+    ],
+    "distance_km": 3.447
+  },
+  {
+    "name": "M. Kavundampalayam",
+    "name_ta": "எம்.கவுண்டம்பாளையம்",
+    "nameTa": "எம்.கவுண்டம்பாளையம்",
+    "lat": 11.343179,
+    "lng": 77.129375,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "M. Kavundampalayam",
+    "search_aliases": [
+      "kavundampalayam",
+      "m kavundampalayam"
+    ],
+    "distance_km": 4.408
+  },
+  {
+    "name": "Vinnapalli",
+    "name_ta": "விண்ணப்பள்ளி",
+    "nameTa": "விண்ணப்பள்ளி",
+    "lat": 11.41295,
+    "lng": 77.1935,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Vinnapalli",
+    "search_aliases": [
+      "vinnappalli",
+      "vennapalli"
+    ],
+    "distance_km": 7.218
+  },
+  {
+    "name": "Karavalur",
+    "name_ta": "கரவலூர்",
+    "nameTa": "கரவலூர்",
+    "lat": 11.308696,
+    "lng": 77.170405,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Karavalur",
+    "search_aliases": [
+      "karavaloor"
+    ],
+    "distance_km": 4.908
+  },
+  {
+    "name": "Aambothi",
+    "name_ta": "ஆம்போதி",
+    "nameTa": "ஆம்போதி",
+    "lat": 11.315262,
+    "lng": 77.133527,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Aambothi",
+    "search_aliases": [
+      "ambothi",
+      "ambodi"
+    ],
+    "distance_km": 5.661
+  },
+  {
+    "name": "Thandukaranpalayam",
+    "name_ta": "தண்டுக்காரன்பாளையம்",
+    "nameTa": "தண்டுக்காரன்பாளையம்",
+    "lat": 11.273903,
+    "lng": 77.185988,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Thandukaranpalayam",
+    "search_aliases": [
+      "thantakaranpalayam",
+      "thandukaran palayam"
+    ],
+    "distance_km": 8.975
+  },
+  {
+    "name": "Periya Pudur",
+    "name_ta": "பெரிய புதூர்",
+    "nameTa": "பெரிய புதூர்",
+    "lat": 11.3672,
+    "lng": 77.1395,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Periya Pudur",
+    "search_aliases": [
+      "periyapudur",
+      "periya pudhur"
+    ],
+    "distance_km": 3.554
+  },
+  {
+    "name": "Chinna Pudur",
+    "name_ta": "சின்ன புதூர்",
+    "nameTa": "சின்ன புதூர்",
+    "lat": 11.3638,
+    "lng": 77.1326,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Chinna Pudur",
+    "search_aliases": [
+      "chinnapudur",
+      "chinna pudhur"
+    ],
+    "distance_km": 4.111
+  },
+  {
+    "name": "Karadi Kovil",
+    "name_ta": "கரடி கோவில்",
+    "nameTa": "கரடி கோவில்",
+    "lat": 11.307446,
+    "lng": 77.245699,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Karadi Kovil",
+    "search_aliases": [
+      "karadikkovil",
+      "karadikoil"
+    ],
+    "distance_km": 9.803
+  },
+  {
+    "name": "Kottampalayam",
+    "name_ta": "கொட்டம்பாளையம்",
+    "nameTa": "கொட்டம்பாளையம்",
+    "lat": 11.3264,
+    "lng": 77.2112,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Kottampalayam",
+    "search_aliases": [
+      "kottampalyam"
+    ],
+    "distance_km": 5.494
+  },
+  {
+    "name": "Velliangiri Pudur",
+    "name_ta": "வெள்ளியங்கிரி புதூர்",
+    "nameTa": "வெள்ளியங்கிரி புதூர்",
+    "lat": 11.3915,
+    "lng": 77.2078,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Velliangiri Pudur",
+    "search_aliases": [
+      "velliangiripudur"
+    ],
+    "distance_km": 6.065
+  },
+  {
+    "name": "Karatupalayam",
+    "name_ta": "கரட்டுப்பாளையம்",
+    "nameTa": "கரட்டுப்பாளையம்",
+    "lat": 11.3228,
+    "lng": 77.1654,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Karatupalayam",
+    "search_aliases": [
+      "karattupalayam"
+    ],
+    "distance_km": 3.354
+  },
+  {
+    "name": "Nallagoundanpalayam",
+    "name_ta": "நல்லகவுண்டன்பாளையம்",
+    "nameTa": "நல்லகவுண்டன்பாளையம்",
+    "lat": 11.2985,
+    "lng": 77.1478,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Nallagoundanpalayam",
+    "search_aliases": [
+      "nallagoundenpalayam"
+    ],
+    "distance_km": 6.45
+  },
+  {
+    "name": "Sennampatti",
+    "name_ta": "சென்னம்பட்டி",
+    "nameTa": "சென்னம்பட்டி",
+    "lat": 11.3792,
+    "lng": 77.1245,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Sennampatti",
+    "search_aliases": [
+      "chennampatti"
+    ],
+    "distance_km": 5.633
+  },
+  {
+    "name": "Mondipalayam",
+    "name_ta": "மொண்டிபாளையம்",
+    "nameTa": "மொண்டிபாளையம்",
+    "lat": 11.2886,
+    "lng": 77.1812,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Mondipalayam",
+    "search_aliases": [
+      "mondipalyam"
+    ],
+    "distance_km": 7.27
+  },
+  {
+    "name": "Pethikuttai",
+    "name_ta": "பெத்திக்குட்டை",
+    "nameTa": "பெத்திக்குட்டை",
+    "lat": 11.3412,
+    "lng": 77.0894,
+    "is_active": true,
+    "poi_type": "village",
+    "zoom_tier": 1,
+    "parent_locality": "Pethikuttai",
+    "search_aliases": [
+      "pethikutai",
+      "pethikuttai village"
+    ],
+    "distance_km": 8.73
+  },
+  {
+    "name": "Puliampatti Naalroad",
+    "name_ta": "புளியம்பட்டி நால்ரோடு",
+    "nameTa": "புளியம்பட்டி நால்ரோடு",
+    "lat": 11.342351,
+    "lng": 77.160571,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "naalroad",
+      "nalroad",
+      "puliyampatti four road"
+    ],
+    "distance_km": 1.455
+  },
+  {
+    "name": "Kavilipalayam Bus Stop",
+    "name_ta": "கவிலிபாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "கவிலிபாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.38345,
+    "lng": 77.2249,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam stop"
+    ],
+    "distance_km": 7.02
+  },
+  {
+    "name": "Kavilipalayam Panchayat Office",
+    "name_ta": "கவிலிபாளையம் ஊராட்சி மன்ற அலுவலகம்",
+    "nameTa": "கவிலிபாளையம் ஊராட்சி மன்ற அலுவலகம்",
+    "lat": 11.38275,
+    "lng": 77.2261,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam panchayat"
+    ],
+    "distance_km": 7.098
+  },
+  {
+    "name": "Kavilipalayam Milk Society",
+    "name_ta": "கவிலிபாளையம் பால் கூட்டுறவு சங்கம்",
+    "nameTa": "கவிலிபாளையம் பால் கூட்டுறவு சங்கம்",
+    "lat": 11.3839,
+    "lng": 77.2265,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam dairy"
+    ],
+    "distance_km": 7.197
+  },
+  {
+    "name": "Nallur Bus Stop",
+    "name_ta": "நல்லூர் பேருந்து நிறுத்தம்",
+    "nameTa": "நல்லூர் பேருந்து நிறுத்தம்",
+    "lat": 11.3821,
+    "lng": 77.1731,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur stop"
+    ],
+    "distance_km": 3.295
+  },
+  {
+    "name": "Nallur Ration Shop",
+    "name_ta": "நல்லூர் நியாய விலைக் கடை",
+    "nameTa": "நல்லூர் நியாய விலைக் கடை",
+    "lat": 11.38285,
+    "lng": 77.17195,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur ration"
+    ],
+    "distance_km": 3.361
+  },
+  {
+    "name": "Nallur Colony",
+    "name_ta": "நல்லூர் காலனி",
+    "nameTa": "நல்லூர் காலனி",
+    "lat": 11.3836,
+    "lng": 77.1739,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur north colony"
+    ],
+    "distance_km": 3.473
+  },
+  {
+    "name": "Damcity Bus Stop",
+    "name_ta": "டேம்சிட்டி பேருந்து நிறுத்தம்",
+    "nameTa": "டேம்சிட்டி பேருந்து நிறுத்தம்",
+    "lat": 11.3776,
+    "lng": 77.1953,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Damcity",
+    "search_aliases": [
+      "damcity stop"
+    ],
+    "distance_km": 4.01
+  },
+  {
+    "name": "Damcity Colony",
+    "name_ta": "டேம்சிட்டி காலனி",
+    "nameTa": "டேம்சிட்டி காலனி",
+    "lat": 11.37675,
+    "lng": 77.1966,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Damcity",
+    "search_aliases": [
+      "damcity quarters"
+    ],
+    "distance_km": 4.051
+  },
+  {
+    "name": "Muduthurai Bus Stop",
+    "name_ta": "முதுதுறை பேருந்து நிறுத்தம்",
+    "nameTa": "முதுதுறை பேருந்து நிறுத்தம்",
+    "lat": 11.35085,
+    "lng": 77.13145,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthurai stop"
+    ],
+    "distance_km": 4.056
+  },
+  {
+    "name": "Muduthurai Panchayat Office",
+    "name_ta": "முதுதுறை ஊராட்சி மன்ற அலுவலகம்",
+    "nameTa": "முதுதுறை ஊராட்சி மன்ற அலுவலகம்",
+    "lat": 11.3512,
+    "lng": 77.13045,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthurai panchayat"
+    ],
+    "distance_km": 4.163
+  },
+  {
+    "name": "Muduthurai Milk Society",
+    "name_ta": "முதுதுறை பால் கூட்டுறவு சங்கம்",
+    "nameTa": "முதுதுறை பால் கூட்டுறவு சங்கம்",
+    "lat": 11.3499,
+    "lng": 77.1318,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthurai milk"
+    ],
+    "distance_km": 4.025
+  },
+  {
+    "name": "Pungampalli Bus Stop",
+    "name_ta": "புங்கம்பள்ளி பேருந்து நிறுத்தம்",
+    "nameTa": "புங்கம்பள்ளி பேருந்து நிறுத்தம்",
+    "lat": 11.3991,
+    "lng": 77.1854,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "pungampalli stop"
+    ],
+    "distance_km": 5.464
+  },
+  {
+    "name": "Pungampalli Water Tank",
+    "name_ta": "புங்கம்பள்ளி மேல்நிலை நீர்த்தேக்கத் தொட்டி",
+    "nameTa": "புங்கம்பள்ளி மேல்நிலை நீர்த்தேக்கத் தொட்டி",
+    "lat": 11.4001,
+    "lng": 77.1842,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "pungampalli tank"
+    ],
+    "distance_km": 5.528
+  },
+  {
+    "name": "Pungampalli Panchayat Office",
+    "name_ta": "புங்கம்பள்ளி ஊராட்சி மன்ற அலுவலகம்",
+    "nameTa": "புங்கம்பள்ளி ஊராட்சி மன்ற அலுவலகம்",
+    "lat": 11.4018,
+    "lng": 77.1892,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "pungampalli panchayat"
+    ],
+    "distance_km": 5.893
+  },
+  {
+    "name": "Irumborai Bus Stop",
+    "name_ta": "இரும்பொறை பேருந்து நிறுத்தம்",
+    "nameTa": "இரும்பொறை பேருந்து நிறுத்தம்",
+    "lat": 11.3468,
+    "lng": 77.0951,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Irumborai",
+    "search_aliases": [
+      "irumborai stop"
+    ],
+    "distance_km": 8.041
+  },
+  {
+    "name": "Irumborai Colony",
+    "name_ta": "இரும்பொறை காலனி",
+    "nameTa": "இரும்பொறை காலனி",
+    "lat": 11.3453,
+    "lng": 77.0939,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Irumborai",
+    "search_aliases": [
+      "irumborai east"
+    ],
+    "distance_km": 8.186
+  },
+  {
+    "name": "Kanuvakkarai Bus Stop",
+    "name_ta": "கனுவாக்கரை பேருந்து நிறுத்தம்",
+    "nameTa": "கனுவாக்கரை பேருந்து நிறுத்தம்",
+    "lat": 11.3318,
+    "lng": 77.1166,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kanuvakkarai",
+    "search_aliases": [
+      "kanuvakkarai stop"
+    ],
+    "distance_km": 6.131
+  },
+  {
+    "name": "Kanuvakkarai Panchayat Office",
+    "name_ta": "கனுவாக்கரை ஊராட்சி மன்ற அலுவலகம்",
+    "nameTa": "கனுவாக்கரை ஊராட்சி மன்ற அலுவலகம்",
+    "lat": 11.3329,
+    "lng": 77.1154,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kanuvakkarai",
+    "search_aliases": [
+      "kanuvakkarai panchayat"
+    ],
+    "distance_km": 6.208
+  },
+  {
+    "name": "Vadugapalayam Bus Stop",
+    "name_ta": "வடுகபாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "வடுகபாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3642,
+    "lng": 77.1823,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "vadugapalayam stop"
+    ],
+    "distance_km": 1.959
+  },
+  {
+    "name": "Vadugapalayam Colony",
+    "name_ta": "வடுகபாளையம் காலனி",
+    "nameTa": "வடுகபாளையம் காலனி",
+    "lat": 11.3653,
+    "lng": 77.1811,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "vadugapalayam pudur"
+    ],
+    "distance_km": 1.947
+  },
+  {
+    "name": "Koppampalayam Bus Stop",
+    "name_ta": "கொப்பம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "கொப்பம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3758,
+    "lng": 77.2087,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Koppampalayam",
+    "search_aliases": [
+      "koppampalayam stop"
+    ],
+    "distance_km": 5.065
+  },
+  {
+    "name": "Koppampalayam Milk Society",
+    "name_ta": "கொப்பம்பாளையம் பால் சங்கம்",
+    "nameTa": "கொப்பம்பாளையம் பால் சங்கம்",
+    "lat": 11.3767,
+    "lng": 77.2098,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Koppampalayam",
+    "search_aliases": [
+      "koppampalayam dairy"
+    ],
+    "distance_km": 5.219
+  },
+  {
+    "name": "Thottipalayam Bus Stop",
+    "name_ta": "தொட்டிபாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "தொட்டிபாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3804,
+    "lng": 77.1908,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Thottipalayam",
+    "search_aliases": [
+      "thottipalayam stop"
+    ],
+    "distance_km": 3.908
+  },
+  {
+    "name": "Madhampalayam Bus Stop",
+    "name_ta": "மாதம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "மாதம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3555,
+    "lng": 77.1391,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "MadhamPalayam",
+    "search_aliases": [
+      "madhampalayam stop"
+    ],
+    "distance_km": 3.23
+  },
+  {
+    "name": "Madhampalayam Ration Shop",
+    "name_ta": "மாதம்பாளையம் ரேஷன் கடை",
+    "nameTa": "மாதம்பாளையம் ரேஷன் கடை",
+    "lat": 11.3564,
+    "lng": 77.1381,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "MadhamPalayam",
+    "search_aliases": [
+      "madhampalayam ration"
+    ],
+    "distance_km": 3.349
+  },
+  {
+    "name": "Ponnampalayam Bus Stop",
+    "name_ta": "பொன்னம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "பொன்னம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3652,
+    "lng": 77.1624,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Ponnampalayam",
+    "search_aliases": [
+      "ponnampalayam stop"
+    ],
+    "distance_km": 1.536
+  },
+  {
+    "name": "Pudhupalayam Bus Stop",
+    "name_ta": "புதுப்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "புதுப்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3707,
+    "lng": 77.1656,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Pudhupalayam",
+    "search_aliases": [
+      "pudhupalayam stop"
+    ],
+    "distance_km": 2.017
+  },
+  {
+    "name": "Kuttagam Bus Stop",
+    "name_ta": "குட்டகம் பேருந்து நிறுத்தம்",
+    "nameTa": "குட்டகம் பேருந்து நிறுத்தம்",
+    "lat": 11.3389,
+    "lng": 77.2181,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kuttagam",
+    "search_aliases": [
+      "kuttagam stop"
+    ],
+    "distance_km": 5.614
+  },
+  {
+    "name": "Kuttagam Panchayat Office",
+    "name_ta": "குட்டகம் ஊராட்சி மன்ற அலுவலகம்",
+    "nameTa": "குட்டகம் ஊராட்சி மன்ற அலுவலகம்",
+    "lat": 11.3378,
+    "lng": 77.2193,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kuttagam",
+    "search_aliases": [
+      "kuttagam panchayat"
+    ],
+    "distance_km": 5.774
+  },
+  {
+    "name": "Marampalayam Bus Stop",
+    "name_ta": "மரம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "மரம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3513,
+    "lng": 77.2006,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Marampalayam",
+    "search_aliases": [
+      "marampalayam stop"
+    ],
+    "distance_km": 3.493
+  },
+  {
+    "name": "Komarapalayam Bus Stop",
+    "name_ta": "குமாரபாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "குமாரபாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3435,
+    "lng": 77.2109,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Komara Palayam",
+    "search_aliases": [
+      "komarapalayam stop"
+    ],
+    "distance_km": 4.726
+  },
+  {
+    "name": "Thanneer Pandhal Bus Stop",
+    "name_ta": "தண்ணீர்பந்தல் பேருந்து நிறுத்தம்",
+    "nameTa": "தண்ணீர்பந்தல் பேருந்து நிறுத்தம்",
+    "lat": 11.3396,
+    "lng": 77.1851,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Thanneer Pandhal",
+    "search_aliases": [
+      "thanneer pandhal stop"
+    ],
+    "distance_km": 2.322
+  },
+  {
+    "name": "Chinnakallipatti Bus Stop",
+    "name_ta": "சின்னகள்ளிபட்டி பேருந்து நிறுத்தம்",
+    "nameTa": "சின்னகள்ளிபட்டி பேருந்து நிறுத்தம்",
+    "lat": 11.3852,
+    "lng": 77.1099,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Chinnakallipatti",
+    "search_aliases": [
+      "chinnakallipatti stop"
+    ],
+    "distance_km": 7.344
+  },
+  {
+    "name": "Solavanur Bus Stop",
+    "name_ta": "சொலவனூர் பேருந்து நிறுத்தம்",
+    "nameTa": "சொலவனூர் பேருந்து நிறுத்தம்",
+    "lat": 11.4083,
+    "lng": 77.1546,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Solavanur",
+    "search_aliases": [
+      "solavanur stop"
+    ],
+    "distance_km": 6.357
+  },
+  {
+    "name": "Panayampalli Bus Stop",
+    "name_ta": "பனையம்பள்ளி பேருந்து நிறுத்தம்",
+    "nameTa": "பனையம்பள்ளி பேருந்து நிறுத்தம்",
+    "lat": 11.3991,
+    "lng": 77.1544,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Panayampalli",
+    "search_aliases": [
+      "panayampalli stop"
+    ],
+    "distance_km": 5.376
+  },
+  {
+    "name": "Malliyampatti Bus Stop",
+    "name_ta": "மல்லியம்பட்டி பேருந்து நிறுத்தம்",
+    "nameTa": "மல்லியம்பட்டி பேருந்து நிறுத்தம்",
+    "lat": 11.3943,
+    "lng": 77.1353,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Malliyampatti",
+    "search_aliases": [
+      "malliyampatti stop"
+    ],
+    "distance_km": 5.871
+  },
+  {
+    "name": "Neelipalayam Bus Stop",
+    "name_ta": "நீலிபாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "நீலிபாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3288,
+    "lng": 77.1516,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Neelipalayam",
+    "search_aliases": [
+      "neelipalayam stop"
+    ],
+    "distance_km": 3.249
+  },
+  {
+    "name": "Vinnapalli Bus Stop",
+    "name_ta": "விண்ணப்பள்ளி பேருந்து நிறுத்தம்",
+    "nameTa": "விண்ணப்பள்ளி பேருந்து நிறுத்தம்",
+    "lat": 11.4124,
+    "lng": 77.1941,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Vinnapalli",
+    "search_aliases": [
+      "vinnapalli stop"
+    ],
+    "distance_km": 7.187
+  },
+  {
+    "name": "Karavalur Bus Stop",
+    "name_ta": "கரவலூர் பேருந்து நிறுத்தம்",
+    "nameTa": "கரவலூர் பேருந்து நிறுத்தம்",
+    "lat": 11.3091,
+    "lng": 77.1709,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Karavalur",
+    "search_aliases": [
+      "karavalur stop"
+    ],
+    "distance_km": 4.866
+  },
+  {
+    "name": "Aambothi Bus Stop",
+    "name_ta": "ஆம்போதி பேருந்து நிறுத்தம்",
+    "nameTa": "ஆம்போதி பேருந்து நிறுத்தம்",
+    "lat": 11.3158,
+    "lng": 77.1341,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Aambothi",
+    "search_aliases": [
+      "aambothi stop"
+    ],
+    "distance_km": 5.574
+  },
+  {
+    "name": "Kallipalayam Bus Stop",
+    "name_ta": "கள்ளிப்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "கள்ளிப்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3414,
+    "lng": 77.1399,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kallipalayam",
+    "search_aliases": [
+      "kallipalayam stop"
+    ],
+    "distance_km": 3.376
+  },
+  {
+    "name": "M. Kavundampalayam Bus Stop",
+    "name_ta": "எம்.கவுண்டம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "எம்.கவுண்டம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3435,
+    "lng": 77.1299,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "M. Kavundampalayam",
+    "search_aliases": [
+      "kavundampalayam stop"
+    ],
+    "distance_km": 4.344
+  },
+  {
+    "name": "Karanur Bus Stop",
+    "name_ta": "காரனூர் பேருந்து நிறுத்தம்",
+    "nameTa": "காரனூர் பேருந்து நிறுத்தம்",
+    "lat": 11.3329,
+    "lng": 77.0811,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Karanur",
+    "search_aliases": [
+      "karanur stop"
+    ],
+    "distance_km": 9.793
+  },
+  {
+    "name": "Kanur Pudur Bus Stop",
+    "name_ta": "கானூர் புதூர் பேருந்து நிறுத்தம்",
+    "nameTa": "கானூர் புதூர் பேருந்து நிறுத்தம்",
+    "lat": 11.2702,
+    "lng": 77.1724,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kanur Pudur",
+    "search_aliases": [
+      "kanur pudur stop"
+    ],
+    "distance_km": 9.194
+  },
+  {
+    "name": "Akkarai Sengappalli Bus Stop",
+    "name_ta": "அக்கரை செங்கப்பள்ளி பேருந்து நிறுத்தம்",
+    "nameTa": "அக்கரை செங்கப்பள்ளி பேருந்து நிறுத்தம்",
+    "lat": 11.3258,
+    "lng": 77.0821,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Akkarai Sengappalli",
+    "search_aliases": [
+      "akkarai sengappalli stop"
+    ],
+    "distance_km": 9.897
+  },
+  {
+    "name": "Meenampalayam Bus Stop",
+    "name_ta": "மீனம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "மீனம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.344081,
+    "lng": 77.114988,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Meenampalayam",
+    "search_aliases": [
+      "meenampalayam stop"
+    ],
+    "distance_km": 5.925
+  },
+  {
+    "name": "Kaatupalayam Bus Stop",
+    "name_ta": "காட்டுப்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "காட்டுப்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3486,
+    "lng": 77.1101,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kaatupalayam",
+    "search_aliases": [
+      "kaatupalayam stop"
+    ],
+    "distance_km": 6.395
+  },
+  {
+    "name": "Mel Muduthurai Bus Stop",
+    "name_ta": "மேல் முதுதுறை பேருந்து நிறுத்தம்",
+    "nameTa": "மேல் முதுதுறை பேருந்து நிறுத்தம்",
+    "lat": 11.3461,
+    "lng": 77.1028,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Mel Muduthurai",
+    "search_aliases": [
+      "mel muduthurai stop"
+    ],
+    "distance_km": 7.212
+  },
+  {
+    "name": "Chinnan Kuttai Bus Stop",
+    "name_ta": "சின்னக்குட்டை பேருந்து நிறுத்தம்",
+    "nameTa": "சின்னக்குட்டை பேருந்து நிறுத்தம்",
+    "lat": 11.3654,
+    "lng": 77.2155,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Chinnan Kuttai",
+    "search_aliases": [
+      "chinnan kuttai stop"
+    ],
+    "distance_km": 5.301
+  },
+  {
+    "name": "Dhasampalayam Bus Stop",
+    "name_ta": "தாசம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "தாசம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3834,
+    "lng": 77.1594,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "DhasamPalayam",
+    "search_aliases": [
+      "dhasampalayam stop"
+    ],
+    "distance_km": 3.547
+  },
+  {
+    "name": "Kanakarasampalayam Bus Stop",
+    "name_ta": "கனகரசம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "கனகரசம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3771,
+    "lng": 77.1586,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "KanakarasamPalayam",
+    "search_aliases": [
+      "kanakarasampalayam stop"
+    ],
+    "distance_km": 2.914
+  },
+  {
+    "name": "Chellappampalayam Bus Stop",
+    "name_ta": "செல்லப்பம்பாளையம் பேருந்து நிறுத்தம்",
+    "nameTa": "செல்லப்பம்பாளையம் பேருந்து நிறுத்தம்",
+    "lat": 11.3728,
+    "lng": 77.1899,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "ChellappamPalayam",
+    "search_aliases": [
+      "chellappampalayam stop"
+    ],
+    "distance_km": 3.215
+  },
+  {
+    "name": "Kandisalai Bus Stop",
+    "name_ta": "கண்டிசாலை பேருந்து நிறுத்தம்",
+    "nameTa": "கண்டிசாலை பேருந்து நிறுத்தம்",
+    "lat": 11.3733,
+    "lng": 77.2048,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Kandisalai",
+    "search_aliases": [
+      "kandisalai stop"
+    ],
+    "distance_km": 4.557
+  },
+  {
+    "name": "Peranayakkan Pudhur Bus Stop",
+    "name_ta": "பெரநாயக்கன்புதூர் பேருந்து நிறுத்தம்",
+    "nameTa": "பெரநாயக்கன்புதூர் பேருந்து நிறுத்தம்",
+    "lat": 11.3162,
+    "lng": 77.1909,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Peranayakkan Pudhur",
+    "search_aliases": [
+      "peranayakkan pudhur stop"
+    ],
+    "distance_km": 4.741
+  },
+  {
+    "name": "Othimalai Foothills",
+    "name_ta": "ஓதிமலை அடிவாரம்",
+    "nameTa": "ஓதிமலை அடிவாரம்",
+    "lat": 11.3642,
+    "lng": 77.0898,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Othimalai",
+    "search_aliases": [
+      "othimalai adivaaram"
+    ],
+    "distance_km": 8.684
+  },
+  {
+    "name": "Anna Nagar",
+    "name_ta": "அண்ணா நகர்",
+    "nameTa": "அண்ணா நகர்",
+    "lat": 11.3554,
+    "lng": 77.1709,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anna nagar puliyampatti"
+    ],
+    "distance_km": 0.383
+  },
+  {
+    "name": "Nehru Nagar",
+    "name_ta": "நேரு நகர்",
+    "nameTa": "நேரு நகர்",
+    "lat": 11.3586,
+    "lng": 77.1674,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nehru nagar puliyampatti"
+    ],
+    "distance_km": 0.658
+  },
+  {
+    "name": "Gandhi Nagar",
+    "name_ta": "காந்தி நகர்",
+    "nameTa": "காந்தி நகர்",
+    "lat": 11.3562,
+    "lng": 77.1722,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gandhi nagar puliyampatti"
+    ],
+    "distance_km": 0.545
+  },
+  {
+    "name": "Kongu Nagar",
+    "name_ta": "கொங்கு நகர்",
+    "nameTa": "கொங்கு நகர்",
+    "lat": 11.3469,
+    "lng": 77.1639,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kongu nagar puliyampatti"
+    ],
+    "distance_km": 0.832
+  },
+  {
+    "name": "Sakthi Nagar",
+    "name_ta": "சக்தி நகர்",
+    "nameTa": "சக்தி நகர்",
+    "lat": 11.3452,
+    "lng": 77.1708,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sakthi nagar puliyampatti"
+    ],
+    "distance_km": 0.878
+  },
+  {
+    "name": "Kamaraj Nagar",
+    "name_ta": "காமராஜ் நகர்",
+    "nameTa": "காமராஜ் நகர்",
+    "lat": 11.3592,
+    "lng": 77.1628,
+    "is_active": true,
+    "poi_type": "village_location",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kamaraj nagar puliyampatti"
+    ],
+    "distance_km": 0.952
+  },
+  {
+    "name": "Punjai Puliyampatti Bus Stand",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி பேருந்து நிலையம்",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி பேருந்து நிலையம்",
+    "lat": 11.349744,
+    "lng": 77.166971,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bus stand",
+      "pp bus stand",
+      "puliyampatti bus station"
+    ],
+    "distance_km": 0.383
+  },
+  {
+    "name": "Punjai Puliyampatti Government Hospital",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி அரசு மருத்துவமனை",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி அரசு மருத்துவமனை",
+    "lat": 11.356051,
+    "lng": 77.168948,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gh",
+      "govt hospital",
+      "government hospital"
+    ],
+    "distance_km": 0.363
+  },
+  {
+    "name": "P.G. Hospital",
+    "name_ta": "பி.ஜி. மருத்துவமனை",
+    "nameTa": "பி.ஜி. மருத்துவமனை",
+    "lat": 11.35733,
+    "lng": 77.165699,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "pg hospital",
+      "p g hospital"
+    ],
+    "distance_km": 0.595
+  },
+  {
+    "name": "Mani Nursing Home",
+    "name_ta": "மணி நர்சிங் ஹோம்",
+    "nameTa": "மணி நர்சிங் ஹோம்",
+    "lat": 11.352571,
+    "lng": 77.166276,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mani hospital"
+    ],
+    "distance_km": 0.255
+  },
+  {
+    "name": "Shree Akatheeswarar Anbu Hospital",
+    "name_ta": "ஸ்ரீ அகத்தீஸ்வரர் அன்பு மருத்துவமனை",
+    "nameTa": "ஸ்ரீ அகத்தீஸ்வரர் அன்பு மருத்துவமனை",
+    "lat": 11.357379,
+    "lng": 77.166066,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anbu hospital",
+      "akatheeswarar hospital"
+    ],
+    "distance_km": 0.579
+  },
+  {
+    "name": "Devi Hospital",
+    "name_ta": "தேவி மருத்துவமனை",
+    "nameTa": "தேவி மருத்துவமனை",
+    "lat": 11.356741,
+    "lng": 77.16542,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "devi nursing home"
+    ],
+    "distance_km": 0.559
+  },
+  {
+    "name": "Arunachalam Hospital",
+    "name_ta": "அருணாச்சலம் மருத்துவமனை",
+    "nameTa": "அருணாச்சலம் மருத்துவமனை",
+    "lat": 11.354661,
+    "lng": 77.169843,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "arunachalam clinic"
+    ],
+    "distance_km": 0.247
+  },
+  {
+    "name": "Vishnu Nursing Home",
+    "name_ta": "விஷ்ணு நர்சிங் ஹோம்",
+    "nameTa": "விஷ்ணு நர்சிங் ஹோம்",
+    "lat": 11.351926,
+    "lng": 77.165558,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "vishnu hospital"
+    ],
+    "distance_km": 0.346
+  },
+  {
+    "name": "Muthu Hospital",
+    "name_ta": "முத்து மருத்துவமனை",
+    "nameTa": "முத்து மருத்துவமனை",
+    "lat": 11.351296,
+    "lng": 77.167118,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "muthu clinic"
+    ],
+    "distance_km": 0.233
+  },
+  {
+    "name": "Thangam Health Care Hospital",
+    "name_ta": "தங்கம் ஹெல்த் கேர் மருத்துவமனை",
+    "nameTa": "தங்கம் ஹெல்த் கேர் மருத்துவமனை",
+    "lat": 11.348424,
+    "lng": 77.165268,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "thangam hospital"
+    ],
+    "distance_km": 0.607
+  },
+  {
+    "name": "Sri Saravana Clinic",
+    "name_ta": "ஸ்ரீ சரவணா கிளினிக்",
+    "nameTa": "ஸ்ரீ சரவணா கிளினிக்",
+    "lat": 11.351058,
+    "lng": 77.167082,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "saravana clinic"
+    ],
+    "distance_km": 0.255
+  },
+  {
+    "name": "Vishalakshi Dental Clinic",
+    "name_ta": "விசாலாட்சி பல் மருத்துவமனை",
+    "nameTa": "விசாலாட்சி பல் மருத்துவமனை",
+    "lat": 11.350791,
+    "lng": 77.166573,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "vishalakshi dental"
+    ],
+    "distance_km": 0.314
+  },
+  {
+    "name": "Karthikeyan Multi Speciality Dental Clinic",
+    "name_ta": "கார்த்திகேயன் பல் மருத்துவமனை",
+    "nameTa": "கார்த்திகேயன் பல் மருத்துவமனை",
+    "lat": 11.350496,
+    "lng": 77.166714,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "karthikeyan dental"
+    ],
+    "distance_km": 0.328
+  },
+  {
+    "name": "Suman Dental Clinic",
+    "name_ta": "சுமன் பல் மருத்துவமனை",
+    "nameTa": "சுமன் பல் மருத்துவமனை",
+    "lat": 11.349868,
+    "lng": 77.165755,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "suman dental"
+    ],
+    "distance_km": 0.45
+  },
+  {
+    "name": "PHC Chinnakallipatti",
+    "name_ta": "சின்னகள்ளிபட்டி ஆரம்ப சுகாதார நிலையம்",
+    "nameTa": "சின்னகள்ளிபட்டி ஆரம்ப சுகாதார நிலையம்",
+    "lat": 11.369081,
+    "lng": 77.101126,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Chinnakallipatti",
+    "search_aliases": [
+      "chinnakallipatti phc"
+    ],
+    "distance_km": 7.575
+  },
+  {
+    "name": "PHC Irumborai",
+    "name_ta": "இரும்பொறை ஆரம்ப சுகாதார நிலையம்",
+    "nameTa": "இரும்பொறை ஆரம்ப சுகாதார நிலையம்",
+    "lat": 11.338744,
+    "lng": 77.097512,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Irumborai",
+    "search_aliases": [
+      "irumborai phc"
+    ],
+    "distance_km": 7.906
+  },
+  {
+    "name": "Vinnapalli PHC",
+    "name_ta": "விண்ணப்பள்ளி ஆரம்ப சுகாதார நிலையம்",
+    "nameTa": "விண்ணப்பள்ளி ஆரம்ப சுகாதார நிலையம்",
+    "lat": 11.4126,
+    "lng": 77.1932,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Vinnapalli",
+    "search_aliases": [
+      "phc vinnapalli"
+    ],
+    "distance_km": 7.17
+  },
+  {
+    "name": "Muduthurai Government Hospital",
+    "name_ta": "முதுதுறை அரசு மருத்துவமனை",
+    "nameTa": "முதுதுறை அரசு மருத்துவமனை",
+    "lat": 11.354983,
+    "lng": 77.144725,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthurai gh"
+    ],
+    "distance_km": 2.614
+  },
+  {
+    "name": "Ganesh Gounder Vaidhya Salai",
+    "name_ta": "கணேஷ் கவுண்டர் வைத்திய சாலை",
+    "nameTa": "கணேஷ் கவுண்டர் வைத்திய சாலை",
+    "lat": 11.330877,
+    "lng": 77.169306,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "ganesh vaidhya salai"
+    ],
+    "distance_km": 2.439
+  },
+  {
+    "name": "Chinathambi Hospital",
+    "name_ta": "சின்னத்தம்பி மருத்துவமனை",
+    "nameTa": "சின்னத்தம்பி மருத்துவமனை",
+    "lat": 11.328216,
+    "lng": 77.168373,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "chinathambi clinic"
+    ],
+    "distance_km": 2.734
+  },
+  {
+    "name": "Sri Othimalai Murugan Temple",
+    "name_ta": "ஸ்ரீ ஓதிமலை முருகர் கோயில்",
+    "nameTa": "ஸ்ரீ ஓதிமலை முருகர் கோயில்",
+    "lat": 11.363986,
+    "lng": 77.087357,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Othimalai",
+    "search_aliases": [
+      "othimalai murugan kovil",
+      "othimalai temple"
+    ],
+    "distance_km": 8.944
+  },
+  {
+    "name": "Othimalai Andavar Temple",
+    "name_ta": "ஓதிமலை ஆண்டவர் கோவில்",
+    "nameTa": "ஓதிமலை ஆண்டவர் கோவில்",
+    "lat": 11.363876,
+    "lng": 77.087432,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Othimalai",
+    "search_aliases": [
+      "othimalai andavar kovil"
+    ],
+    "distance_km": 8.934
+  },
+  {
+    "name": "Arulmigu Kamatchiamman Temple",
+    "name_ta": "அருள்மிகு காமாட்சியம்மன் கோவில்",
+    "nameTa": "அருள்மிகு காமாட்சியம்மன் கோவில்",
+    "lat": 11.35445,
+    "lng": 77.16775,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kamatchiamman kovil"
+    ],
+    "distance_km": 0.206
+  },
+  {
+    "name": "Arulmigu Subramaniyar Temple",
+    "name_ta": "அருள்மிகு சுப்பிரமணியர் கோவில்",
+    "nameTa": "அருள்மிகு சுப்பிரமணியர் கோவில்",
+    "lat": 11.35295,
+    "lng": 77.16758,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "subramaniyar kovil"
+    ],
+    "distance_km": 0.112
+  },
+  {
+    "name": "Arulmigu Annamalaiyar Temple",
+    "name_ta": "அருள்மிகு அண்ணாமலையார் கோவில்",
+    "nameTa": "அருள்மிகு அண்ணாமலையார் கோவில்",
+    "lat": 11.35422,
+    "lng": 77.16695,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "annamalaiyar kovil"
+    ],
+    "distance_km": 0.239
+  },
+  {
+    "name": "Arulmigu Mariamman Temple Puliyampatti",
+    "name_ta": "அருள்மிகு மாரியம்மன் கோவில் புளியம்பட்டி",
+    "nameTa": "அருள்மிகு மாரியம்மன் கோவில் புளியம்பட்டி",
+    "lat": 11.35185,
+    "lng": 77.1679,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mariamman kovil",
+      "mariamman temple"
+    ],
+    "distance_km": 0.13
+  },
+  {
+    "name": "Arulmigu Sowdeswari Amman Temple",
+    "name_ta": "அருள்மிகு சௌடேஸ்வரி அம்மன் கோவில்",
+    "nameTa": "அருள்மிகு சௌடேஸ்வரி அம்மன் கோவில்",
+    "lat": 11.35425,
+    "lng": 77.1629,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sowdeswari temple"
+    ],
+    "distance_km": 0.642
+  },
+  {
+    "name": "Sidhivinayakar Temple",
+    "name_ta": "சித்தி விநாயகர் கோவில்",
+    "nameTa": "சித்தி விநாயகர் கோவில்",
+    "lat": 11.3514,
+    "lng": 77.16875,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "vinayagar kovil"
+    ],
+    "distance_km": 0.157
+  },
+  {
+    "name": "Kavilipalayam Mariamman Temple",
+    "name_ta": "கவிலிபாளையம் மாரியம்மன் கோவில்",
+    "nameTa": "கவிலிபாளையம் மாரியம்மன் கோவில்",
+    "lat": 11.38305,
+    "lng": 77.2252,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam temple"
+    ],
+    "distance_km": 7.027
+  },
+  {
+    "name": "Nallur Vinayagar Temple",
+    "name_ta": "நல்லூர் விநாயகர் கோவில்",
+    "nameTa": "நல்லூர் விநாயகர் கோவில்",
+    "lat": 11.38245,
+    "lng": 77.1722,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur temple"
+    ],
+    "distance_km": 3.32
+  },
+  {
+    "name": "Punjai Puliyampatti Juma Mosque",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி ஜும்மா மசூதி",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி ஜும்மா மசூதி",
+    "lat": 11.35375,
+    "lng": 77.16705,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mosque",
+      "masjid",
+      "pallivasal"
+    ],
+    "distance_km": 0.199
+  },
+  {
+    "name": "CSI St. Thomas Church",
+    "name_ta": "சி.எஸ்.ஐ. புனித தாமஸ் ஆலயம்",
+    "nameTa": "சி.எஸ்.ஐ. புனித தாமஸ் ஆலயம்",
+    "lat": 11.35351,
+    "lng": 77.16665,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "csi church",
+      "church"
+    ],
+    "distance_km": 0.227
+  },
+  {
+    "name": "RC Sacred Heart Church",
+    "name_ta": "ஆர்.சி. திரு இருதய ஆலயம்",
+    "nameTa": "ஆர்.சி. திரு இருதய ஆலயம்",
+    "lat": 11.3521,
+    "lng": 77.1649,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "rc church",
+      "sacred heart church"
+    ],
+    "distance_km": 0.411
+  },
+  {
+    "name": "N.M. Mahal",
+    "name_ta": "என்.எம். மஹால்",
+    "nameTa": "என்.எம். மஹால்",
+    "lat": 11.353599,
+    "lng": 77.16183,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nm mahal",
+      "nm marriage hall"
+    ],
+    "distance_km": 0.743
+  },
+  {
+    "name": "Sri Murugan Thirumana Mandapam",
+    "name_ta": "ஸ்ரீ முருகன் திருமண மண்டபம்",
+    "nameTa": "ஸ்ரீ முருகன் திருமண மண்டபம்",
+    "lat": 11.3549,
+    "lng": 77.1661,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "murugan mandapam"
+    ],
+    "distance_km": 0.359
+  },
+  {
+    "name": "Kongu Thirumana Mandapam",
+    "name_ta": "கொங்கு திருமண மண்டபம்",
+    "nameTa": "கொங்கு திருமண மண்டபம்",
+    "lat": 11.3489,
+    "lng": 77.1642,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kongu mahal",
+      "kongu mandapam"
+    ],
+    "distance_km": 0.647
+  },
+  {
+    "name": "Lakshmi Marriage Hall",
+    "name_ta": "லக்ஷ்மி திருமண மண்டபம்",
+    "nameTa": "லக்ஷ்மி திருமண மண்டபம்",
+    "lat": 11.3556,
+    "lng": 77.1694,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "lakshmi mahal"
+    ],
+    "distance_km": 0.323
+  },
+  {
+    "name": "Govt Higher Secondary School Puliyampatti",
+    "name_ta": "அரசு மேல்நிலைப் பள்ளி புளியம்பட்டி",
+    "nameTa": "அரசு மேல்நிலைப் பள்ளி புளியம்பட்டி",
+    "lat": 11.3578,
+    "lng": 77.1676,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "govt school",
+      "ghss puliyampatti"
+    ],
+    "distance_km": 0.567
+  },
+  {
+    "name": "Amma Matriculation Higher Secondary School",
+    "name_ta": "அம்மா மெட்ரிக் மேல்நிலைப் பள்ளி",
+    "nameTa": "அம்மா மெட்ரிக் மேல்நிலைப் பள்ளி",
+    "lat": 11.3562,
+    "lng": 77.1644,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "amma matric school"
+    ],
+    "distance_km": 0.594
+  },
+  {
+    "name": "Bharathi Vidyalaya Matric School",
+    "name_ta": "பாரதி வித்யாலயா மெட்ரிக் பள்ளி",
+    "nameTa": "பாரதி வித்யாலயா மெட்ரிக் பள்ளி",
+    "lat": 11.3589,
+    "lng": 77.1695,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bharathi school"
+    ],
+    "distance_km": 0.685
+  },
+  {
+    "name": "SRK Public School",
+    "name_ta": "எஸ்.ஆர்.கே. பப்ளிக் பள்ளி",
+    "nameTa": "எஸ்.ஆர்.கே. பப்ளிக் பள்ளி",
+    "lat": 11.3458,
+    "lng": 77.1682,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "srk school"
+    ],
+    "distance_km": 0.78
+  },
+  {
+    "name": "Nallur Govt High School",
+    "name_ta": "நல்லூர் அரசு உயர்நிலைப் பள்ளி",
+    "nameTa": "நல்லூர் அரசு உயர்நிலைப் பள்ளி",
+    "lat": 11.3818,
+    "lng": 77.1729,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur school"
+    ],
+    "distance_km": 3.259
+  },
+  {
+    "name": "Kavilipalayam Govt High School",
+    "name_ta": "கவிலிபாளையம் அரசு உயர்நிலைப் பள்ளி",
+    "nameTa": "கவிலிபாளையம் அரசு உயர்நிலைப் பள்ளி",
+    "lat": 11.3836,
+    "lng": 77.2259,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam school"
+    ],
+    "distance_km": 7.124
+  },
+  {
+    "name": "Puliyampatti ITI College",
+    "name_ta": "புளியம்பட்டி தொழிற்பயிற்சி நிலையம்",
+    "nameTa": "புளியம்பட்டி தொழிற்பயிற்சி நிலையம்",
+    "lat": 11.3612,
+    "lng": 77.1648,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "iti college"
+    ],
+    "distance_km": 1.022
+  },
+  {
+    "name": "Punjai Puliyampatti Weekly Sandhai",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி வாரச் சந்தை",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி வாரச் சந்தை",
+    "lat": 11.35035,
+    "lng": 77.1632,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sandhai",
+      "weekly market",
+      "thursday market"
+    ],
+    "distance_km": 0.649
+  },
+  {
+    "name": "Puliyampatti Flower Market",
+    "name_ta": "புளியம்பட்டி பூ மார்க்கெட்",
+    "nameTa": "புளியம்பட்டி பூ மார்க்கெட்",
+    "lat": 11.3491,
+    "lng": 77.1665,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "flower market",
+      "poo market"
+    ],
+    "distance_km": 0.471
+  },
+  {
+    "name": "Uzhavar Sandhai Puliyampatti",
+    "name_ta": "உழவர் சந்தை புளியம்பட்டி",
+    "nameTa": "உழவர் சந்தை புளியம்பட்டி",
+    "lat": 11.3509,
+    "lng": 77.1642,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "uzhavar sandhai",
+      "farmers market"
+    ],
+    "distance_km": 0.524
+  },
+  {
+    "name": "Punjai Puliyampatti Police Station",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி காவல் நிலையம்",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி காவல் நிலையம்",
+    "lat": 11.3516,
+    "lng": 77.1668,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "police station",
+      "pp police"
+    ],
+    "distance_km": 0.237
+  },
+  {
+    "name": "Puliyampatti Post Office",
+    "name_ta": "புளியம்பட்டி அஞ்சல் நிலையம்",
+    "nameTa": "புளியம்பட்டி அஞ்சல் நிலையம்",
+    "lat": 11.3531,
+    "lng": 77.1653,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "post office"
+    ],
+    "distance_km": 0.361
+  },
+  {
+    "name": "TANGEDCO EB Office Puliyampatti",
+    "name_ta": "மின்சார வாரிய அலுவலகம் புளியம்பட்டி",
+    "nameTa": "மின்சார வாரிய அலுவலகம் புளியம்பட்டி",
+    "lat": 11.3553,
+    "lng": 77.1638,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "eb office",
+      "tneb",
+      "electricity office"
+    ],
+    "distance_km": 0.593
+  },
+  {
+    "name": "Municipality Office Punjai Puliyampatti",
+    "name_ta": "நகராட்சி அலுவலகம் புளியம்பட்டி",
+    "nameTa": "நகராட்சி அலுவலகம் புளியம்பட்டி",
+    "lat": 11.3526,
+    "lng": 77.1682,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "municipality",
+      "town panchayat office"
+    ],
+    "distance_km": 0.049
+  },
+  {
+    "name": "Sub Registrar Office Puliyampatti",
+    "name_ta": "சார் பதிவாளர் அலுவலகம் புளியம்பட்டி",
+    "nameTa": "சார் பதிவாளர் அலுவலகம் புளியம்பட்டி",
+    "lat": 11.3541,
+    "lng": 77.1695,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "registrar office",
+      "sro"
+    ],
+    "distance_km": 0.175
+  },
+  {
+    "name": "SBI Punjai Puliyampatti Branch",
+    "name_ta": "பாரத ஸ்டேட் வங்கி புளியம்பட்டி",
+    "nameTa": "பாரத ஸ்டேட் வங்கி புளியம்பட்டி",
+    "lat": 11.3511,
+    "lng": 77.1678,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sbi bank",
+      "state bank atm"
+    ],
+    "distance_km": 0.208
+  },
+  {
+    "name": "Canara Bank Puliyampatti",
+    "name_ta": "கனரா வங்கி புளியம்பட்டி",
+    "nameTa": "கனரா வங்கி புளியம்பட்டி",
+    "lat": 11.3523,
+    "lng": 77.1671,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "canara bank",
+      "canara atm"
+    ],
+    "distance_km": 0.173
+  },
+  {
+    "name": "Indian Bank Puliyampatti",
+    "name_ta": "இந்தியன் வங்கி புளியம்பட்டி",
+    "nameTa": "இந்தியன் வங்கி புளியம்பட்டி",
+    "lat": 11.3504,
+    "lng": 77.1681,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "indian bank"
+    ],
+    "distance_km": 0.272
+  },
+  {
+    "name": "Tamilnad Mercantile Bank Puliyampatti",
+    "name_ta": "தமிழ்நாடு மெர்கன்டைல் வங்கி",
+    "nameTa": "தமிழ்நாடு மெர்கன்டைல் வங்கி",
+    "lat": 11.3517,
+    "lng": 77.1691,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "tmb bank",
+      "tmb atm"
+    ],
+    "distance_km": 0.134
+  },
+  {
+    "name": "KVB ATM Punjai Puliyampatti",
+    "name_ta": "கே.வி.பி. ஏடிஎம் புளியம்பட்டி",
+    "nameTa": "கே.வி.பி. ஏடிஎம் புளியம்பட்டி",
+    "lat": 11.3501,
+    "lng": 77.1669,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "karur vysya bank",
+      "kvb"
+    ],
+    "distance_km": 0.353
+  },
+  {
+    "name": "IOCL Petrol Bunk Sathy Road",
+    "name_ta": "இந்தியன் ஆயில் பெட்ரோல் பங்க் சத்தி சாலை",
+    "nameTa": "இந்தியன் ஆயில் பெட்ரோல் பங்க் சத்தி சாலை",
+    "lat": 11.3582,
+    "lng": 77.1714,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "indian oil bunk",
+      "petrol bunk"
+    ],
+    "distance_km": 0.674
+  },
+  {
+    "name": "BPCL Petrol Bunk Coimbatore Road",
+    "name_ta": "பாரத் பெட்ரோல் பங்க் கோவை சாலை",
+    "nameTa": "பாரத் பெட்ரோல் பங்க் கோவை சாலை",
+    "lat": 11.3455,
+    "lng": 77.1621,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bharat petroleum bunk"
+    ],
+    "distance_km": 1.078
+  },
+  {
+    "name": "HP Petrol Bunk Nambiyur Road",
+    "name_ta": "எச்.பி. பெட்ரோல் பங்க் நம்பியூர் சாலை",
+    "nameTa": "எச்.பி. பெட்ரோல் பங்க் நம்பியூர் சாலை",
+    "lat": 11.3509,
+    "lng": 77.1742,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "hp petrol bunk"
+    ],
+    "distance_km": 0.646
+  },
+  {
+    "name": "SRT Theatre",
+    "name_ta": "எஸ்.ஆர்.டி. திரையரங்கம்",
+    "nameTa": "எஸ்.ஆர்.டி. திரையரங்கம்",
+    "lat": 11.35705,
+    "lng": 77.1682,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "srt cinema",
+      "srt theater"
+    ],
+    "distance_km": 0.475
+  },
+  {
+    "name": "Durairaja Spinning Mills Unit 2",
+    "name_ta": "துரைராஜா நூற்பாலை யூனிட் 2",
+    "nameTa": "துரைராஜா நூற்பாலை யூனிட் 2",
+    "lat": 11.280445,
+    "lng": 77.12137,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Karavalur",
+    "search_aliases": [
+      "durairaja mill"
+    ],
+    "distance_km": 9.552
+  },
+  {
+    "name": "Puliyampatti Agro Service Centre",
+    "name_ta": "புளியம்பட்டி வேளாண் சேவை மையம்",
+    "nameTa": "புளியம்பட்டி வேளாண் சேவை மையம்",
+    "lat": 11.34785,
+    "lng": 77.1652,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "agro centre"
+    ],
+    "distance_km": 0.664
+  },
+  {
+    "name": "Puliyampatti Fire Station",
+    "name_ta": "புளியம்பட்டி தீயணைப்பு நிலையம்",
+    "nameTa": "புளியம்பட்டி தீயணைப்பு நிலையம்",
+    "lat": 11.3568,
+    "lng": 77.1711,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "fire station"
+    ],
+    "distance_km": 0.522
+  },
+  {
+    "name": "Puliyampatti Water Works",
+    "name_ta": "புளியம்பட்டி குடிநீர் நிலையம்",
+    "nameTa": "புளியம்பட்டி குடிநீர் நிலையம்",
+    "lat": 11.3547,
+    "lng": 77.1726,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "water tank"
+    ],
+    "distance_km": 0.485
+  },
+  {
+    "name": "Kavilipalayam Fuel Station",
+    "name_ta": "கவிலிபாளையம் பெட்ரோல் பங்க்",
+    "nameTa": "கவிலிபாளையம் பெட்ரோல் பங்க்",
+    "lat": 11.3802,
+    "lng": 77.2194,
+    "is_active": true,
+    "poi_type": "landmark",
+    "zoom_tier": 2,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam petrol bunk"
+    ],
+    "distance_km": 6.321
+  },
+  {
+    "name": "Coimbatore - Sathyamangalam Road",
+    "name_ta": "கோயம்புத்தூர் - சத்தியமங்கலம் சாலை",
+    "nameTa": "கோயம்புத்தூர் - சத்தியமங்கலம் சாலை",
+    "lat": 11.3472,
+    "lng": 77.1636,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nh948",
+      "coimbatore sathy road",
+      "sathy road"
+    ],
+    "distance_km": 0.828
+  },
+  {
+    "name": "Punjai Puliyampatti Main Road",
+    "name_ta": "புஞ்சைப் புளியம்பட்டி மெயின் ரோடு",
+    "nameTa": "புஞ்சைப் புளியம்பட்டி மெயின் ரோடு",
+    "lat": 11.3522,
+    "lng": 77.1678,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "main road",
+      "bazaar road"
+    ],
+    "distance_km": 0.11
+  },
+  {
+    "name": "Sathy Main Road",
+    "name_ta": "சத்தி மெயின் ரோடு",
+    "nameTa": "சத்தி மெயின் ரோடு",
+    "lat": 11.3596,
+    "lng": 77.1726,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sathyamangalam main road"
+    ],
+    "distance_km": 0.873
+  },
+  {
+    "name": "Coimbatore Main Road",
+    "name_ta": "கோயம்புத்தூர் மெயின் ரோடு",
+    "nameTa": "கோயம்புத்தூர் மெயின் ரோடு",
+    "lat": 11.3441,
+    "lng": 77.1614,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kovai main road",
+      "annur road"
+    ],
+    "distance_km": 1.246
+  },
+  {
+    "name": "Bhavanisagar Road",
+    "name_ta": "பவானிசாகர் சாலை",
+    "nameTa": "பவானிசாகர் சாலை",
+    "lat": 11.3635,
+    "lng": 77.1634,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bhavani sagar road",
+      "bannari road"
+    ],
+    "distance_km": 1.318
+  },
+  {
+    "name": "Nambiyur Road",
+    "name_ta": "நம்பியூர் சாலை",
+    "nameTa": "நம்பியூர் சாலை",
+    "lat": 11.3507,
+    "lng": 77.1765,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nambiyur main road"
+    ],
+    "distance_km": 0.892
+  },
+  {
+    "name": "Mettupalayam Road",
+    "name_ta": "மேட்டுப்பாளையம் சாலை",
+    "nameTa": "மேட்டுப்பாளையம் சாலை",
+    "lat": 11.3514,
+    "lng": 77.1528,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mtp road"
+    ],
+    "distance_km": 1.73
+  },
+  {
+    "name": "Avinashi Main Road",
+    "name_ta": "அவிநாசி மெயின் ரோடு",
+    "nameTa": "அவிநாசி மெயின் ரோடு",
+    "lat": 11.3352,
+    "lng": 77.1668,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "avinashi road"
+    ],
+    "distance_km": 1.967
+  },
+  {
+    "name": "Puliyampatti - Bhavanisagar - Bannari Road",
+    "name_ta": "புளியம்பட்டி - பவானிசாகர் - பண்ணாரி சாலை",
+    "nameTa": "புளியம்பட்டி - பவானிசாகர் - பண்ணாரி சாலை",
+    "lat": 11.392302,
+    "lng": 77.158013,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "bhavanisagar bannari road"
+    ],
+    "distance_km": 4.542
+  },
+  {
+    "name": "Puliyampatti - Nambiyur Road",
+    "name_ta": "புளியம்பட்டி - நம்பியூர் சாலை",
+    "nameTa": "புளியம்பட்டி - நம்பியூர் சாலை",
+    "lat": 11.337587,
+    "lng": 77.244003,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Meenkaran Palayam",
+    "search_aliases": [
+      "puliyampatty nambiyur road"
+    ],
+    "distance_km": 8.393
+  },
+  {
+    "name": "Sathy - Ukkaram - Puliyampatti Road",
+    "name_ta": "சத்தி - உக்காரம் - புளியம்பட்டி சாலை",
+    "nameTa": "சத்தி - உக்காரம் - புளியம்பட்டி சாலை",
+    "lat": 11.358721,
+    "lng": 77.175499,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "sathy ukkaram road"
+    ],
+    "distance_km": 1
+  },
+  {
+    "name": "Pethikuttai - Puliyampatti Road",
+    "name_ta": "பெத்திக்குட்டை - புளியம்பட்டி சாலை",
+    "nameTa": "பெத்திக்குட்டை - புளியம்பட்டி சாலை",
+    "lat": 11.343175,
+    "lng": 77.129445,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "pethikuttai road"
+    ],
+    "distance_km": 4.401
+  },
+  {
+    "name": "Palladam - Avinashi - Puliyampatti Road",
+    "name_ta": "பல்லடம் - அவிநாசி - புளியம்பட்டி சாலை",
+    "nameTa": "பல்லடம் - அவிநாசி - புளியம்பட்டி சாலை",
+    "lat": 11.298922,
+    "lng": 77.191631,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Peranayakkan Pudhur",
+    "search_aliases": [
+      "palladam avinashi road"
+    ],
+    "distance_km": 6.496
+  },
+  {
+    "name": "Karavalur - Mondipalayam Road",
+    "name_ta": "கரவலூர் - மொண்டிபாளையம் சாலை",
+    "nameTa": "கரவலூர் - மொண்டிபாளையம் சாலை",
+    "lat": 11.308696,
+    "lng": 77.1715,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Karavalur",
+    "search_aliases": [
+      "karavalur road"
+    ],
+    "distance_km": 4.914
+  },
+  {
+    "name": "Kanurpudur - Thandukaranpalayam Road",
+    "name_ta": "கானூர் புதூர் - தண்டுக்காரன்பாளையம் சாலை",
+    "nameTa": "கானூர் புதூர் - தண்டுக்காரன்பாளையம் சாலை",
+    "lat": 11.2742,
+    "lng": 77.1845,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Kanur Pudur",
+    "search_aliases": [
+      "kanurpudur road"
+    ],
+    "distance_km": 8.91
+  },
+  {
+    "name": "Neelipalayam - Sirumugai Road",
+    "name_ta": "நீலிபாளையம் - சிறுமுகை சாலை",
+    "nameTa": "நீலிபாளையம் - சிறுமுகை சாலை",
+    "lat": 11.315826,
+    "lng": 77.113701,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Neelipalayam",
+    "search_aliases": [
+      "sirumugai road"
+    ],
+    "distance_km": 7.261
+  },
+  {
+    "name": "Odhimalai Road",
+    "name_ta": "ஓதிமலை சாலை",
+    "nameTa": "ஓதிமலை சாலை",
+    "lat": 11.369973,
+    "lng": 77.097534,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Othimalai",
+    "search_aliases": [
+      "othimalai road"
+    ],
+    "distance_km": 7.979
+  },
+  {
+    "name": "Thabovanam Road",
+    "name_ta": "தபோவனம் சாலை",
+    "nameTa": "தபோவனம் சாலை",
+    "lat": 11.364356,
+    "lng": 77.175329,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "thabovanam rd"
+    ],
+    "distance_km": 1.48
+  },
+  {
+    "name": "Chellampalayam Road",
+    "name_ta": "செல்லம்பாளையம் சாலை",
+    "nameTa": "செல்லம்பாளையம் சாலை",
+    "lat": 11.383417,
+    "lng": 77.189301,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "ChellappamPalayam",
+    "search_aliases": [
+      "chellam palayam road"
+    ],
+    "distance_km": 4.084
+  },
+  {
+    "name": "Dhasampalayam - Nallur Road",
+    "name_ta": "தாசம்பாளையம் - நல்லூர் சாலை",
+    "nameTa": "தாசம்பாளையம் - நல்லூர் சாலை",
+    "lat": 11.383637,
+    "lng": 77.166583,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "dhasampalayam nallur rd"
+    ],
+    "distance_km": 3.436
+  },
+  {
+    "name": "Dhasampalayam - Panayampalli Road",
+    "name_ta": "தாசம்பாளையம் - பனையம்பள்ளி சாலை",
+    "nameTa": "தாசம்பாளையம் - பனையம்பள்ளி சாலை",
+    "lat": 11.385138,
+    "lng": 77.151861,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "DhasamPalayam",
+    "search_aliases": [
+      "panayampalli road"
+    ],
+    "distance_km": 4.032
+  },
+  {
+    "name": "Periya Pudur - Chinna Pudur Road",
+    "name_ta": "பெரிய புதூர் - சின்ன புதூர் சாலை",
+    "nameTa": "பெரிய புதூர் - சின்ன புதூர் சாலை",
+    "lat": 11.365458,
+    "lng": 77.136049,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Periya Pudur",
+    "search_aliases": [
+      "periya pudur rd"
+    ],
+    "distance_km": 3.818
+  },
+  {
+    "name": "Crusher Road",
+    "name_ta": "கிரஷர் சாலை",
+    "nameTa": "கிரஷர் சாலை",
+    "lat": 11.425345,
+    "lng": 77.175406,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "crusher rd"
+    ],
+    "distance_km": 8.101
+  },
+  {
+    "name": "Bus Stand Road",
+    "name_ta": "பேருந்து நிலைய சாலை",
+    "nameTa": "பேருந்து நிலைய சாலை",
+    "lat": 11.3496,
+    "lng": 77.1674,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bus stand rd"
+    ],
+    "distance_km": 0.379
+  },
+  {
+    "name": "Market Street",
+    "name_ta": "மார்க்கெட் தெரு",
+    "nameTa": "மார்க்கெட் தெரு",
+    "lat": 11.3506,
+    "lng": 77.1661,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bazaar street"
+    ],
+    "distance_km": 0.366
+  },
+  {
+    "name": "Hospital Road",
+    "name_ta": "மருத்துவமனை சாலை",
+    "nameTa": "மருத்துவமனை சாலை",
+    "lat": 11.3558,
+    "lng": 77.1684,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gh road"
+    ],
+    "distance_km": 0.334
+  },
+  {
+    "name": "Police Station Road",
+    "name_ta": "காவல் நிலைய சாலை",
+    "nameTa": "காவல் நிலைய சாலை",
+    "lat": 11.3514,
+    "lng": 77.1665,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "police station st"
+    ],
+    "distance_km": 0.277
+  },
+  {
+    "name": "Post Office Road",
+    "name_ta": "அஞ்சல் நிலைய சாலை",
+    "nameTa": "அஞ்சல் நிலைய சாலை",
+    "lat": 11.3533,
+    "lng": 77.1656,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "post office st"
+    ],
+    "distance_km": 0.332
+  },
+  {
+    "name": "Bharathiar Street",
+    "name_ta": "பாரதியார் தெரு",
+    "nameTa": "பாரதியார் தெரு",
+    "lat": 11.3545,
+    "lng": 77.1658,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bharathiyar st"
+    ],
+    "distance_km": 0.359
+  },
+  {
+    "name": "Kamarajar Street",
+    "name_ta": "காமராஜர் தெரு",
+    "nameTa": "காமராஜர் தெரு",
+    "lat": 11.3552,
+    "lng": 77.1669,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kamaraj st"
+    ],
+    "distance_km": 0.325
+  },
+  {
+    "name": "Periyar Street",
+    "name_ta": "பெரியார் தெரு",
+    "nameTa": "பெரியார் தெரு",
+    "lat": 11.3527,
+    "lng": 77.1639,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "periyar st"
+    ],
+    "distance_km": 0.513
+  },
+  {
+    "name": "Subhash Chandra Bose Street",
+    "name_ta": "நேதாஜி சுபாஷ் சந்திர போஸ் தெரு",
+    "nameTa": "நேதாஜி சுபாஷ் சந்திர போஸ் தெரு",
+    "lat": 11.3519,
+    "lng": 77.1628,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "netaji street",
+      "bose street"
+    ],
+    "distance_km": 0.64
+  },
+  {
+    "name": "Dr. Ambedkar Street",
+    "name_ta": "டாக்டர் அம்பேத்கர் தெரு",
+    "nameTa": "டாக்டர் அம்பேத்கர் தெரு",
+    "lat": 11.3489,
+    "lng": 77.1619,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "ambedkar st"
+    ],
+    "distance_km": 0.849
+  },
+  {
+    "name": "Thiruvalluvar Street",
+    "name_ta": "திருவள்ளுவர் தெரு",
+    "nameTa": "திருவள்ளுவர் தெரு",
+    "lat": 11.3539,
+    "lng": 77.1699,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "valluvar street"
+    ],
+    "distance_km": 0.187
+  },
+  {
+    "name": "VOC Street",
+    "name_ta": "வ.உ.சி. தெரு",
+    "nameTa": "வ.உ.சி. தெரு",
+    "lat": 11.3521,
+    "lng": 77.1707,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "voc st"
+    ],
+    "distance_km": 0.242
+  },
+  {
+    "name": "Gandhi Road",
+    "name_ta": "காந்தி சாலை",
+    "nameTa": "காந்தி சாலை",
+    "lat": 11.3533,
+    "lng": 77.1714,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gandhi st"
+    ],
+    "distance_km": 0.31
+  },
+  {
+    "name": "Nehru Street",
+    "name_ta": "நேரு தெரு",
+    "nameTa": "நேரு தெரு",
+    "lat": 11.3574,
+    "lng": 77.1667,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nehru st"
+    ],
+    "distance_km": 0.552
+  },
+  {
+    "name": "Patel Street",
+    "name_ta": "படேல் தெரு",
+    "nameTa": "படேல் தெரு",
+    "lat": 11.3547,
+    "lng": 77.1641,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "patel st"
+    ],
+    "distance_km": 0.534
+  },
+  {
+    "name": "Anna Nagar 1st Cross",
+    "name_ta": "அண்ணா நகர் 1வது குறுக்குத் தெரு",
+    "nameTa": "அண்ணா நகர் 1வது குறுக்குத் தெரு",
+    "lat": 11.3556,
+    "lng": 77.1705,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anna nagar 1st cross"
+    ],
+    "distance_km": 0.374
+  },
+  {
+    "name": "Anna Nagar 2nd Cross",
+    "name_ta": "அண்ணா நகர் 2வது குறுக்குத் தெரு",
+    "nameTa": "அண்ணா நகர் 2வது குறுக்குத் தெரு",
+    "lat": 11.3559,
+    "lng": 77.1712,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anna nagar 2nd cross"
+    ],
+    "distance_km": 0.446
+  },
+  {
+    "name": "Anna Nagar 3rd Cross",
+    "name_ta": "அண்ணா நகர் 3வது குறுக்குத் தெரு",
+    "nameTa": "அண்ணா நகர் 3வது குறுக்குத் தெரு",
+    "lat": 11.3563,
+    "lng": 77.1718,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "anna nagar 3rd cross"
+    ],
+    "distance_km": 0.523
+  },
+  {
+    "name": "Nehru Nagar 1st Street",
+    "name_ta": "நேரு நகர் 1வது தெரு",
+    "nameTa": "நேரு நகர் 1வது தெரு",
+    "lat": 11.3587,
+    "lng": 77.1669,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nehru nagar 1st st"
+    ],
+    "distance_km": 0.682
+  },
+  {
+    "name": "Nehru Nagar 2nd Street",
+    "name_ta": "நேரு நகர் 2வது தெரு",
+    "nameTa": "நேரு நகர் 2வது தெரு",
+    "lat": 11.3591,
+    "lng": 77.1677,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "nehru nagar 2nd st"
+    ],
+    "distance_km": 0.707
+  },
+  {
+    "name": "Gandhi Nagar Main Road",
+    "name_ta": "காந்தி நகர் மெயின் ரோடு",
+    "nameTa": "காந்தி நகர் மெயின் ரோடு",
+    "lat": 11.3565,
+    "lng": 77.1725,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gandhi nagar rd"
+    ],
+    "distance_km": 0.592
+  },
+  {
+    "name": "Kongu Nagar Main Road",
+    "name_ta": "கொங்கு நகர் மெயின் ரோடு",
+    "nameTa": "கொங்கு நகர் மெயின் ரோடு",
+    "lat": 11.3471,
+    "lng": 77.1641,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "kongu nagar rd"
+    ],
+    "distance_km": 0.801
+  },
+  {
+    "name": "Sakthi Nagar 1st Street",
+    "name_ta": "சக்தி நகர் 1வது தெரு",
+    "nameTa": "சக்தி நகர் 1வது தெரு",
+    "lat": 11.3455,
+    "lng": 77.1711,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sakthi nagar st"
+    ],
+    "distance_km": 0.856
+  },
+  {
+    "name": "Murugan Nagar Street",
+    "name_ta": "முருகன் நகர் தெரு",
+    "nameTa": "முருகன் நகர் தெரு",
+    "lat": 11.3463,
+    "lng": 77.1692,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "murugan nagar st"
+    ],
+    "distance_km": 0.726
+  },
+  {
+    "name": "Sivan Kovil Street",
+    "name_ta": "சிவன் கோவில் தெரு",
+    "nameTa": "சிவன் கோவில் தெரு",
+    "lat": 11.3526,
+    "lng": 77.1693,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sivan kovil st"
+    ],
+    "distance_km": 0.079
+  },
+  {
+    "name": "Mariamman Kovil Street",
+    "name_ta": "மாரியம்மன் கோவில் தெரு",
+    "nameTa": "மாரியம்மன் கோவில் தெரு",
+    "lat": 11.35195,
+    "lng": 77.16815,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "mariamman kovil st"
+    ],
+    "distance_km": 0.106
+  },
+  {
+    "name": "Perumal Kovil Street",
+    "name_ta": "பெருமாள் கோவில் தெரு",
+    "nameTa": "பெருமாள் கோவில் தெரு",
+    "lat": 11.3531,
+    "lng": 77.1679,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "perumal kovil st"
+    ],
+    "distance_km": 0.083
+  },
+  {
+    "name": "Pallivasal Street",
+    "name_ta": "பள்ளிவாசல் தெரு",
+    "nameTa": "பள்ளிவாசல் தெரு",
+    "lat": 11.3539,
+    "lng": 77.16695,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "pallivasal st",
+      "mosque street"
+    ],
+    "distance_km": 0.218
+  },
+  {
+    "name": "Rice Mill Road",
+    "name_ta": "அரிசி ஆலை சாலை",
+    "nameTa": "அரிசி ஆலை சாலை",
+    "lat": 11.3482,
+    "lng": 77.1695,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "rice mill rd"
+    ],
+    "distance_km": 0.521
+  },
+  {
+    "name": "Power House Road",
+    "name_ta": "பவர் ஹவுஸ் சாலை",
+    "nameTa": "பவர் ஹவுஸ் சாலை",
+    "lat": 11.3556,
+    "lng": 77.1632,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "power house rd"
+    ],
+    "distance_km": 0.666
+  },
+  {
+    "name": "Water Tank Road",
+    "name_ta": "வாட்டர் டேங்க் சாலை",
+    "nameTa": "வாட்டர் டேங்க் சாலை",
+    "lat": 11.3549,
+    "lng": 77.1729,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "water tank rd"
+    ],
+    "distance_km": 0.524
+  },
+  {
+    "name": "Bypass Road Puliyampatti",
+    "name_ta": "பைபாஸ் சாலை புளியம்பட்டி",
+    "nameTa": "பைபாஸ் சாலை புளியம்பட்டி",
+    "lat": 11.3435,
+    "lng": 77.1688,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "bypass road"
+    ],
+    "distance_km": 1.034
+  },
+  {
+    "name": "Sandhai Medu Street",
+    "name_ta": "சந்தை மேடு தெரு",
+    "nameTa": "சந்தை மேடு தெரு",
+    "lat": 11.3496,
+    "lng": 77.1629,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "sandhai medu"
+    ],
+    "distance_km": 0.716
+  },
+  {
+    "name": "Vellalar Street",
+    "name_ta": "வெள்ளாளர் தெரு",
+    "nameTa": "வெள்ளாளர் தெரு",
+    "lat": 11.3529,
+    "lng": 77.1664,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "vellalar st"
+    ],
+    "distance_km": 0.24
+  },
+  {
+    "name": "Chettiar Street",
+    "name_ta": "செட்டியார் தெரு",
+    "nameTa": "செட்டியார் தெரு",
+    "lat": 11.3515,
+    "lng": 77.1682,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "chettiar st"
+    ],
+    "distance_km": 0.151
+  },
+  {
+    "name": "Gounder Street",
+    "name_ta": "கவுண்டர் தெரு",
+    "nameTa": "கவுண்டர் தெரு",
+    "lat": 11.3542,
+    "lng": 77.1689,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Punjai Puliyampatti",
+    "search_aliases": [
+      "gounder st"
+    ],
+    "distance_km": 0.159
+  },
+  {
+    "name": "Kovilpalayam Road",
+    "name_ta": "கோவில்பாளையம் சாலை",
+    "nameTa": "கோவில்பாளையம் சாலை",
+    "lat": 11.3614,
+    "lng": 77.1768,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Vadugapalayam",
+    "search_aliases": [
+      "kovilpalayam rd"
+    ],
+    "distance_km": 1.309
+  },
+  {
+    "name": "Nallur Main Road",
+    "name_ta": "நல்லூர் மெயின் ரோடு",
+    "nameTa": "நல்லூர் மெயின் ரோடு",
+    "lat": 11.3812,
+    "lng": 77.1718,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Nallur",
+    "search_aliases": [
+      "nallur road"
+    ],
+    "distance_km": 3.177
+  },
+  {
+    "name": "Kavilipalayam Main Road",
+    "name_ta": "கவிலிபாளையம் மெயின் ரோடு",
+    "nameTa": "கவிலிபாளையம் மெயின் ரோடு",
+    "lat": 11.3821,
+    "lng": 77.2238,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Kavilipalayam",
+    "search_aliases": [
+      "kavilipalayam road"
+    ],
+    "distance_km": 6.843
+  },
+  {
+    "name": "Muduthurai Main Road",
+    "name_ta": "முதுதுறை மெயின் ரோடு",
+    "nameTa": "முதுதுறை மெயின் ரோடு",
+    "lat": 11.3501,
+    "lng": 77.1332,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Muduthurai",
+    "search_aliases": [
+      "muduthurai road"
+    ],
+    "distance_km": 3.871
+  },
+  {
+    "name": "Irumborai Main Road",
+    "name_ta": "இரும்பொறை மெயின் ரோடு",
+    "nameTa": "இரும்பொறை மெயின் ரோடு",
+    "lat": 11.3458,
+    "lng": 77.0964,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Irumborai",
+    "search_aliases": [
+      "irumborai road"
+    ],
+    "distance_km": 7.91
+  },
+  {
+    "name": "Pungampalli Main Road",
+    "name_ta": "புங்கம்பள்ளி மெயின் ரோடு",
+    "nameTa": "புங்கம்பள்ளி மெயின் ரோடு",
+    "lat": 11.3982,
+    "lng": 77.1841,
+    "is_active": true,
+    "poi_type": "street",
+    "zoom_tier": 3,
+    "parent_locality": "Pungampalli",
+    "search_aliases": [
+      "pungampalli road"
+    ],
+    "distance_km": 5.324
+  }
+]

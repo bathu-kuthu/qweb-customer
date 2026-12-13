@@ -35,8 +35,16 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
+  const mapLoadedRef = useRef(false);
   const poisRef = useRef<Poi[]>(pois);
   poisRef.current = pois;
+
+  useEffect(() => {
+    if (!mapRef.current || !mapLoadedRef.current) return;
+    try {
+      syncQuickoraPoiLabelsOnMap(mapRef.current, pois, lang === 'ta');
+    } catch {}
+  }, [pois, lang]);
 
   const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: startLat, lng: startLng });
   const [placeName, setPlaceName] = useState<string>(
@@ -117,6 +125,7 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
 
         map.on('load', () => {
           if (!isMounted) return;
+          mapLoadedRef.current = true;
           try {
             mountQuickoraEnrichedLayersDeferred(map);
             const circle = buildNeutralZoneCircleGeoJson(ZONE_CENTER.lng, ZONE_CENTER.lat, ZONE_RADIUS_KM);

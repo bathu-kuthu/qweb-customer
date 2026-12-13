@@ -77,6 +77,14 @@ const SESSION_VISIT_BUMPED_KEY = 'quickora_grocery_visit_bumped_session';
 let _cachedSnapshot: { data: UnifiedGroceryCatalogSnapshot; ts: number } | null = null;
 let _inFlightSnapshot: Promise<UnifiedGroceryCatalogSnapshot> | null = null;
 const SNAPSHOT_TTL_MS = 90_000;
+const GROCERY_QUERY_TIMEOUT_MS = 6000;
+
+function withGroceryTimeout<T>(promise: PromiseLike<T>, fallback: T): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), GROCERY_QUERY_TIMEOUT_MS)),
+  ]);
+}
 
 export function withCloudinaryWidth(url: string, width: 200 | 600): string {
   if (!url || !url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
@@ -318,14 +326,19 @@ export const GroceryCatalogService = {
     }
 
     _inFlightSnapshot = (async () => {
-      // 1. Parallel fetch: lazy compact 1,616+ Puliyampatti master catalog JSON + live stores + live DB items
+      // 1. Parallel fetch: lazy compact 1,616+ Puliyampatti master catalog JSON + live stores + live DB items (bounded 6s timeout)
       const [compactModule, stores, liveDbItemsRes] = await Promise.all([
         import('../data/puliyampattiCatalog.json'),
         CatalogService.fetchLiveStores('grocery', userLat, userLng, forceFresh),
-        supabase
-          .from('catalog_items')
-          .select('*')
-          .limit(3000),
+        withGroceryTimeout(
+          supabase
+            .from('catalog_items')
+            .select(
+              'id, store_id, category_id, name, name_ta, brand, unit, subcategory, mrp, mrp_source, selling_price, price, stock_qty, image_url, image_public_id, image_source, image_source_type, image_license, image_status, image_kind, is_staple, is_veg, is_active, source, normalized_key, parent_group_key, product_code, price_confidence, price_source'
+            )
+            .limit(3000),
+          { data: null } as any
+        ),
       ]);
 
       const compact = (compactModule as any).default || compactModule;
@@ -347,10 +360,13 @@ export const GroceryCatalogService = {
       // Query rolling metrics only once migration tables are populated in Supabase (prevents 404 console spam)
       const metricsMap = new Map<string, { d7: number; d30: number }>();
       if (hasMigratedSeed) {
-        const metricsRes = await supabase
-          .from('grocery_daily_metrics')
-          .select('normalized_key, order_count_7d, order_count_30d')
-          .limit(2000);
+        const metricsRes = await withGroceryTimeout(
+          supabase
+            .from('grocery_daily_metrics')
+            .select('normalized_key, order_count_7d, order_count_30d')
+            .limit(2000),
+          { data: null } as any
+        );
         if (Array.isArray(metricsRes?.data)) {
           for (const m of metricsRes.data as any[]) {
             if (m.normalized_key) {

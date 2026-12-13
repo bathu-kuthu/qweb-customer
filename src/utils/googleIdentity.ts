@@ -202,7 +202,7 @@ export async function mountGoogleSignInButton(
     return false;
   }
 
-  container.innerHTML = '';
+  container.replaceChildren();
 
   const rawWidth = options.width || container.clientWidth || container.parentElement?.clientWidth || 340;
   const targetWidth = Math.min(384, Math.max(250, rawWidth));

@@ -4,36 +4,24 @@
  * Tests all 25 scenarios required by the user prompt.
  */
 
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { getEnvVar, requireSupabaseEnv } from './_env.mjs';
 
 console.log('===============================================================');
 console.log('🧪 QUICKORA SAVED-ADDRESS-FIRST & OLA MAPS VERIFICATION SUITE');
 console.log('===============================================================\n');
 
-// 1. Read .env file safely
-const envPath = resolve(process.cwd(), 'quickora-web/.env');
-const envContent = readFileSync(envPath, 'utf8');
-
-const getEnv = (key) => {
-  const match = envContent.match(new RegExp(`^${key}=(.*)$`, 'm'));
-  return match ? match[1].trim() : '';
-};
-
-const OLA_KEY = getEnv('EXPO_PUBLIC_OLA_API_KEY');
-const SB_URL = getEnv('EXPO_PUBLIC_SUPABASE_URL');
-const SB_KEY = getEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY');
+const OLA_KEY = getEnvVar('VITE_OLA_API_KEY', 'EXPO_PUBLIC_OLA_API_KEY');
+const { url: SB_URL, key: SB_KEY } = requireSupabaseEnv();
 
 if (!OLA_KEY || OLA_KEY.length < 20) {
-  console.error('❌ EXPO_PUBLIC_OLA_API_KEY is missing or invalid in .env');
+  console.error('❌ VITE_OLA_API_KEY / EXPO_PUBLIC_OLA_API_KEY is missing or invalid in .env');
   process.exit(1);
 }
-console.log('✅ EXPO_PUBLIC_OLA_API_KEY verified from .env (Length:', OLA_KEY.length, 'chars, Hidden)');
+console.log('✅ Ola Maps API key verified from env (Length:', OLA_KEY.length, 'chars, Hidden)');
 
-// Import packages
-const { createClient } = await import('./quickora-web/node_modules/@supabase/supabase-js/dist/main/index.js').catch(async () => {
-  return await import('@supabase/supabase-js');
-});
+const { createClient } = await import('@supabase/supabase-js');
 
 const supabase = createClient(SB_URL, SB_KEY);
 

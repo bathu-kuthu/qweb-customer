@@ -385,6 +385,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
               className={`qg-density-btn ${mobileCols === 3 ? 'is-3col' : ''}`}
               onClick={() => setMobileCols((prev) => (prev === 2 ? 3 : 2))}
               title="Switch 2-column / 3-column grid density"
+              aria-label={mobileCols === 2 ? 'Switch to 3-column grid' : 'Switch to 2-column grid'}
             >
               {mobileCols === 2 ? <Grid2X2 size={15} /> : <Grid3X3 size={15} />}
               <span>{mobileCols}x</span>
@@ -393,7 +394,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
         </div>
       </header>
 
-      <main className="qg-main-wrap">
+      <div className="qg-main-wrap">
         {loading && !snapshot ? (
           <div className="qg-skeleton-grid" aria-busy="true">
             {Array.from({ length: 8 }).map((_, idx) => (
@@ -734,7 +735,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
             ))}
           </div>
         )}
-      </main>
+      </div>
 
       <GroceryVariantSheet
         parent={activeVariantParent}

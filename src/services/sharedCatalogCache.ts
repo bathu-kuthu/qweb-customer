@@ -2,6 +2,23 @@ import { supabase } from '../config/supabase';
 import { DeliveryFeeConfig } from '../types';
 
 const CACHE_TTL_MS = 120_000;
+const QUERY_TIMEOUT_MS = 6000;
+
+const PROMOTION_COLUMNS =
+  'id, title, subtitle, description, discount_type, discount_value, min_order_amount, max_discount_amount, promo_code, store_id, store_type, category_name, image_url, is_active, valid_until, sort_order, created_at';
+const STORE_COLUMNS =
+  'id, name, name_ta, store_type, rating, order_count, delivery_time, delivery_time_mins, min_order, description, description_ta, image_url, banner_url, address, latitude, longitude, is_active, offers, is_pure_veg';
+const FEE_CONFIG_COLUMNS =
+  'id, service_type, base_fee, included_km, fee_per_km, minimum_fee, maximum_fee, gst_percentage, is_active, multi_store_enabled, extra_stop_fee, extra_stop_included_km, extra_stop_per_km, max_stores_per_order, max_inter_store_km, min_extra_store_subtotal';
+
+function withQueryTimeout<T>(promise: PromiseLike<T>, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${QUERY_TIMEOUT_MS}ms`)), QUERY_TIMEOUT_MS)
+    ),
+  ]);
+}
 
 let _rawPromosCache: { data: any[]; ts: number } | null = null;
 let _inFlightPromos: Promise<any[]> | null = null;
@@ -25,12 +42,15 @@ export async function fetchSharedActivePromotions(forceFresh = false): Promise<a
 
   const task = (async () => {
     try {
-      const { data, error } = await supabase
-        .from('promotions')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false });
+      const { data, error } = await withQueryTimeout(
+        supabase
+          .from('promotions')
+          .select(PROMOTION_COLUMNS)
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: false }),
+        'fetchSharedActivePromotions'
+      );
 
       if (!error && Array.isArray(data)) {
         _rawPromosCache = { data, ts: Date.now() };
@@ -73,11 +93,14 @@ export async function fetchSharedRawStores(
 
   const task = (async () => {
     try {
-      let query = supabase.from('stores').select('*').eq('is_active', true);
+      let query = supabase.from('stores').select(STORE_COLUMNS).eq('is_active', true);
       if (domain) {
         query = query.eq('store_type', domain);
       }
-      const { data, error } = await query.order('rating', { ascending: false });
+      const { data, error } = await withQueryTimeout(
+        query.order('rating', { ascending: false }),
+        `fetchSharedRawStores(${key})`
+      );
       if (error) {
         console.warn(`[SharedCache] Fetch stores (${key}) notice:`, error.message);
         return cached?.data || [];
@@ -112,10 +135,13 @@ export async function fetchSharedFeeConfigRows(forceFresh = false): Promise<Deli
 
   const task = (async () => {
     try {
-      const { data, error } = await supabase
-        .from('delivery_fee_config')
-        .select('*')
-        .eq('is_active', true);
+      const { data, error } = await withQueryTimeout(
+        supabase
+          .from('delivery_fee_config')
+          .select(FEE_CONFIG_COLUMNS)
+          .eq('is_active', true),
+        'fetchSharedFeeConfigRows'
+      );
 
       if (error) throw error;
       const rows = Array.isArray(data) ? (data as DeliveryFeeConfig[]) : [];

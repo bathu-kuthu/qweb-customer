@@ -45,9 +45,20 @@ const _storesCache: Map<string, { data: Store[]; ts: number }> = new Map();
 const _categoriesCache: Map<string, { data: CategoryItem[]; ts: number }> = new Map();
 const _itemsCache: Map<string, { data: CatalogItem[]; ts: number }> = new Map();
 const _inFlightStores: Map<string, Promise<Store[]>> = new Map();
+const _inFlightCategories: Map<string, Promise<CategoryItem[]>> = new Map();
 const _inFlightItems: Map<string, Promise<CatalogItem[]>> = new Map();
 let _inFlightWarmCatalog: Promise<void> | null = null;
 const CATALOG_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
+const CATALOG_QUERY_TIMEOUT_MS = 6000;
+
+function withCatalogTimeout<T>(promise: PromiseLike<T>, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${CATALOG_QUERY_TIMEOUT_MS}ms`)), CATALOG_QUERY_TIMEOUT_MS)
+    ),
+  ]);
+}
 
 function readPersistentCache<T>(key: string): T | null {
   try {
@@ -392,16 +403,24 @@ export const CatalogService = {
     if (!forceFresh && cached && Date.now() - cached.ts < CATALOG_CACHE_TTL_MS) {
       return cached.data;
     }
+
     const persisted = !forceFresh ? readPersistentCache<CategoryItem[]>(`qkr_cache_cats_${domain}`) : null;
 
-    const fetchTask = async (): Promise<CategoryItem[]> => {
+    if (!forceFresh && _inFlightCategories.has(domain)) {
+      return persisted && persisted.length > 0 ? persisted : _inFlightCategories.get(domain)!;
+    }
+
+    const fetchTask = (async (): Promise<CategoryItem[]> => {
       try {
-        const { data, error } = await supabase
-          .from('categories')
-          .select('*')
-          .eq('store_type', domain)
-          .eq('is_active', true)
-          .order('sort_order', { ascending: true });
+        const { data, error } = await withCatalogTimeout(
+          supabase
+            .from('categories')
+            .select('id, name, name_ta, icon, store_type, sort_order, is_active')
+            .eq('store_type', domain)
+            .eq('is_active', true)
+            .order('sort_order', { ascending: true }),
+          `fetchLiveCategories(${domain})`
+        );
 
         if (!error && data && data.length > 0) {
           const mapped = data.map((c: any) => ({
@@ -417,17 +436,22 @@ export const CatalogService = {
         }
       } catch (e) {
         console.warn('[Live Categories Fetch Notice]', e);
+      } finally {
+        _inFlightCategories.delete(domain);
       }
-      return CATEGORIES.filter(c => c.domain === domain || c.domain === 'all');
-    };
+      return cached?.data || CATEGORIES.filter(c => c.domain === domain || c.domain === 'all');
+    })();
+
+    if (!forceFresh) {
+      _inFlightCategories.set(domain, fetchTask);
+    }
 
     if (persisted && persisted.length > 0) {
       _categoriesCache.set(domain, { data: persisted, ts: Date.now() });
-      void fetchTask();
       return persisted;
     }
 
-    return fetchTask();
+    return fetchTask;
   },
 
   async fetchLiveStores(domain?: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610, forceFresh = false): Promise<Store[]> {
@@ -557,7 +581,9 @@ export const CatalogService = {
       try {
         let query = supabase
           .from('catalog_items')
-          .select('*, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)')
+          .select(
+            'id, store_id, category_id, name, name_ta, description, description_ta, price, selling_price, original_price, discount_percentage, is_veg, unit, rating, order_count, image_url, is_available, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)'
+          )
           .eq('is_available', true)
           .eq('stores.is_active', true);
         if (storeId) {
@@ -566,7 +592,10 @@ export const CatalogService = {
         if (domain) {
           query = query.eq('stores.store_type', domain);
         }
-        const { data, error } = await query.order('order_count', { ascending: false });
+        const { data, error } = await withCatalogTimeout(
+          query.order('order_count', { ascending: false }),
+          `fetchLiveItems(${cacheKey})`
+        );
         if (!error && data && data.length > 0) {
           const mapped: CatalogItem[] = data.map((d: any) => {
             const basePrice = Number(d.price) || 0;

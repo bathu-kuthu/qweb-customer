@@ -129,6 +129,8 @@
 }
 
 .search-clear-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -139,8 +141,8 @@
 }
 
 .search-filter-icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 10px;
   color: #9E00B5;
   background: #FBF0FD;

@@ -422,29 +422,35 @@ export function AppContent() {
     };
   }, [domain, activeStoreForMenu, isViewingActiveOrder]);
 
-  // Dynamic per-domain SEO titles, descriptions, canonical URL & clean URL path sync
+  // Dynamic per-domain SEO titles, descriptions, OG tags & canonical URL sync
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const seo = DOMAIN_SEO_META[domain] || DOMAIN_SEO_META.home;
     const targetPath = DOMAIN_PATHS[domain] || '/';
-    document.title = activeStoreForMenu
+    const resolvedTitle = activeStoreForMenu
       ? `${activeStoreForMenu.name} in Punjai Puliyampatti — Order Online | Quickora`
       : seo.title;
+    const resolvedDesc = activeStoreForMenu
+      ? `Order online from ${activeStoreForMenu.name} in Punjai Puliyampatti via Quickora (quickora.net). Fast 15-minute local delivery across 638459.`
+      : seo.description;
+    const resolvedUrl = `https://quickora.net${targetPath}`;
+
+    document.title = resolvedTitle;
 
     const descEl = document.querySelector('meta[name="description"]');
-    if (descEl) {
-      descEl.setAttribute(
-        'content',
-        activeStoreForMenu
-          ? `Order online from ${activeStoreForMenu.name} in Punjai Puliyampatti via Quickora (quickora.net). Fast 15-minute local delivery across 638459.`
-          : seo.description
-      );
-    }
+    if (descEl) descEl.setAttribute('content', resolvedDesc);
+
+    const ogTitleEl = document.querySelector('meta[property="og:title"]');
+    if (ogTitleEl) ogTitleEl.setAttribute('content', resolvedTitle);
+
+    const ogDescEl = document.querySelector('meta[property="og:description"]');
+    if (ogDescEl) ogDescEl.setAttribute('content', resolvedDesc);
+
+    const ogUrlEl = document.querySelector('meta[property="og:url"]');
+    if (ogUrlEl) ogUrlEl.setAttribute('content', resolvedUrl);
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
-    if (canonicalEl) {
-      canonicalEl.setAttribute('href', `https://quickora.net${targetPath}`);
-    }
+    if (canonicalEl) canonicalEl.setAttribute('href', resolvedUrl);
 
     // Preserve OAuth / WhatsApp auth query params if present until auth consumes them
     const hasAuthParams = window.location.search.includes('code=') || window.location.search.includes('wa_session=');
