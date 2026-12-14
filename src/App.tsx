@@ -488,7 +488,15 @@ export function AppContent() {
   // Keep signed-in users without a 10-digit mobile number on the profile phone completion step
   // without unmounting the underlying app shell or interrupting profile sync on Google One-Tap login.
   const hasValidUserPhone = Boolean(normalizePhone10(user?.phone));
-  const needsPhoneCompletion = Boolean(user && !authLoading && !profileSyncing && !hasValidUserPhone);
+  // Phone is collected at cart/checkout/address time — never block login with a profile card.
+  void hasValidUserPhone;
+  void profileSyncing;
+  const needsPhoneCompletion = false;
+
+  // Close any login card the moment the user is signed in so they land straight on Home.
+  useEffect(() => {
+    if (user && authModalOpen) setAuthModalOpen(false);
+  }, [user, authModalOpen]);
 
   return (
     <div

@@ -93,9 +93,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   } = useAuth();
   const lockedOpen = isGate || requirePhoneCompletion;
   const userNeedsPhone = Boolean(user && !normalizePhone10(user.phone));
-  const [step, setStep] = useState<'email' | 'otp' | 'whatsapp' | 'password' | 'profile'>(() =>
-    userNeedsPhone ? 'profile' : 'email'
-  );
+  void userNeedsPhone;
+  const [step, setStep] = useState<'email' | 'otp' | 'whatsapp' | 'password' | 'profile'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otpLength, setOtpLength] = useState<number>(4);
@@ -163,14 +162,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Automatically jump to Profile mobile-number step whenever a Google/Email user has no phone set,
   // and sync name + auto-focus the 10-digit phone input for 1-step completion.
+  // Login is one step: once signed in, close the card immediately (phone is asked at checkout).
   useEffect(() => {
-    if (user && !normalizePhone10(user.phone)) {
-      if (user.name && !name) setName(user.name);
-      setStep('profile');
+    if (user && isOpen && !isGate) {
+      onClose();
     } else if (!user && step === 'profile') {
       setStep('email');
     }
-  }, [user, name, step]);
+  }, [user, isOpen, isGate, step, onClose]);
 
   useEffect(() => {
     if (isOpen && step === 'profile') {
@@ -459,11 +458,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const res = await verifyEmailOtp(email, fullOtp, otpMode);
     setLoading(false);
     if (res.success) {
-      if (user && (!user.phone || !user.name)) {
-        setStep('profile');
-      } else {
-        onClose();
-      }
+      onClose();
     } else {
       setError(res.error || `Invalid or expired ${otpLength}-digit code. Please try again.`);
     }

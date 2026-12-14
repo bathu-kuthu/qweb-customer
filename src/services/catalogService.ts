@@ -82,10 +82,10 @@ const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
   service_type: 'food',
   base_fee: 30,
   included_km: 2,
-  fee_per_km: 14,
+  fee_per_km: 0,
   minimum_fee: 30,
-  maximum_fee: null,
-  gst_percentage: 18,
+  maximum_fee: 30,
+  gst_percentage: 0,
   is_active: true,
 };
 
