@@ -1,28 +1,12 @@
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { requireSupabaseEnv } from './_env.mjs';
 
 console.log('===============================================================');
 console.log('🔍 PHASE 1: READ-ONLY DATABASE & PERSISTENCE VERIFICATION');
 console.log('===============================================================\n');
 
-// 1. Load Supabase credentials from quickora-web/.env
-const envPath = resolve(process.cwd(), 'quickora-web/.env');
-const envContent = readFileSync(envPath, 'utf8');
+const { url: SB_URL, key: SB_KEY } = requireSupabaseEnv();
 
-const getEnv = (key) => {
-  const match = envContent.match(new RegExp(`^${key}=(.*)$`, 'm'));
-  return match ? match[1].trim() : '';
-};
-
-const SB_URL = getEnv('EXPO_PUBLIC_SUPABASE_URL');
-const SB_KEY = getEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY');
-
-if (!SB_URL || !SB_KEY) {
-  console.error('❌ Supabase credentials missing in quickora-web/.env');
-  process.exit(1);
-}
-
-const { createClient } = await import('../node_modules/@supabase/supabase-js/dist/index.mjs');
+const { createClient } = await import('@supabase/supabase-js');
 const supabase = createClient(SB_URL, SB_KEY);
 
 console.log('1. Checking connection to Supabase instance:', SB_URL);

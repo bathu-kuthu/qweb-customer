@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '../config/supabase';
-import { useAuth } from './AuthContext';
 import enTranslations from '../locales/en.json';
 import taTranslations from '../locales/ta.json';
 
@@ -56,7 +55,6 @@ const LanguageContext = createContext<LanguageContextType>({
 });
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
   const [lang, setLangState] = useState<Language>(() => {
     try {
       const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY) || localStorage.getItem('quickora_lang');
@@ -65,17 +63,27 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return 'en';
   });
 
-  // Sync saved language from authenticated user profile (without issuing a duplicate getSession call)
+  // Sync saved language from authenticated user in Supabase
   useEffect(() => {
-    const preferred = user?.preferred_language;
-    if (preferred === 'en' || preferred === 'ta') {
-      setLangState(preferred);
-      try {
-        localStorage.setItem(LANGUAGE_STORAGE_KEY, preferred);
-        localStorage.setItem('quickora_lang', preferred);
-      } catch {}
-    }
-  }, [user?.id, user?.preferred_language]);
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user?.id) {
+        supabase
+          .from('users')
+          .select('preferred_language')
+          .eq('id', session.user.id)
+          .maybeSingle()
+          .then(({ data }) => {
+            if (data?.preferred_language === 'en' || data?.preferred_language === 'ta') {
+              setLangState(data.preferred_language);
+              try {
+                localStorage.setItem(LANGUAGE_STORAGE_KEY, data.preferred_language);
+                localStorage.setItem('quickora_lang', data.preferred_language);
+              } catch {}
+            }
+          });
+      }
+    });
+  }, []);
 
   const setLang = useCallback(async (newLang: Language) => {
     setLangState(newLang);
@@ -85,17 +93,18 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {}
 
     // Persist language to Supabase users table matching Android Bug #38
-    if (user?.id) {
-      try {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id) {
         await supabase
           .from('users')
           .update({ preferred_language: newLang })
-          .eq('id', user.id);
-      } catch {
-        // Ignore network or RLS errors gracefully
+          .eq('id', session.user.id);
       }
+    } catch {
+      // Ignore network or RLS errors gracefully
     }
-  }, [user?.id]);
+  }, []);
 
   const toggleLanguage = useCallback(async () => {
     const next = lang === 'en' ? 'ta' : 'en';

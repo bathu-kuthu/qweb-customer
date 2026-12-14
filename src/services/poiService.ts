@@ -1,51 +1,165 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../config/supabase';
-import { Poi } from '../types';
+import { Poi, PoiType } from '../types';
+import localPoisFallbackJson from '../data/localPoisFallback.json';
 
-// ── Built-in Fallback POIs — Matched to Android source of truth ──
+// ── Built-in Fallback POIs — Canonical Punjai Puliyampatti & surrounding 10 km POIs ──
 export const DEFAULT_PUNJAI_PULIYAMPATTI: Poi = {
   name: 'Punjai Puliyampatti',
   nameTa: 'புஞ்சைப் புளியம்பட்டி',
   lat: 11.3528,
   lng: 77.1686,
+  poiType: 'town',
+  zoomTier: 1,
+  parentLocality: 'Punjai Puliyampatti',
+  searchAliases: ['puliyampatti', 'puliampatti', 'pp'],
 };
 
-export const FALLBACK_POIS: Poi[] = [
-  DEFAULT_PUNJAI_PULIYAMPATTI,
-  { name: 'Kavilipalayam', nameTa: 'கவிலிபாளையம்', lat: 11.383202, lng: 77.225543 },
-  { name: 'Koppampalayam', nameTa: 'கொப்பம்பாளையம்', lat: 11.376162, lng: 77.209192 },
-  { name: 'Kandisalai', nameTa: 'கண்டிசாலை', lat: 11.373682, lng: 77.204288 },
-  { name: 'Damcity', nameTa: 'டேம்சிட்டி', lat: 11.377303, lng: 77.195871 },
-  { name: 'Chinnan Kuttai', nameTa: 'சின்ன குட்டை', lat: 11.365848, lng: 77.214973 },
-  { name: 'Marampalayam', nameTa: 'மரம்பாளையம்', lat: 11.351732, lng: 77.199997 },
-  { name: 'Meenkaran Palayam', nameTa: 'மீன்காரன் பாளையம்', lat: 11.337509, lng: 77.240070 },
-  { name: 'Kottakattu Palayam', nameTa: 'கொட்டக்காட்டு பாளையம்', lat: 11.338508, lng: 77.228287 },
-  { name: 'Kuttagam', nameTa: 'குட்டகம்', lat: 11.338428, lng: 77.218669 },
-  { name: 'Komara Palayam', nameTa: 'குமாரபாளையம்', lat: 11.343887, lng: 77.210387 },
-  { name: 'Vaguthu Goundan Pudhur', nameTa: 'வகுத்து கவுண்டன் புதூர்', lat: 11.346879, lng: 77.197703 },
-  { name: 'Thanneer Pandhal', nameTa: 'தண்ணீர் பந்தல்', lat: 11.339975, lng: 77.184485 },
-  { name: 'ChellappamPalayam', nameTa: 'செல்லப்பம்பாளையம்', lat: 11.373151, lng: 77.189345 },
-  { name: 'Vadugapalayam', nameTa: 'வடுகபாளையம்', lat: 11.364614, lng: 77.181862 },
-  { name: 'Pungampalli', nameTa: 'புங்கம்பள்ளி', lat: 11.399562, lng: 77.184931 },
-  { name: 'Nallur', nameTa: 'நல்லூர்', lat: 11.382340, lng: 77.172607 },
-  { name: 'Thottipalayam', nameTa: 'தொட்டிபாளையம்', lat: 11.380819, lng: 77.191294 },
-  { name: 'Pudhupalayam', nameTa: 'புதுப்பாளையம்', lat: 11.371064, lng: 77.165046 },
-  { name: 'Ponnampalayam', nameTa: 'பொன்னம்பாளையம்', lat: 11.365626, lng: 77.161885 },
-  { name: 'KanakarasamPalayam', nameTa: 'கனகரசம்பாளையம்', lat: 11.377483, lng: 77.158106 },
-  { name: 'DhasamPalayam', nameTa: 'தாசம்பாளையம்', lat: 11.383829, lng: 77.158885 },
-  { name: 'MadhamPalayam', nameTa: 'மாதம்பாளையம்', lat: 11.355930, lng: 77.138680 },
-  { name: 'Muduthurai', nameTa: 'முதுதுறை', lat: 11.350478, lng: 77.131064 },
-  { name: 'Meenampalayam', nameTa: 'மீனம்பாளையம்', lat: 11.345433, lng: 77.116046 },
-  { name: 'Kaatupalayam', nameTa: 'காட்டுப்பாளையம்', lat: 11.348961, lng: 77.109568 },
-  { name: 'Mel Muduthurai', nameTa: 'மேல் முதுதுறை', lat: 11.346506, lng: 77.102229 },
-  { name: 'Irumborai', nameTa: 'இரும்பொறை', lat: 11.346223, lng: 77.094716 },
-  { name: 'Kanuvakkarai', nameTa: 'கனுவாக்கரை', lat: 11.332270, lng: 77.116131 },
-  { name: 'Sellappampalayam', nameTa: 'செல்லப்பம்பாளையம்', lat: 11.314626, lng: 77.144603 },
-  { name: 'Peranayakkan Pudhur', nameTa: 'பெரநாயக்கன் புதூர்', lat: 11.315781, lng: 77.190394 }
-];
+const VALID_POI_TYPES = new Set<PoiType>(['town', 'village', 'village_location', 'landmark', 'street']);
 
-const LOCAL_STORAGE_KEY = 'quickora_local_pois_cache_v1';
+function normalizePoiType(rawType: unknown, name: string): PoiType {
+  if (typeof rawType === 'string' && VALID_POI_TYPES.has(rawType as PoiType)) {
+    return rawType as PoiType;
+  }
+  const lower = name.trim().toLowerCase();
+  if (lower === 'punjai puliyampatti' || lower === 'punjai puliampatti') return 'town';
+  if (/\b(st|street|rd|road|salai|veedhi|nagar|colony|lane)\b/i.test(lower)) return 'street';
+  if (
+    /\b(temple|kovil|church|mosque|school|college|hospital|clinic|phc|bank|atm|bus\s*stand|market|sandhai|bunk|petrol|mahal|office|police|station|theatre|theater|stop|water\s*tank|panchayat)\b/i.test(
+      lower
+    )
+  ) {
+    return 'landmark';
+  }
+  return 'village';
+}
+
+function normalizeZoomTier(rawTier: unknown, poiType: PoiType): 1 | 2 | 3 {
+  const n = Number(rawTier);
+  if (n === 1 || n === 2 || n === 3) return n;
+  if (poiType === 'town' || poiType === 'village') return 1;
+  if (poiType === 'street') return 3;
+  return 2;
+}
+
+export function parseRawPois(rows: any[], inferDefaults: boolean): Poi[] {
+  return (rows || [])
+    .filter((r) => r && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)) && String(r.name || '').trim())
+    .map((r) => {
+      const name = String(r.name).trim().replace(/[\r\n]+/g, ' ');
+      const rawType = r.poiType || r.poi_type;
+      const rawTier = r.zoomTier ?? r.zoom_tier;
+      const hasExplicitType = typeof rawType === 'string' && VALID_POI_TYPES.has(rawType as PoiType);
+      const hasExplicitTier = Number(rawTier) === 1 || Number(rawTier) === 2 || Number(rawTier) === 3;
+
+      const poiType: PoiType | undefined = hasExplicitType
+        ? (rawType as PoiType)
+        : inferDefaults
+        ? normalizePoiType(undefined, name)
+        : undefined;
+      const zoomTier: (1 | 2 | 3) | undefined = hasExplicitTier
+        ? (Number(rawTier) as 1 | 2 | 3)
+        : inferDefaults && poiType
+        ? normalizeZoomTier(undefined, poiType)
+        : undefined;
+
+      return {
+        id: r.id,
+        name,
+        nameTa: String(r.nameTa || r.name_ta || '').trim().replace(/[\r\n]+/g, ' '),
+        lat: Number(r.lat),
+        lng: Number(r.lng),
+        ...(poiType ? { poiType } : {}),
+        ...(zoomTier ? { zoomTier } : {}),
+        parentLocality: r.parentLocality || r.parent_locality || undefined,
+        searchAliases: Array.isArray(r.searchAliases || r.search_aliases)
+          ? (r.searchAliases || r.search_aliases).map((s: any) => String(s).trim()).filter(Boolean)
+          : undefined,
+      };
+    });
+}
+
+export const FALLBACK_POIS: Poi[] = parseRawPois(localPoisFallbackJson as any[], true);
+
+const LOCAL_STORAGE_KEY = 'quickora_local_pois_cache_v3';
+const POI_QUERY_TIMEOUT_MS = 6000;
 let _memoryCachedPois: Poi[] | null = null;
+let _inFlightPoisPromise: Promise<Poi[]> | null = null;
+
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
+function isMissingColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || err.details || '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    msg.includes('column') ||
+    msg.includes('poi_type') ||
+    msg.includes('zoom_tier') ||
+    msg.includes('parent_locality') ||
+    msg.includes('search_aliases')
+  );
+}
+
+/**
+ * Merge live Supabase rows with bundled fallback JSON so all 200+ POIs and zoom-tier
+ * metadata resolve cleanly even before remote DB migrations are pushed.
+ */
+export function mergeAndDeduplicatePois(primaryList: Poi[], secondaryList: Poi[]): Poi[] {
+  const byKey = new Map<string, Poi>();
+
+  const makeKey = (p: Poi) =>
+    `${p.name.trim().toLowerCase()}@${Number(p.lat).toFixed(3)},${Number(p.lng).toFixed(3)}`;
+
+  const fallbackByName = new Map<string, Poi>();
+  for (const fb of secondaryList) {
+    fallbackByName.set(fb.name.trim().toLowerCase(), fb);
+  }
+
+  for (const raw of primaryList) {
+    const fb = fallbackByName.get(raw.name.trim().toLowerCase());
+    const poiType = raw.poiType ?? fb?.poiType ?? normalizePoiType(undefined, raw.name);
+    const zoomTier = raw.zoomTier ?? fb?.zoomTier ?? normalizeZoomTier(undefined, poiType);
+    const merged: Poi = {
+      ...raw,
+      nameTa: raw.nameTa || fb?.nameTa || raw.name,
+      poiType,
+      zoomTier,
+      parentLocality: raw.parentLocality || fb?.parentLocality,
+      searchAliases:
+        raw.searchAliases && raw.searchAliases.length > 0 ? raw.searchAliases : fb?.searchAliases,
+    };
+    byKey.set(makeKey(merged), merged);
+  }
+
+  for (const fb of secondaryList) {
+    const k = makeKey(fb);
+    if (!byKey.has(k)) {
+      const sameNameExists = Array.from(byKey.values()).some(
+        (existing) => existing.name.trim().toLowerCase() === fb.name.trim().toLowerCase()
+      );
+      if (!sameNameExists) {
+        byKey.set(k, fb);
+      }
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    const tierA = a.zoomTier ?? 2;
+    const tierB = b.zoomTier ?? 2;
+    if (tierA !== tierB) return tierA - tierB;
+    return a.name.localeCompare(b.name);
+  });
+}
 
 /**
  * Load cached POIs from localStorage synchronously for instantaneous initial render
@@ -59,8 +173,9 @@ function getInitialCachedPois(): Poi[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        _memoryCachedPois = parsed;
-        return parsed;
+        const merged = mergeAndDeduplicatePois(parseRawPois(parsed, false), FALLBACK_POIS);
+        _memoryCachedPois = merged;
+        return merged;
       }
     }
   } catch {}
@@ -68,69 +183,97 @@ function getInitialCachedPois(): Poi[] {
 }
 
 /**
- * Fetch all active local POIs from Supabase `local_pois` table.
- * Strips whitespace / newlines from database strings and validates coordinates.
+ * Fetch all active local POIs from Supabase `local_pois` table with mandatory 2-step PostgREST fallback:
+ * 1) Full schema with `poi_type, zoom_tier, parent_locality, search_aliases`
+ * 2) Legacy schema `id, name, name_ta, lat, lng, is_active` on column-missing 400/PGRST error
+ * Always merges with bundled `localPoisFallback.json` so 200+ POIs & zoom-out villages always render.
  */
 export async function fetchLocalPois(forceRefresh = false): Promise<Poi[]> {
   if (!forceRefresh && _memoryCachedPois && _memoryCachedPois.length > 0) {
     return _memoryCachedPois;
   }
 
-  try {
-    const { data, error } = await supabase
-      .from('local_pois')
-      .select('id, name, name_ta, lat, lng, is_active')
-      .eq('is_active', true)
-      .order('name');
+  if (!forceRefresh && _inFlightPoisPromise) {
+    return _inFlightPoisPromise;
+  }
 
-    if (error || !data || data.length === 0) {
-      // Fallback query without is_active filter just in case
-      const { data: allData, error: err2 } = await supabase
-        .from('local_pois')
-        .select('id, name, name_ta, lat, lng')
-        .order('name');
+  const task = (async (): Promise<Poi[]> => {
+    try {
+      // Step 1: Extended schema projection
+      let res: { data: any[] | null; error: any } = await withTimeout(
+        supabase
+          .from('local_pois')
+          .select('id, name, name_ta, lat, lng, is_active, poi_type, zoom_tier, parent_locality, search_aliases')
+          .eq('is_active', true)
+          .order('name'),
+        POI_QUERY_TIMEOUT_MS,
+        'local_pois extended query'
+      );
 
-      if (err2 || !allData || allData.length === 0) {
-        return getInitialCachedPois();
+      // Step 2: Automatic fallback when remote DB migration hasn't added metadata columns yet
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await withTimeout(
+          supabase
+            .from('local_pois')
+            .select('id, name, name_ta, lat, lng, is_active')
+            .eq('is_active', true)
+            .order('name'),
+          POI_QUERY_TIMEOUT_MS,
+          'local_pois legacy query'
+        );
       }
 
-      return processAndCache(allData);
-    }
+      if (res.error || !res.data || res.data.length === 0) {
+        const fallbackAll = await withTimeout(
+          supabase
+            .from('local_pois')
+            .select('id, name, name_ta, lat, lng')
+            .order('name'),
+          POI_QUERY_TIMEOUT_MS,
+          'local_pois minimal query'
+        );
 
-    return processAndCache(data);
-  } catch (err) {
-    console.warn('[poiService] fetchLocalPois failed, using cached/fallback:', err);
-    return getInitialCachedPois();
+        if (fallbackAll.error || !fallbackAll.data || fallbackAll.data.length === 0) {
+          return getInitialCachedPois();
+        }
+
+        return processAndCache(fallbackAll.data);
+      }
+
+      return processAndCache(res.data);
+    } catch (err) {
+      console.warn('[poiService] fetchLocalPois failed, using cached/fallback:', err);
+      return getInitialCachedPois();
+    } finally {
+      _inFlightPoisPromise = null;
+    }
+  })();
+
+  if (!forceRefresh) {
+    _inFlightPoisPromise = task;
   }
+  return task;
 }
 
 function processAndCache(rawList: any[]): Poi[] {
-  const valid: Poi[] = rawList
-    .filter((r: any) => !isNaN(Number(r.lat)) && !isNaN(Number(r.lng)))
-    .map((r: any) => ({
-      id: r.id,
-      name: (r.name || '').trim().replace(/[\r\n]+/g, ' '),
-      nameTa: (r.name_ta || r.nameTa || '').trim().replace(/[\r\n]+/g, ' '),
-      lat: Number(r.lat),
-      lng: Number(r.lng),
-    }))
-    .filter(p => p.name.length > 0);
+  const normalizedLive = parseRawPois(rawList, false);
+  const merged = mergeAndDeduplicatePois(normalizedLive, FALLBACK_POIS);
 
-  if (valid.length > 0) {
-    _memoryCachedPois = valid;
+  if (merged.length > 0) {
+    _memoryCachedPois = merged;
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(valid));
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
     } catch {}
-    return valid;
+    return merged;
   }
 
   return getInitialCachedPois();
 }
 
 /**
- * React hook to access live Supabase `local_pois` list (74+ locations).
+ * React hook to access live Supabase `local_pois` list merged with bundled 200+ local fallback POIs.
  * Provides instant cached values on mount, then updates gracefully.
- * Automatically listens to live Supabase inserts/updates via Postgres Changes!
+ * Automatically listens to live Supabase inserts/updates via Postgres Changes.
  */
 export function useLocalPois(): Poi[] {
   const [pois, setPois] = useState<Poi[]>(getInitialCachedPois);
@@ -138,15 +281,13 @@ export function useLocalPois(): Poi[] {
   useEffect(() => {
     let isCancelled = false;
 
-    // 1. Initial fetch from Supabase
     fetchLocalPois().then(data => {
       if (!isCancelled && data && data.length > 0) {
         setPois(data);
       }
     });
 
-    // 2. Realtime listener: whenever a row is inserted, updated, or deleted in `local_pois`
-    const channelId = `local_pois_${Math.random().toString(36).substring(2, 9)}`;
+    const channelId = `local_pois_${Date.now().toString(36)}`;
     const channel = supabase
       .channel(channelId)
       .on(
@@ -173,7 +314,7 @@ export function useLocalPois(): Poi[] {
 }
 
 /**
- * Filter POIs by search term across English name, Tamil name, or transliteration
+ * Filter POIs by search term across English name, Tamil name, parent locality, or search aliases
  */
 export function filterPois(pois: Poi[], query: string, limit = 20): Poi[] {
   if (!query || !query.trim()) {
@@ -185,7 +326,11 @@ export function filterPois(pois: Poi[], query: string, limit = 20): Poi[] {
     .filter(p => {
       const nameMatch = p.name.toLowerCase().includes(clean);
       const taMatch = p.nameTa ? p.nameTa.toLowerCase().includes(clean) : false;
-      return nameMatch || taMatch;
+      const parentMatch = p.parentLocality ? p.parentLocality.toLowerCase().includes(clean) : false;
+      const aliasMatch = Array.isArray(p.searchAliases)
+        ? p.searchAliases.some(alias => alias.toLowerCase().includes(clean))
+        : false;
+      return nameMatch || taMatch || parentMatch || aliasMatch;
     })
     .slice(0, limit);
 }
@@ -218,4 +363,3 @@ export function getClosestPoi(pois: Poi[], lat: number, lng: number): Poi | null
 
   return closest;
 }
-

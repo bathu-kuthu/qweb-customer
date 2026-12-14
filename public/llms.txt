@@ -1,0 +1,17 @@
+# Quickora
+
+> Hyper-local food delivery, fresh groceries, farm chicken & meats, and instant Bike Taxi, Auto, Cab & Parcel rides in Punjai Puliyampatti (638459), Erode District, Tamil Nadu, India.
+
+## Public Web Pages
+
+- [Home](https://quickora.net/): Overview of local restaurants, grocery & meat stores, parcel pickup, and taxi services in Punjai Puliyampatti.
+- [Food Delivery](https://quickora.net/food): Browse active local kitchens and restaurants delivering within a 10 km radius.
+- [Fresh Groceries & Meats](https://quickora.net/groceries): Order dairy, vegetables, daily staples, and farm-fresh chicken cuts.
+- [Taxi, Auto & Parcel Rides](https://quickora.net/taxi-rides): Book local bike taxi, auto rickshaw, cab trips, and package delivery.
+
+## Service Details
+
+- **Primary Service Zone:** Punjai Puliyampatti (Punjaipuliyampatti 638459), Coimbatore - Sathy Main Road, Bhavanisagar Road, and nearby Nambiyur / Sathyamangalam corridors (10 km radius).
+- **Daily Operating Hours:** 06:00 AM to 11:30 PM IST, Monday through Sunday.
+- **Languages Supported:** English (`en-IN`) and Tamil (`ta-IN`).
+- **Contact:** support@quickora.net

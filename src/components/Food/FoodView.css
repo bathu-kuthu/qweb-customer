@@ -45,8 +45,8 @@
 }
 
 .food-back-circle-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background-color: #F0ECF4;
   border: 1px solid rgba(214, 192, 211, 0.5);
@@ -87,7 +87,7 @@
 }
 
 .food-live-count-chip {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 9999px;
   background-color: #AEF500;
   color: #131F00;
@@ -97,6 +97,8 @@
   letter-spacing: 0.04em;
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   box-shadow: 0 1px 4px rgba(174, 245, 0, 0.4);
 }
 

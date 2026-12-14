@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Order } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
-import { useCart } from '../../context/CartContext';
 import { supabase } from '../../config/supabase';
 import { CatalogService } from '../../services/catalogService';
 import { FoodReviewModal } from './FoodReviewModal';
@@ -29,13 +28,12 @@ interface ActiveFoodOrderTrackerProps {
   onOrderUpdated?: (order: Order) => void;
 }
 
-const STEPS = ['pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered'] as const;
+const STEPS = ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered'] as const;
 
 const STEP_LABELS: Record<string, { label: string; labelTa: string; icon: any; color: string }> = {
   pending: { label: 'Order Placed', labelTa: 'ஆர்டர் பெறப்பட்டது', icon: Clock, color: '#9E00B5' },
   confirmed: { label: 'Confirmed', labelTa: 'உறுதி செய்யப்பட்டது', icon: CheckCircle2, color: '#9E00B5' },
   preparing: { label: 'Preparing', labelTa: 'தயாராகிறது', icon: ChefHat, color: '#C028D7' },
-  ready: { label: 'Ready', labelTa: 'தயார்', icon: CheckCircle2, color: '#059669' },
   out_for_delivery: { label: 'On the Way', labelTa: 'வழியில் உள்ளது', icon: Bike, color: '#9E00B5' },
   delivered: { label: 'Delivered', labelTa: 'டெலிவரி செய்யப்பட்டது', icon: HeartHandshake, color: '#7C008E' },
 };
@@ -54,16 +52,12 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
   onOrderUpdated,
 }) => {
   const { lang } = useLanguage();
-  const { addItem, setIsOpen: setCartOpen } = useCart();
   const [order, setOrder] = useState<Order>(initialOrder);
   const [cancelling, setCancelling] = useState(false);
-  const [reordering, setReordering] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState<string>('Changed my mind');
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-  const onOrderUpdatedRef = useRef(onOrderUpdated);
-  onOrderUpdatedRef.current = onOrderUpdated;
 
   const [prevInitialOrder, setPrevInitialOrder] = useState<Order>(initialOrder);
   if (initialOrder !== prevInitialOrder) {
@@ -71,9 +65,9 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
     setOrder(initialOrder);
   }
 
-  // Realtime Supabase Subscription (stable ref prevents channel tear-down/resubscribe churn)
+  // Realtime Supabase Subscription
   useEffect(() => {
-    const channelName = `order_tracker_${order.id}`;
+    const channelName = `order_tracker_${order.id}_${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
       .channel(channelName)
       .on(
@@ -84,7 +78,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
             setOrder((prev) => {
               const updated = { ...prev, ...payload.new } as Order;
               CatalogService.saveActiveOrderLocal(updated);
-              if (onOrderUpdatedRef.current) onOrderUpdatedRef.current(updated);
+              if (onOrderUpdated) onOrderUpdated(updated);
               return updated;
             });
           }
@@ -95,7 +89,7 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [order.id]);
+  }, [order.id, onOrderUpdated]);
 
   // Trigger review modal if delivered and not reviewed
   useEffect(() => {
@@ -511,57 +505,14 @@ export const ActiveFoodOrderTracker: React.FC<ActiveFoodOrderTrackerProps> = ({
           </div>
         </div>
 
-        {/* ── Cancel Order / Reorder Action ── */}
-        {canCancel ? (
+        {/* ── Cancel Order Button matching Android cancelBtn ── */}
+        {canCancel && (
           <div className="tracker-cancel-action-box">
             <button
               className="tracker-cancel-btn"
               onClick={() => setShowCancelModal(true)}
             >
               {lang === 'ta' ? 'ஆர்டரை ரத்து செய்' : 'Cancel Order'}
-            </button>
-          </div>
-        ) : (
-          <div className="tracker-cancel-action-box">
-            <button
-              type="button"
-              className="order-btn-primary"
-              style={{ width: '100%', justifyContent: 'center', padding: '12px 16px', borderRadius: '14px' }}
-              disabled={reordering}
-              onClick={async () => {
-                setReordering(true);
-                setActionNotice(null);
-                try {
-                  const res = await CatalogService.prepareReorder(order);
-                  if (!res.success || !res.store || !res.matched) {
-                    setActionNotice(res.message || 'Unable to reorder right now.');
-                    return;
-                  }
-                  const dom: 'food' | 'grocery' = res.store.category === 'grocery' ? 'grocery' : 'food';
-                  for (const entry of res.matched) {
-                    addItem(
-                      entry.item,
-                      res.store.name,
-                      dom,
-                      {
-                        id: res.store.id,
-                        name: res.store.name,
-                        minOrder: res.store.minOrder,
-                        latitude: res.store.latitude,
-                        longitude: res.store.longitude,
-                        address: res.store.address,
-                      },
-                      entry.quantity
-                    );
-                  }
-                  setCartOpen(true);
-                } finally {
-                  setReordering(false);
-                }
-              }}
-            >
-              <RotateCcw size={16} />
-              <span>{reordering ? (lang === 'ta' ? 'சேர்க்கிறது...' : 'Adding to cart...') : (lang === 'ta' ? 'மீண்டும் ஆர்டர் செய்க' : 'Reorder Items')}</span>
             </button>
           </div>
         )}

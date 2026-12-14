@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useCart, formatFoodAddress } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -24,6 +24,8 @@ import {
   ShieldCheck,
   ChefHat
 } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import { load as loadCashfreeSdk } from '@cashfreepayments/cashfree-js';
 
 declare global {
   interface Window {
@@ -103,21 +105,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       ? `${stagedCoupon}:${store?.id || ''}:${subtotal}`
       : null;
 
-  // Check staged coupon status asynchronously (debounced on quantity/subtotal changes)
+  // Check staged coupon status asynchronously when cart opens or subtotal changes
   useEffect(() => {
     if (!stagedValidationKey || !stagedCoupon) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
-        if (cancelled) return;
-        if (!res.valid && res.message) {
-          setStagedHintState({ key: stagedValidationKey, message: res.message });
-        }
-      });
-    }, 300);
+    CatalogService.validateCoupon(stagedCoupon, store?.id, subtotal, user?.id).then(res => {
+      if (cancelled) return;
+      if (!res.valid && res.message) {
+        setStagedHintState({ key: stagedValidationKey, message: res.message });
+      }
+    });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [stagedValidationKey, stagedCoupon, store?.id, subtotal, user?.id]);
 
@@ -133,15 +132,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'cashfree'>('cod');
   const [cashfreeUnavailableNotice, setCashfreeUnavailableNotice] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const placingRef = useRef(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmClearCart, setConfirmClearCart] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
-  // Sync saved addresses from food_addresses when Cart opens (deduped via 30s TTL unless stale)
+  // Fetch authoritative saved addresses from food_addresses when Cart opens
   useEffect(() => {
     if (user?.id && isOpen) {
-      refreshSavedAddresses(false);
+      refreshSavedAddresses();
     }
   }, [user?.id, isOpen, refreshSavedAddresses]);
 
@@ -250,7 +248,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // Dynamically load Cashfree JS v3 Checkout SDK (via package or CDN fallback)
   const initCashfreeInstance = async (mode: 'sandbox' | 'production') => {
     try {
-      const { load: loadCashfreeSdk } = await import('@cashfreepayments/cashfree-js');
       const sdk = await loadCashfreeSdk({ mode });
       if (sdk && typeof sdk.checkout === 'function') {
         return sdk;
@@ -276,7 +273,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
   const handlePlaceOrder = async () => {
-    if (placingRef.current || placing) return;
     if (!user) {
       openAuthModal();
       return;
@@ -300,7 +296,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         setCashfreeUnavailableNotice(true);
         return;
       }
-      placingRef.current = true;
       setPlacing(true);
       try {
         // 1. Initial order placed with payment_status = 'pending' and status = 'pending'
@@ -411,9 +406,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         };
 
         CatalogService.saveActiveOrderLocal(verifiedOrder);
-        void import('canvas-confetti').then(({ default: confetti }) => {
-          confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
-        });
+        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
         setPlacedOrder(verifiedOrder);
         clearCart();
         setViewPhase('confirmation');
@@ -429,14 +422,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               : 'Could not place order right now. Please try again.')
         );
       } finally {
-        placingRef.current = false;
         setPlacing(false);
       }
       return;
     }
 
     // ── Cash on Delivery Path ───────────────────────────────────────────────
-    placingRef.current = true;
     setPlacing(true);
     try {
       const order = await CatalogService.placeMultiStoreOrder({
@@ -462,9 +453,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         appliedCouponStoreId: discount > 0 ? appliedCoupon?.store_id : undefined,
       });
 
-      void import('canvas-confetti').then(({ default: confetti }) => {
-        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
-      });
+      confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
       setPlacedOrder(order);
       clearCart();
       setViewPhase('confirmation');
@@ -480,7 +469,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             : 'Could not place order right now. Please try again.')
       );
     } finally {
-      placingRef.current = false;
       setPlacing(false);
     }
   };
@@ -559,7 +547,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="cart-empty-icon-wrap">
                   <ShoppingBag size={48} color="#9E00B5" />
                 </div>
-                <h4 className="cart-empty-title">{t('cart.empty')}</h4>
+                <h4 className="cart-empty-title">
+                  {t('cart.empty_title') || (lang === 'ta' ? 'கூடை காலியாக உள்ளது' : 'Cart is empty')}
+                </h4>
                 <p className="cart-empty-desc">
                   {lang === 'ta'
                     ? 'உங்கள் கூடையில் பொருட்கள் எதுவும் இல்லை. சிறந்த உணவகங்கள் அல்லது மளிகைக் கடைகளை ஆராயுங்கள்!'
@@ -845,7 +835,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <input
                           type="text"
                           className="cart-coupon-input"
-                          placeholder={lang === 'ta' ? 'கூப்பன் குறியீட்டை உள்ளிடுக' : 'Enter promo or coupon code'}
+                          placeholder={lang === 'ta' ? 'கூப்பன் குறியீடு' : 'Promo or coupon code'}
                           value={couponInput}
                           onChange={e => {
                             setCouponInput(e.target.value);
@@ -1156,7 +1146,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                     <div className="cart-receipt-row">
                       <span className="cart-receipt-label">
-                        {t('cart.delivery_fee')} ({feeBreakdown.primaryIncludedKm} km base)
+                        {feeBreakdown.primaryIncludedKm === 0
+                          ? `${t('cart.delivery_fee')} (Base ₹${feeBreakdown.primaryBaseFee})`
+                          : `${t('cart.delivery_fee')} (${feeBreakdown.primaryIncludedKm} km base)`}
                       </span>
                       <span className="cart-receipt-val">₹{feeBreakdown.primaryBaseFee.toFixed(2)}</span>
                     </div>
@@ -1173,7 +1165,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {feeBreakdown.extraKm > 0 && (
                       <div className="cart-receipt-row">
                         <span className="cart-receipt-label muted">
-                          Extra Distance ({feeBreakdown.extraKm.toFixed(1)} km × ₹{feeBreakdown.perKmRate})
+                          {feeBreakdown.primaryIncludedKm === 0
+                            ? `Road Distance (${feeBreakdown.extraKm.toFixed(1)} km × ₹${feeBreakdown.perKmRate})`
+                            : `Extra Distance (${feeBreakdown.extraKm.toFixed(1)} km × ₹${feeBreakdown.perKmRate})`}
                         </span>
                         <span className="cart-receipt-val muted">+₹{feeBreakdown.extraDistanceFee.toFixed(2)}</span>
                       </div>
@@ -1333,7 +1327,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <input
                     type="text"
                     className="checkout-instructions-input"
-                    placeholder="e.g. Less spicy, extra sauce, leave at door..."
+                    placeholder={
+                      domain === 'food'
+                        ? lang === 'ta'
+                          ? 'எ.கா. காரம் குறைவாக, வாசலில் வைக்கவும்...'
+                          : 'e.g. Less spicy, extra sauce, leave at door...'
+                        : lang === 'ta'
+                        ? 'எ.கா. வந்தவுடன் அழைக்கவும், கேட்டில் வைக்கவும்...'
+                        : 'e.g. Call on arrival, leave at gate...'
+                    }
                     value={deliveryNotes}
                     onChange={e => setDeliveryNotes(e.target.value)}
                   />
@@ -1499,6 +1501,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <span className="cart-receipt-label">
                       {isMultiStore
                         ? `Multi-Store Delivery (${storeGroups.length} stops · ~${distanceKm.toFixed(1)} km)`
+                        : feeBreakdown.primaryIncludedKm === 0
+                        ? `Grocery Delivery (₹${feeBreakdown.primaryBaseFee} + ${distanceKm.toFixed(1)} km road × ₹${feeBreakdown.perKmRate})`
                         : `Delivery Fee (~${distanceKm.toFixed(1)} km)`}
                     </span>
                     <span className="cart-receipt-val">

@@ -44,7 +44,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           className={`bottom-nav-link-btn ${isHomeActive ? 'active' : 'inactive'}`}
           onClick={onNavigateHome}
-          aria-label="Home"
+          aria-label={lang === 'ta' ? 'முகப்பு' : 'Home'}
         >
           <HomeIcon size={20} aria-hidden="true" />
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'முகப்பு' : 'Home'}</span>
@@ -55,7 +55,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           className={`bottom-nav-link-btn ${isCartActive ? 'active' : 'inactive'}`}
           onClick={() => setCartOpen(true)}
-          aria-label="Cart"
+          aria-label={lang === 'ta' ? 'கூடை' : 'Cart'}
         >
           <div className="bottom-nav-icon-relative">
             <ShoppingBag size={20} aria-hidden="true" />
@@ -71,7 +71,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           className={`bottom-nav-link-btn bottom-nav-ai-btn ${isAiActive ? 'active' : ''}`}
           onClick={onOpenChat}
-          aria-label="Open Quickora AI Assistant"
+          aria-label={lang === 'ta' ? 'AI உதவி' : 'Ask AI'}
         >
           <span className="bottom-nav-ai-orb" aria-hidden="true">
             <Sparkles size={19} strokeWidth={2.4} />
@@ -87,7 +87,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           className={`bottom-nav-link-btn ${isOffersActive ? 'active' : 'inactive'}`}
           onClick={onOpenOffers}
-          aria-label="Offers"
+          aria-label={lang === 'ta' ? 'சலுகைகள்' : 'Offers'}
         >
           <Tag size={20} aria-hidden="true" />
           <span className="bottom-nav-label-txt">{lang === 'ta' ? 'சலுகைகள்' : 'Offers'}</span>
@@ -98,7 +98,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           type="button"
           className={`bottom-nav-link-btn ${isOrdersActive ? 'active' : 'inactive'}`}
           onClick={onNavigateOrders}
-          aria-label="Orders"
+          aria-label={lang === 'ta' ? 'ஆர்டர்கள்' : 'Orders'}
         >
           <div className="bottom-nav-icon-relative">
             <ReceiptText size={20} aria-hidden="true" />

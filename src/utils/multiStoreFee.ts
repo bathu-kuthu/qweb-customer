@@ -22,20 +22,38 @@ export interface MultiStoreFeeBreakdown {
   totalDeliveryCharge: number;
   separateOrdersDeliveryFee: number;
   multiStoreSavings: number;
+  routeSource?: 'osrm_road' | 'haversine_est';
   deliveryTime: string;
 }
 
 export const DEFAULT_MULTI_STORE_CONFIG = {
   base_fee: 30,
   included_km: 2,
-  fee_per_km: 14,
+  fee_per_km: 0,
   minimum_fee: 30,
-  maximum_fee: null as number | null,
-  gst_percentage: 18,
+  maximum_fee: 30 as number | null,
+  gst_percentage: 0,
   multi_store_enabled: true,
-  extra_stop_fee: 15,
+  extra_stop_fee: 0,
   extra_stop_included_km: 1,
-  extra_stop_per_km: 14,
+  extra_stop_per_km: 0,
+  max_stores_per_order: 3,
+  max_inter_store_km: 4.0,
+  min_extra_store_subtotal: 50,
+};
+
+export const DEFAULT_GROCERY_MULTI_STORE_CONFIG = {
+  service_type: 'grocery' as const,
+  base_fee: 30,
+  included_km: 0,
+  fee_per_km: 0,
+  minimum_fee: 30,
+  maximum_fee: 30 as number | null,
+  gst_percentage: 0,
+  multi_store_enabled: true,
+  extra_stop_fee: 0,
+  extra_stop_included_km: 1,
+  extra_stop_per_km: 0,
   max_stores_per_order: 3,
   max_inter_store_km: 4.0,
   min_extra_store_subtotal: 50,
@@ -100,18 +118,23 @@ export function calculateMultiStoreDeliveryFee(
   stores: CartStoreInfo[],
   userLat: number,
   userLng: number,
-  config?: Partial<DeliveryFeeConfig>
+  config?: Partial<DeliveryFeeConfig>,
+  options?: { roadRouteKmOverride?: number | null; isGrocery?: boolean }
 ): MultiStoreFeeBreakdown {
+  const isGroceryDomain =
+    options?.isGrocery ??
+    (stores.some((s) => s.domain === 'grocery') || config?.service_type === 'grocery');
+  const fallbackCfg = isGroceryDomain ? DEFAULT_GROCERY_MULTI_STORE_CONFIG : DEFAULT_MULTI_STORE_CONFIG;
   const cfg = {
-    base_fee: Number(config?.base_fee ?? DEFAULT_MULTI_STORE_CONFIG.base_fee),
-    included_km: Number(config?.included_km ?? DEFAULT_MULTI_STORE_CONFIG.included_km),
-    fee_per_km: Number(config?.fee_per_km ?? DEFAULT_MULTI_STORE_CONFIG.fee_per_km),
-    minimum_fee: Number(config?.minimum_fee ?? config?.base_fee ?? DEFAULT_MULTI_STORE_CONFIG.minimum_fee),
+    base_fee: Number(config?.base_fee ?? fallbackCfg.base_fee),
+    included_km: Number(config?.included_km ?? fallbackCfg.included_km),
+    fee_per_km: Number(config?.fee_per_km ?? fallbackCfg.fee_per_km),
+    minimum_fee: Number(config?.minimum_fee ?? config?.base_fee ?? fallbackCfg.minimum_fee),
     maximum_fee: config?.maximum_fee != null ? Number(config.maximum_fee) : null,
-    gst_percentage: Number(config?.gst_percentage ?? DEFAULT_MULTI_STORE_CONFIG.gst_percentage),
-    extra_stop_fee: Number(config?.extra_stop_fee ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee),
-    extra_stop_included_km: Number(config?.extra_stop_included_km ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km),
-    extra_stop_per_km: Number(config?.extra_stop_per_km ?? config?.fee_per_km ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_per_km),
+    gst_percentage: Number(config?.gst_percentage ?? fallbackCfg.gst_percentage),
+    extra_stop_fee: Number(config?.extra_stop_fee ?? fallbackCfg.extra_stop_fee),
+    extra_stop_included_km: Number(config?.extra_stop_included_km ?? fallbackCfg.extra_stop_included_km),
+    extra_stop_per_km: Number(config?.extra_stop_per_km ?? config?.fee_per_km ?? fallbackCfg.extra_stop_per_km),
   };
 
   if (!stores || stores.length === 0) {
@@ -136,6 +159,7 @@ export function calculateMultiStoreDeliveryFee(
       totalDeliveryCharge: 0,
       separateOrdersDeliveryFee: 0,
       multiStoreSavings: 0,
+      routeSource: 'haversine_est',
       deliveryTime: '15 mins',
     };
   }
@@ -172,6 +196,14 @@ export function calculateMultiStoreDeliveryFee(
     }
   }
 
+  const hasRoadOverride =
+    typeof options?.roadRouteKmOverride === 'number' &&
+    Number.isFinite(options.roadRouteKmOverride) &&
+    options.roadRouteKmOverride > 0;
+  if (hasRoadOverride) {
+    bestRouteKm = Number(options!.roadRouteKmOverride!.toFixed(2));
+  }
+
   const extraStopFeeTotal = Number(((k - 1) * cfg.extra_stop_fee).toFixed(2));
   const totalBaseFee = Number((cfg.base_fee + extraStopFeeTotal).toFixed(2));
   const totalIncludedKm = Number((cfg.included_km + (k - 1) * cfg.extra_stop_included_km).toFixed(2));
@@ -179,11 +211,13 @@ export function calculateMultiStoreDeliveryFee(
   const perKmRate = k > 1 ? cfg.extra_stop_per_km : cfg.fee_per_km;
   const extraDistanceFee = Number((extraKm * perKmRate).toFixed(2));
 
-  let deliveryFee = Math.max(cfg.minimum_fee, Number((totalBaseFee + extraDistanceFee).toFixed(2)));
+  let rawFee = Math.max(cfg.minimum_fee, totalBaseFee + extraDistanceFee);
+  // Grocery Round 3 rule: base Rs 30 + Rs 12/km road distance, rounded sensibly to nearest Rupee
+  let deliveryFee = isGroceryDomain ? Math.round(rawFee) : Number(rawFee.toFixed(2));
   if (cfg.maximum_fee != null && cfg.maximum_fee >= cfg.minimum_fee) {
     deliveryFee = Math.min(cfg.maximum_fee, deliveryFee);
   }
-  deliveryFee = Number(deliveryFee.toFixed(2));
+  deliveryFee = isGroceryDomain ? Math.round(deliveryFee) : Number(deliveryFee.toFixed(2));
 
   const gstAmount = cfg.gst_percentage > 1 ? Number(((deliveryFee * cfg.gst_percentage) / 100).toFixed(2)) : 0;
   const totalDeliveryCharge = Number((deliveryFee + gstAmount).toFixed(2));
@@ -194,7 +228,8 @@ export function calculateMultiStoreDeliveryFee(
     const sc = getStoreCoords(s);
     const singleDist = pairKm(sc.lat, sc.lng, safeUserLat, safeUserLng);
     const singleExtra = Math.max(0, singleDist - cfg.included_km);
-    const singleFee = Math.max(cfg.minimum_fee, Number((cfg.base_fee + singleExtra * cfg.fee_per_km).toFixed(2)));
+    const rawSingle = Math.max(cfg.minimum_fee, cfg.base_fee + singleExtra * cfg.fee_per_km);
+    const singleFee = isGroceryDomain ? Math.round(rawSingle) : Number(rawSingle.toFixed(2));
     separateOrdersDeliveryFee += singleFee;
   }
   separateOrdersDeliveryFee = Number(separateOrdersDeliveryFee.toFixed(2));
@@ -224,6 +259,7 @@ export function calculateMultiStoreDeliveryFee(
     totalDeliveryCharge,
     separateOrdersDeliveryFee,
     multiStoreSavings,
+    routeSource: hasRoadOverride ? 'osrm_road' : 'haversine_est',
     deliveryTime,
   };
 }

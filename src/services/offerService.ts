@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase';
 import { CatalogService } from './catalogService';
+import { fetchSharedActivePromotions } from './sharedCatalogCache';
 
 export interface OfferItem {
   id: string;
@@ -43,32 +44,13 @@ export const OfferService = {
   getCachedOffers(domain: 'food' | 'grocery' | 'all' = 'all'): OfferItem[] {
     const mem = _offersCache.get(domain);
     if (mem && mem.data.length > 0) return mem.data;
-    if (domain !== 'all') {
-      const memAll = _offersCache.get('all');
-      if (memAll && memAll.data.length > 0) {
-        return memAll.data.filter(o => o.domain === domain || o.domain === 'all');
+    try {
+      const raw = sessionStorage.getItem(`qkr_cache_offers_${domain}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data)) return parsed.data;
       }
-    }
-    const keysToTry = domain === 'all' ? ['qkr_cache_offers_all'] : [`qkr_cache_offers_${domain}`, 'qkr_cache_offers_all'];
-    for (const key of keysToTry) {
-      for (const storage of [
-        typeof localStorage !== 'undefined' ? localStorage : null,
-        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-      ]) {
-        try {
-          const raw = storage?.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed?.data) && Date.now() - (parsed.ts || 0) < 1_800_000) {
-              const list = parsed.data as OfferItem[];
-              return key === 'qkr_cache_offers_all' && domain !== 'all'
-                ? list.filter(o => o.domain === domain || o.domain === 'all')
-                : list;
-            }
-          }
-        } catch {}
-      }
-    }
+    } catch {}
     return [];
   },
 
@@ -77,31 +59,9 @@ export const OfferService = {
    * with linked restaurant branding and background images.
    */
   async getActiveOffers(domain: 'food' | 'grocery' | 'all' = 'all', forceFresh = false): Promise<OfferItem[]> {
-    if (domain !== 'all') {
-      const allOffers = await this.getActiveOffers('all', forceFresh);
-      return allOffers.filter(o => o.domain === domain || o.domain === 'all');
-    }
-
     const cached = _offersCache.get(domain);
     if (!forceFresh && cached && Date.now() - cached.ts < OFFERS_CACHE_TTL_MS) {
       return cached.data;
-    }
-
-    if (!forceFresh) {
-      const keysToTry = ['qkr_cache_offers_all'];
-      for (const key of keysToTry) {
-        try {
-          const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed?.data) && Date.now() - (parsed.ts || 0) < OFFERS_CACHE_TTL_MS) {
-              const list = parsed.data as OfferItem[];
-              _offersCache.set('all', { data: list, ts: parsed.ts });
-              return list;
-            }
-          }
-        } catch {}
-      }
     }
 
     if (!forceFresh && _inFlightOffers.has(domain)) {
@@ -112,19 +72,7 @@ export const OfferService = {
     try {
       const nowMs = Date.now();
 
-      // 1. Query active promotions (Ad Banners)
-      let promoQuery = supabase
-        .from('promotions')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: false });
-
-      if (domain !== 'all') {
-        promoQuery = promoQuery.or(`store_type.eq.${domain},store_type.eq.all`);
-      }
-
-      // 2. Query active structured offers (silently tolerated if anon policy restricts access)
+      // 1. Reuse shared active promotions cache & query active structured offers concurrently
       let offersQuery = supabase
         .from('offers')
         .select('*')
@@ -136,13 +84,17 @@ export const OfferService = {
         offersQuery = offersQuery.or(`domain.eq.${domain},domain.eq.all`);
       }
 
-      const [promoRes, offersRes] = await Promise.all([promoQuery, offersQuery]);
+      const [allPromosData, offersRes] = await Promise.all([
+        fetchSharedActivePromotions(forceFresh),
+        offersQuery,
+      ]);
 
-      if (promoRes.error) {
-        console.warn('[OfferService] Fetch promotions notice:', promoRes.error.message);
-      }
+      const filteredPromos =
+        domain === 'all'
+          ? allPromosData
+          : allPromosData.filter((p: any) => p.store_type === domain || p.store_type === 'all');
 
-      const validPromos = (promoRes.data || []).filter((p: any) => {
+      const validPromos = (filteredPromos || []).filter((p: any) => {
         if (p.valid_until) {
           const endMs = new Date(p.valid_until).getTime();
           if (!isNaN(endMs) && endMs < nowMs) return false;
@@ -194,32 +146,14 @@ export const OfferService = {
       >();
 
       if (storeIds.size > 0) {
-        const cachedAllStores = [
-          ...CatalogService.getCachedStores('food'),
-          ...CatalogService.getCachedStores('grocery'),
-        ];
-        for (const s of cachedAllStores) {
-          if (storeIds.has(s.id)) {
-            storeLookup.set(s.id, {
-              id: s.id,
-              name: s.name,
-              image_url: s.imageUrl || null,
-              is_active: s.isActive !== false,
-              store_type: s.category || 'food',
-            });
-          }
-        }
-        const missingIds = Array.from(storeIds).filter(id => !storeLookup.has(id));
-        if (missingIds.length > 0) {
-          const { data: storesData } = await supabase
-            .from('stores')
-            .select('id, name, image_url, is_active, store_type')
-            .in('id', missingIds);
+        const { data: storesData } = await supabase
+          .from('stores')
+          .select('id, name, image_url, is_active, store_type')
+          .in('id', Array.from(storeIds));
 
-          (storesData || []).forEach((s: any) => {
-            storeLookup.set(s.id, s);
-          });
-        }
+        (storesData || []).forEach((s: any) => {
+          storeLookup.set(s.id, s);
+        });
       }
 
       const items: OfferItem[] = [];
@@ -399,14 +333,9 @@ export const OfferService = {
         });
       }
 
-      const now = Date.now();
-      _offersCache.set(domain, { data: items, ts: now });
-      const serialized = JSON.stringify({ data: items, ts: now });
+      _offersCache.set(domain, { data: items, ts: Date.now() });
       try {
-        localStorage.setItem(`qkr_cache_offers_${domain}`, serialized);
-      } catch {}
-      try {
-        sessionStorage.setItem(`qkr_cache_offers_${domain}`, serialized);
+        sessionStorage.setItem(`qkr_cache_offers_${domain}`, JSON.stringify({ data: items, ts: Date.now() }));
       } catch {}
       return items;
     } catch (err: any) {
@@ -419,20 +348,6 @@ export const OfferService = {
 
     _inFlightOffers.set(domain, promise);
     return promise;
-  },
-
-  invalidateOffersCache(): void {
-    _offersCache.clear();
-    for (const k of ['qkr_cache_offers_all', 'qkr_cache_offers_food', 'qkr_cache_offers_grocery']) {
-      for (const storage of [
-        typeof localStorage !== 'undefined' ? localStorage : null,
-        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-      ]) {
-        try {
-          storage?.removeItem(k);
-        } catch {}
-      }
-    }
   },
 
   /**

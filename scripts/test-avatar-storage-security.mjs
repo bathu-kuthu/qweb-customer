@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { getEnvVar, requireSupabaseEnv } from './_env.mjs';
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://zoatdppograoxpgifhbl.supabase.co';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpvYXRkcHBvZ3Jhb3hwZ2lmaGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5MDEwMzMsImV4cCI6MjA5MDQ3NzAzM30.2uanxlSn2zclvd5Be1yNzOymwKqvBXY0qkIigVMPCTQ';
+const { url: SUPABASE_URL, key: SUPABASE_ANON_KEY } = requireSupabaseEnv();
 
 async function runAvatarStorageSecurityAudit() {
   console.log('===============================================================');
@@ -60,7 +61,7 @@ async function runAvatarStorageSecurityAudit() {
   // Provision 2 authenticated test users
   const emailA = `test_avatar_audit_a_${Date.now()}@quickora.test`;
   const emailB = `test_avatar_audit_b_${Date.now()}@quickora.test`;
-  const password = 'TestSecurePassword123!';
+  const password = getEnvVar('TEST_AVATAR_PASSWORD') || `Qk_${randomBytes(16).toString('base64url')}!1a`;
 
   console.log('\nProvisioning authenticated test accounts...');
   const { data: authA, error: authAErr } = await clientA.auth.signUp({ email: emailA, password });

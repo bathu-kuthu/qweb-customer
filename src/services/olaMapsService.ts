@@ -8,9 +8,12 @@
 
 import { ZONE_CENTER } from '../utils/serviceZone';
 import { getQuickoraVectorStyleUrl } from '../utils/quickoraMapStyle';
-import { getAppConfig } from '../config/appConfig';
 
-export const OLA_API_KEY = getAppConfig().olaApiKey;
+export const OLA_API_KEY = (
+  import.meta.env.EXPO_PUBLIC_OLA_API_KEY ||
+  import.meta.env.VITE_OLA_API_KEY ||
+  ''
+).trim();
 
 const OLA_BASE_URL = 'https://api.olamaps.io';
 

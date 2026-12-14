@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { supabase } from '../config/supabase';
 import { useAuth } from './AuthContext';
 
@@ -17,8 +17,6 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const { user } = useAuth();
   const [wishlistIds, setWishlistIds] = useState<Set<string>>(new Set());
   const [storeWishlistIds, setStoreWishlistIds] = useState<Set<string>>(new Set());
-  const inFlightItemsRef = useRef<Set<string>>(new Set());
-  const inFlightStoresRef = useRef<Set<string>>(new Set());
 
   // Restore & sync user-scoped wishlist
   useEffect(() => {
@@ -38,16 +36,10 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const fetchWishlists = async () => {
       try {
-        const [{ data: itemData }, { data: storeData }] = await Promise.all([
-          supabase
-            .from('wishlists')
-            .select('item_id')
-            .eq('user_id', user.id),
-          supabase
-            .from('store_wishlists')
-            .select('store_id')
-            .eq('user_id', user.id),
-        ]);
+        const { data: itemData } = await supabase
+          .from('wishlists')
+          .select('item_id')
+          .eq('user_id', user.id);
 
         if (itemData) {
           const ids = new Set(itemData.map(w => w.item_id));
@@ -56,6 +48,11 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             localStorage.setItem(`quickora_wishlist_items_${user.id}`, JSON.stringify(Array.from(ids)));
           } catch {}
         }
+
+        const { data: storeData } = await supabase
+          .from('store_wishlists')
+          .select('store_id')
+          .eq('user_id', user.id);
 
         if (storeData) {
           const storeIds = new Set(storeData.map(w => w.store_id));
@@ -93,78 +90,36 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       window.dispatchEvent(new CustomEvent('quickora:require-auth'));
       return;
     }
-    if (!itemId || inFlightItemsRef.current.has(itemId)) return;
-    inFlightItemsRef.current.add(itemId);
-
-    const wasPresent = wishlistIds.has(itemId);
     setWishlistIds(prev => {
-      const next = new Set(prev);
-      if (wasPresent) next.delete(itemId);
-      else next.add(itemId);
-      return next;
-    });
-
-    try {
-      const { error } = wasPresent
-        ? await supabase.from('wishlists').delete().eq('user_id', user.id).eq('item_id', itemId)
-        : await supabase
-            .from('wishlists')
-            .upsert({ user_id: user.id, item_id: itemId }, { onConflict: 'user_id,item_id', ignoreDuplicates: true });
-
-      if (error && (error as any).code !== '23505') {
-        throw error;
+      const newSet = new Set(prev);
+      if (newSet.has(itemId)) {
+        newSet.delete(itemId);
+        supabase.from('wishlists').delete().eq('user_id', user.id).eq('item_id', itemId).then();
+      } else {
+        newSet.add(itemId);
+        supabase.from('wishlists').insert({ user_id: user.id, item_id: itemId }).then();
       }
-    } catch (err: any) {
-      console.warn('[WishlistContext] toggleWishlist rollback:', err?.message || err);
-      setWishlistIds(prev => {
-        const reverted = new Set(prev);
-        if (wasPresent) reverted.add(itemId);
-        else reverted.delete(itemId);
-        return reverted;
-      });
-    } finally {
-      inFlightItemsRef.current.delete(itemId);
-    }
-  }, [user?.id, wishlistIds]);
+      return newSet;
+    });
+  }, [user?.id]);
 
   const toggleStoreWishlist = useCallback(async (storeId: string) => {
     if (!user?.id) {
       window.dispatchEvent(new CustomEvent('quickora:require-auth'));
       return;
     }
-    if (!storeId || inFlightStoresRef.current.has(storeId)) return;
-    inFlightStoresRef.current.add(storeId);
-
-    const wasPresent = storeWishlistIds.has(storeId);
     setStoreWishlistIds(prev => {
-      const next = new Set(prev);
-      if (wasPresent) next.delete(storeId);
-      else next.add(storeId);
-      return next;
-    });
-
-    try {
-      const { error } = wasPresent
-        ? await supabase.from('store_wishlists').delete().eq('user_id', user.id).eq('store_id', storeId)
-        : await supabase
-            .from('store_wishlists')
-            .upsert({ user_id: user.id, store_id: storeId }, { onConflict: 'user_id,store_id', ignoreDuplicates: true });
-
-      if (error && (error as any).code !== '23505') {
-        throw error;
+      const newSet = new Set(prev);
+      if (newSet.has(storeId)) {
+        newSet.delete(storeId);
+        supabase.from('store_wishlists').delete().eq('user_id', user.id).eq('store_id', storeId).then();
+      } else {
+        newSet.add(storeId);
+        supabase.from('store_wishlists').insert({ user_id: user.id, store_id: storeId }).then();
       }
-    } catch (err: any) {
-      console.warn('[WishlistContext] toggleStoreWishlist rollback:', err?.message || err);
-      setStoreWishlistIds(prev => {
-        const reverted = new Set(prev);
-        if (wasPresent) reverted.add(storeId);
-        else reverted.delete(storeId);
-        return reverted;
-      });
-    } finally {
-      inFlightStoresRef.current.delete(storeId);
-    }
-  }, [user?.id, storeWishlistIds]);
+      return newSet;
+    });
+  }, [user?.id]);
 
   const isInWishlist = useCallback((itemId: string) => {
     return wishlistIds.has(itemId);

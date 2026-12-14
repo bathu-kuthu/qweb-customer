@@ -9,7 +9,7 @@
 
 import { Store } from '../types';
 import { CatalogService } from './catalogService';
-import { OfferService } from './offerService';
+import { fetchSharedActivePromotions, fetchSharedRawStores } from './sharedCatalogCache';
 
 interface StoreVisitRecord {
   totalVisits: number;
@@ -20,7 +20,7 @@ interface StoreVisitRecord {
 const STORAGE_KEY_VISITS = 'quickora_store_activity_metrics';
 const _trendingCache: Map<string, { data: Store[]; ts: number }> = new Map();
 const _inFlightTrending: Map<string, Promise<Store[]>> = new Map();
-const TRENDING_CACHE_TTL_MS = 3_000; // 3 seconds fresh SWR window for prompt QVendor sync
+const TRENDING_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
 
 /**
  * Returns current date string in Asia/Kolkata timezone (YYYY-MM-DD)
@@ -104,69 +104,27 @@ export const TrendingService = {
     }
   },
 
-  invalidateTrendingCache(domain?: 'food' | 'grocery'): void {
-    const domains: Array<'food' | 'grocery'> = domain ? [domain] : ['food', 'grocery'];
-    for (const d of domains) {
-      _trendingCache.delete(d);
-      const key = `qkr_cache_trending_${d}`;
-      for (const storage of [
-        typeof localStorage !== 'undefined' ? localStorage : null,
-        typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-      ]) {
-        try {
-          storage?.removeItem(key);
-        } catch {}
-      }
-    }
-  },
-
   getCachedTrendingStores(domain: 'food' | 'grocery'): Store[] {
     const mem = _trendingCache.get(domain);
-    if (mem && mem.data.length > 0) {
-      return mem.data.filter(s => s.is_active !== false && s.isActive !== false);
-    }
-    const key = `qkr_cache_trending_${domain}`;
-    for (const storage of [
-      typeof localStorage !== 'undefined' ? localStorage : null,
-      typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-    ]) {
-      try {
-        const raw = storage?.getItem(key);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed?.data) && parsed.data.length > 0 && Date.now() - (parsed.ts || 0) < 1_800_000) {
-            return (parsed.data as Store[]).filter(s => s.is_active !== false && s.isActive !== false);
-          }
-        }
-      } catch {}
-    }
+    if (mem && mem.data.length > 0) return mem.data;
+    try {
+      const raw = sessionStorage.getItem(`qkr_cache_trending_${domain}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data) && parsed.data.length > 0) return parsed.data;
+      }
+    } catch {}
     return CatalogService.getCachedStores(domain);
   },
 
   /**
    * Fetch and calculate daily trending rankings for a specific domain ('food' | 'grocery')
    * Refreshes every day based on Asia/Kolkata calendar date.
-   * Reuses CatalogService + OfferService in-flight/cache requests so Home, Food, and Grocery never double-query.
    */
   async getTrendingStores(domain: 'food' | 'grocery', userLat = 11.3530, userLng = 77.1610, forceFresh = false): Promise<Store[]> {
     const mem = _trendingCache.get(domain);
     if (!forceFresh && mem && Date.now() - mem.ts < TRENDING_CACHE_TTL_MS) {
-      return mem.data.filter(s => s.is_active !== false && s.isActive !== false);
-    }
-
-    const cacheKey = `qkr_cache_trending_${domain}`;
-    if (!forceFresh) {
-      try {
-        const raw = localStorage.getItem(cacheKey) || sessionStorage.getItem(cacheKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed?.data) && parsed.data.length > 0 && Date.now() - (parsed.ts || 0) < TRENDING_CACHE_TTL_MS) {
-            const activeOnly = (parsed.data as Store[]).filter(s => s.is_active !== false && s.isActive !== false);
-            _trendingCache.set(domain, { data: activeOnly, ts: parsed.ts });
-            return activeOnly;
-          }
-        }
-      } catch {}
+      return mem.data;
     }
 
     if (!forceFresh && _inFlightTrending.has(domain)) {
@@ -176,48 +134,45 @@ export const TrendingService = {
     const todayIST = getKolkataDateString();
 
     const promise = (async () => {
-      let baseStores: Store[] = [];
-      let fetchFailed = false;
+      // 1. Fetch live active stores & promotions concurrently (uses stores.order_count directly without scanning orders table!)
+      let dbStores: any[] = [];
       const storePromoMap: Record<string, string[]> = {};
 
       try {
-        const [fetchedStores, activeOffers] = await Promise.all([
-          CatalogService.fetchLiveStores(domain, userLat, userLng, forceFresh),
-          OfferService.getActiveOffers(domain, forceFresh),
+        const [storesData, promosData] = await Promise.all([
+          fetchSharedRawStores(domain, forceFresh),
+          fetchSharedActivePromotions(forceFresh),
         ]);
 
-        baseStores = fetchedStores;
-        for (const offer of activeOffers) {
-          if (!offer.storeId) continue;
-          const label = offer.discountTxt || offer.title;
-          if (label) {
-            if (!storePromoMap[offer.storeId]) storePromoMap[offer.storeId] = [];
-            if (!storePromoMap[offer.storeId].includes(label)) {
-              storePromoMap[offer.storeId].push(label);
+        if (storesData && storesData.length > 0) {
+          dbStores = storesData;
+        }
+
+        if (promosData && promosData.length > 0) {
+          promosData.forEach((p: any) => {
+            if (!p.store_id) return;
+            const label = p.title ? `${p.title.toUpperCase()} OFFER` : p.subtitle;
+            if (label) {
+              if (!storePromoMap[p.store_id]) storePromoMap[p.store_id] = [];
+              storePromoMap[p.store_id].push(label);
             }
-          }
+          });
         }
       } catch (e) {
-        fetchFailed = true;
-        console.warn('[TrendingService] Failed to build trending stores:', e);
+        console.warn('[TrendingService] Failed to fetch stores from DB:', e);
       } finally {
         _inFlightTrending.delete(domain);
       }
 
-      if (baseStores.length === 0) {
-        if (fetchFailed) {
-          return (mem?.data || this.getCachedTrendingStores(domain)).filter(
-            s => s.is_active !== false && s.isActive !== false
-          );
-        }
-        this.invalidateTrendingCache(domain);
-        return [];
+      if (dbStores.length === 0) {
+        return mem?.data || [];
       }
 
-      const scoredStores = baseStores.map(store => {
-        const storeId = String(store.id);
-        const rating = Number(store.rating) || 4.5;
-        const dbOrderCount = Number(store.ratingCount) || 0;
+      // 2. Calculate dynamic trending score for each store
+      const scoredStores = dbStores.map(d => {
+        const storeId = String(d.id);
+        const rating = Number(d.rating) || 4.5;
+        const dbOrderCount = Number(d.order_count) || 0;
         const visits = this.getStoreVisitCount(storeId);
         const dailyFactor = getDailyHash(todayIST, storeId);
 
@@ -228,35 +183,72 @@ export const TrendingService = {
 
         const totalScore = ratingScore + ordersScore + visitsScore + dailyScore;
 
+        let dist = 1.5;
+        if (d.latitude && d.longitude) {
+          dist = CatalogService.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
+        }
+        const feeResult = CatalogService.calculateDeliveryFee(dist);
+
         const liveOffers = storePromoMap[storeId];
         const storeOffers =
           liveOffers && liveOffers.length > 0
             ? liveOffers
-            : store.offers && store.offers.length > 0
-            ? store.offers
+            : Array.isArray(d.offers) && d.offers.length > 0
+            ? d.offers
             : domain === 'grocery'
-            ? [`${store.deliveryTime || '15 mins'} EXPRESS`]
+            ? [`${d.delivery_time || feeResult.deliveryTime || '15 mins'} EXPRESS`]
             : ['FLAT ₹50 OFF • Code: QUICKORA50'];
 
+        const storeObj: Store = {
+          id: d.id,
+          name: d.name,
+          nameTa: d.name_ta || d.name,
+          category: d.store_type || domain,
+          rating: rating,
+          ratingCount: dbOrderCount || 120,
+          deliveryTimeMins: d.delivery_time_mins || parseInt(feeResult.deliveryTime) || 20,
+          deliveryTime: d.delivery_time || feeResult.deliveryTime,
+          deliveryFee: feeResult.deliveryFee,
+          distanceKm: dist,
+          minOrder: d.min_order ?? 80,
+          cuisine:
+            d.description ||
+            (d.store_type === 'grocery'
+              ? 'Fresh Groceries & Daily Essentials'
+              : 'South Indian, Biryani & Traditional Meals'),
+          cuisineTa:
+            d.description_ta ||
+            (domain === 'grocery'
+              ? 'புதிய மளிகை & தினசரி தேவைகள்'
+              : 'சுவையான உணவு & பிரியாணி'),
+          imageUrl:
+            d.image_url && d.image_url.startsWith('http') && !d.image_url.includes('localhost')
+              ? d.image_url
+              : domain === 'food'
+              ? 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80'
+              : 'https://images.unsplash.com/photo-1610348725531-843dff563e2c?w=600&auto=format&fit=crop&q=80',
+          bannerUrl: d.banner_url || d.image_url,
+          address: d.address || 'Punjai Puliyampatti',
+          latitude: d.latitude,
+          longitude: d.longitude,
+          is_active: d.is_active,
+          isActive: d.is_active,
+          featured: true,
+          offers: storeOffers,
+          isPureVeg: Boolean(d.is_pure_veg || d.name?.toLowerCase().includes('veg')),
+        };
+
         return {
-          store: {
-            ...store,
-            offers: storeOffers,
-          },
+          store: storeObj,
           score: totalScore,
         };
       });
 
       scoredStores.sort((a, b) => b.score - a.score);
       const ranked = scoredStores.map(s => s.store);
-      const now = Date.now();
-      _trendingCache.set(domain, { data: ranked, ts: now });
-      const serialized = JSON.stringify({ data: ranked, ts: now });
+      _trendingCache.set(domain, { data: ranked, ts: Date.now() });
       try {
-        localStorage.setItem(cacheKey, serialized);
-      } catch {}
-      try {
-        sessionStorage.setItem(cacheKey, serialized);
+        sessionStorage.setItem(`qkr_cache_trending_${domain}`, JSON.stringify({ data: ranked, ts: Date.now() }));
       } catch {}
       return ranked;
     })();

@@ -1,42 +1,29 @@
-import { createClient, type SupportedStorage } from '@supabase/supabase-js';
-import { getAppConfig } from './appConfig';
+import { createClient } from '@supabase/supabase-js';
 
-const memoryAuthStorage = new Map<string, string>();
+const SUPABASE_URL = (
+  import.meta.env.VITE_SUPABASE_URL ||
+  import.meta.env.EXPO_PUBLIC_SUPABASE_URL ||
+  ''
+).trim();
+const SUPABASE_KEY = (
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  import.meta.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+  ''
+).trim();
 
-/**
- * Provides localStorage-backed auth persistence with an automatic in-memory fallback
- * if browser storage access throws (e.g., strict privacy settings or sandboxed iframes).
- */
-function getSafeAuthStorage(): SupportedStorage {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const testKey = '__quickora_storage_check__';
-      window.localStorage.setItem(testKey, '1');
-      window.localStorage.removeItem(testKey);
-      return window.localStorage;
-    }
-  } catch {
-    // Fall back to in-memory storage when localStorage is restricted.
-  }
-
-  return {
-    getItem: (key: string) => memoryAuthStorage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      memoryAuthStorage.set(key, value);
-    },
-    removeItem: (key: string) => {
-      memoryAuthStorage.delete(key);
-    },
-  };
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  throw new Error(
+    'Missing Supabase configuration: set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY).'
+  );
 }
 
-const { supabaseUrl, supabaseAnonKey } = getAppConfig();
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: {
+    flowType: 'pkce',
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    storage: getSafeAuthStorage(),
+    storage: typeof window !== 'undefined' ? window.localStorage : undefined,
   },
 });

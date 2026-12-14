@@ -424,12 +424,12 @@ export function buildQuickoraVectorMapStyle() {
         type: 'symbol',
         source: 'openmaptiles',
         'source-layer': 'place',
-        minzoom: 10.2,
+        minzoom: 9.0,
         filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb']]],
         layout: {
           'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name_int'], ['get', 'name:latin'], ['get', 'name']],
           'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 10.2, 10.5, 13, 12.5, 15.5, 14],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9.0, 10, 13, 12.5, 15.5, 14],
           'text-padding': 6,
         },
         paint: {
@@ -570,11 +570,17 @@ export function buildNeutralZoneCircleGeoJson(
   };
 }
 
-function createCrispPoiSprite(text: string, isTown: boolean): ImageData | null {
+function createCrispPoiSprite(
+  text: string,
+  poiType: Poi['poiType'] = 'village',
+  zoomTier: 1 | 2 | 3 = 1
+): ImageData | null {
   if (typeof document === 'undefined' || !text) return null;
   const scale = 2;
-  const fontSize = isTown ? 14 : 12;
-  const fontWeight = isTown ? 700 : 600;
+  const isTown = poiType === 'town';
+  const isVillage = poiType === 'village' || zoomTier === 1;
+  const fontSize = isTown ? 14 : isVillage ? 12.5 : zoomTier === 2 ? 11.5 : 11;
+  const fontWeight = isTown ? 700 : isVillage ? 600 : 500;
   const hasTamil = /[\u0B80-\u0BFF]/.test(text);
   const font = `${fontWeight} ${fontSize}px ${
     hasTamil ? "'Noto Sans Tamil', 'Satoshi', system-ui, sans-serif" : "'Satoshi', system-ui, sans-serif"
@@ -586,7 +592,7 @@ function createCrispPoiSprite(text: string, isTown: boolean): ImageData | null {
   mctx.font = font;
   const textW = mctx.measureText(text).width;
 
-  const padX = 8;
+  const padX = isTown ? 9 : 8;
   const padY = 5;
   const cssW = Math.ceil(textW + padX * 2);
   const cssH = Math.ceil(fontSize * 1.35 + padY * 2);
@@ -605,18 +611,23 @@ function createCrispPoiSprite(text: string, isTown: boolean): ImageData | null {
   ctx.miterLimit = 2;
 
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-  ctx.lineWidth = 4.2;
+  ctx.lineWidth = isTown ? 4.5 : 4.0;
   ctx.strokeText(text, cssW / 2, cssH / 2);
 
-  ctx.fillStyle = isTown ? '#0F172A' : '#1E293B';
+  ctx.fillStyle = isTown ? '#0F172A' : isVillage ? '#1E293B' : zoomTier === 2 ? '#334155' : '#475569';
   ctx.fillText(text, cssW / 2, cssH / 2);
 
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+const POI_LAYER_IDS = ['quickora-poi-villages', 'quickora-poi-landmarks', 'quickora-poi-streets'] as const;
+
 /**
  * Adds or updates HarfBuzz-shaped Satoshi + Noto Sans Tamil POI text labels (ZERO dots)
- * cleanly without blocking initial map load.
+ * across 3 zoom-gated layers:
+ * - `quickora-poi-villages` (minzoom: 9.0) — shows town & surrounding village names on zoom-out!
+ * - `quickora-poi-landmarks` (minzoom: 12.5) — shows village sub-locations & landmarks
+ * - `quickora-poi-streets` (minzoom: 14.2) — shows streets at street-level zoom
  */
 export function syncQuickoraPoiLabelsOnMap(
   map: any,
@@ -633,10 +644,17 @@ export function syncQuickoraPoiLabelsOnMap(
       .map((p, idx) => {
         const clean = sanitizeQuickoraPoiText(p.name, p.nameTa);
         const label = isTamil && clean.ta ? clean.ta : clean.en;
-        const isTown = clean.en.toLowerCase() === 'punjai puliyampatti';
-        const spriteKey = `qpoi_${idx}_${isTamil ? 'ta' : 'en'}`;
+        const isTown = p.poiType === 'town' || clean.en.toLowerCase() === 'punjai puliyampatti';
+        const poiType = isTown ? 'town' : (p.poiType || 'village');
+        const zoomTier: 1 | 2 | 3 = isTown
+          ? 1
+          : p.zoomTier || (poiType === 'village' ? 1 : poiType === 'street' ? 3 : 2);
+        const priority = isTown ? 1 : zoomTier === 1 ? 2 : zoomTier === 2 ? 5 : 8;
+
+        const slug = clean.en.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 28) || String(idx);
+        const spriteKey = `qpoi_${slug}_t${zoomTier}_${isTamil ? 'ta' : 'en'}`;
         if (label && !map.hasImage(spriteKey)) {
-          const img = createCrispPoiSprite(label, isTown);
+          const img = createCrispPoiSprite(label, poiType, zoomTier);
           if (img) {
             try {
               map.addImage(spriteKey, img, { pixelRatio: 2 });
@@ -645,19 +663,22 @@ export function syncQuickoraPoiLabelsOnMap(
         }
         return {
           type: 'Feature' as const,
-          id: p.id || idx,
+          id: idx + 1,
           geometry: {
             type: 'Point' as const,
             coordinates: [Number(p.lng), Number(p.lat)],
           },
           properties: {
-            id: p.id,
+            id: p.id ?? idx + 1,
             name: clean.en,
             nameTa: clean.ta || clean.en,
             lat: Number(p.lat),
             lng: Number(p.lng),
+            poiType,
+            zoomTier,
+            parentLocality: p.parentLocality || '',
             spriteKey,
-            priority: isTown ? 1 : 5,
+            priority,
           },
         };
       }),
@@ -678,39 +699,79 @@ export function syncQuickoraPoiLabelsOnMap(
         data: buildGeoJson(),
       });
 
+      // Layer 1: Town & Village Names — visible on zoom-out (minzoom 9.0)
       map.addLayer({
-        id: 'quickora-poi-labels',
+        id: 'quickora-poi-villages',
         type: 'symbol',
         source: 'quickora-local-pois-source',
-        minzoom: 10.5,
+        minzoom: 9.0,
+        filter: ['<=', ['get', 'zoomTier'], 1],
         layout: {
           'icon-image': ['get', 'spriteKey'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10.5, 0.74, 13.5, 0.92, 16, 1.06, 18, 1.18],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 9.0, 0.72, 11.5, 0.84, 14, 0.96, 17, 1.12],
+          'icon-allow-overlap': false,
+          'icon-padding': 6,
+          'symbol-sort-key': ['get', 'priority'],
+        },
+      });
+
+      // Layer 2: Village Locations & Landmarks (minzoom 12.5)
+      map.addLayer({
+        id: 'quickora-poi-landmarks',
+        type: 'symbol',
+        source: 'quickora-local-pois-source',
+        minzoom: 12.5,
+        filter: ['==', ['get', 'zoomTier'], 2],
+        layout: {
+          'icon-image': ['get', 'spriteKey'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 12.5, 0.78, 15, 0.94, 17.5, 1.08],
           'icon-allow-overlap': false,
           'icon-padding': 5,
           'symbol-sort-key': ['get', 'priority'],
         },
       });
 
-      if (onPoiClick) {
-        map.on('click', 'quickora-poi-labels', (e: any) => {
-          const feat = e.features?.[0];
-          if (!feat?.properties) return;
-          const props = feat.properties;
-          onPoiClick({
-            id: props.id,
-            name: props.name,
-            nameTa: props.nameTa || props.name,
-            lat: Number(props.lat),
-            lng: Number(props.lng),
+      // Layer 3: Street Names (minzoom 14.2)
+      map.addLayer({
+        id: 'quickora-poi-streets',
+        type: 'symbol',
+        source: 'quickora-local-pois-source',
+        minzoom: 14.2,
+        filter: ['>=', ['get', 'zoomTier'], 3],
+        layout: {
+          'icon-image': ['get', 'spriteKey'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 14.2, 0.8, 16.5, 0.98, 18.5, 1.1],
+          'icon-allow-overlap': false,
+          'icon-padding': 4,
+          'symbol-sort-key': ['get', 'priority'],
+        },
+      });
+
+      if (onPoiClick && !map.__quickoraPoiListenersBound) {
+        map.__quickoraPoiListenersBound = true;
+        for (const layerId of POI_LAYER_IDS) {
+          map.on('click', layerId, (e: any) => {
+            const feat = e.features?.[0];
+            if (!feat?.properties) return;
+            const props = feat.properties;
+            onPoiClick({
+              id: props.id,
+              name: props.name,
+              nameTa: props.nameTa || props.name,
+              lat: Number(props.lat),
+              lng: Number(props.lng),
+              poiType: props.poiType,
+              zoomTier: Number(props.zoomTier) as 1 | 2 | 3,
+              parentLocality: props.parentLocality || undefined,
+            });
           });
-        });
-        map.on('mouseenter', 'quickora-poi-labels', () => {
-          map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'quickora-poi-labels', () => {
-          map.getCanvas().style.cursor = '';
-        });
+          map.on('mouseenter', layerId, () => {
+            map.getCanvas().style.cursor = 'pointer';
+          });
+          map.on('mouseleave', layerId, () => {
+            map.getCanvas().style.cursor = '';
+          });
+        }
       }
     } catch (err) {
       console.warn('[QuickoraMapStyle] Failed to mount POI labels:', err);

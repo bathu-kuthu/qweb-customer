@@ -103,12 +103,10 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(initialSearchQuery);
   const [activeMetaFilter, setActiveMetaFilter] = useState<'all' | 'under25' | 'freeDelivery' | 'rating4'>('all');
   const [sortBy, setSortBy] = useState<'fastest' | 'rating' | 'cost' | 'distance'>('fastest');
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
   const [copiedPromo, setCopiedPromo] = useState(false);
-  const [suggestFeedback, setSuggestFeedback] = useState(false);
 
   const [categories, setCategories] = useState<CategoryItem[]>([
     { id: 'all', name: 'All', nameTa: 'அனைத்தும்', icon: '🔥', domain: 'all' },
@@ -125,23 +123,16 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const [loading, setLoading] = useState<boolean>(() => CatalogService.getCachedStores('food').length === 0);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  const loadData = async (forceFresh = false) => {
-    if (!forceFresh && stores.length === 0) {
-      setLoading(true);
-    }
+  const loadData = async () => {
+    setLoading(true);
     setError(null);
+    const lat = deliveryLocation?.lat || 11.3530;
+    const lng = deliveryLocation?.lng || 77.1610;
     try {
       const [fetchedCats, fetchedStores, fetchedPromos] = await Promise.all([
-        CatalogService.fetchLiveCategories('food', forceFresh),
-        CatalogService.fetchLiveStores('food', undefined, undefined, forceFresh),
-        OfferService.getActiveOffers('food', forceFresh),
+        CatalogService.fetchLiveCategories('food'),
+        CatalogService.fetchLiveStores('food', lat, lng),
+        OfferService.getActiveOffers('food'),
       ]);
 
       if (fetchedCats && fetchedCats.length > 0) {
@@ -150,26 +141,21 @@ export const FoodView: React.FC<FoodViewProps> = ({
           ...fetchedCats,
         ]);
       }
-      setStores((fetchedStores || []).filter(s => s.is_active !== false && s.isActive !== false));
+      setStores(fetchedStores || []);
       setFoodPromos(fetchedPromos || []);
     } catch (err: any) {
       console.error('[FoodView] Error loading stores:', err);
-      if (stores.length === 0) {
-        setError('Unable to load restaurants right now. Please check your connection.');
-      }
+      setError('Unable to load restaurants right now. Please check your connection.');
+      setStores([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadData(false);
-    const onCatalogSync = () => {
-      void loadData(true);
-    };
-    window.addEventListener('quickora:catalog-sync', onCatalogSync);
-    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
-  }, []);
+    loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryLocation?.lat, deliveryLocation?.lng]);
 
   const handleSelectStore = (store: Store) => {
     if (onSelectStore) {
@@ -190,8 +176,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
   const filteredAndSortedStores = useMemo(() => {
     let result = stores.filter(store => {
       // 1. Search Query Filter
-      if (debouncedSearchQuery.trim()) {
-        const q = debouncedSearchQuery.toLowerCase().trim();
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
         const matchesName = store.name.toLowerCase().includes(q) || (store.nameTa && store.nameTa.includes(q));
         const matchesCuisine = store.cuisine?.toLowerCase().includes(q) || (store.cuisineTa && store.cuisineTa.includes(q));
         const matchesAddr = store.address?.toLowerCase().includes(q);
@@ -243,7 +229,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
     });
 
     return result;
-  }, [stores, debouncedSearchQuery, selectedCategory, vegOnly, activeMetaFilter, sortBy]);
+  }, [stores, searchQuery, selectedCategory, vegOnly, activeMetaFilter, sortBy]);
 
   // First restaurant name in cart for HUD
   const cartStoreName = cartItems.length > 0 ? cartItems[0].item.storeName : 'Restaurant';
@@ -296,7 +282,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
       </section>
 
       {/* ── Main Content Container ── */}
-      <main className="food-content-container">
+      <div className="food-content-container">
         {/* Search & Filter Controls */}
         <section className="food-controls-deck">
           {/* Search Bar */}
@@ -308,8 +294,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 className="food-search-input"
                 placeholder={
                   lang === 'ta'
-                    ? 'உணவகங்கள், உணவுகள் அல்லது உணவு வகைகளைத் தேடவும்...'
-                    : 'Search restaurants, artisanal dishes, or cuisines...'
+                    ? 'உணவகங்கள், உணவுகள் தேடு...'
+                    : 'Search restaurants & dishes...'
                 }
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -520,6 +506,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
               </div>
             ))}
           </div>
+        ) : error && stores.length === 0 ? (
+          <div className="food-craving-banner text-center py-12 flex flex-col items-center" role="alert">
+            <ShoppingBag size={48} className="text-gray-400 mb-2" aria-hidden="true" />
+            <h3 className="text-lg font-bold text-gray-800">
+              {lang === 'ta' ? 'உணவகங்களை ஏற்ற முடியவில்லை' : 'Could not load restaurants'}
+            </h3>
+            <p className="text-sm text-gray-500 max-w-sm mt-1">{error}</p>
+            <button
+              type="button"
+              className="food-explore-midnight-btn mt-4 inline-flex items-center gap-2"
+              onClick={loadData}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+              <span>{lang === 'ta' ? 'மீண்டும் முயற்சி' : 'Retry'}</span>
+            </button>
+          </div>
         ) : filteredAndSortedStores.length === 0 ? (
           <div className="food-craving-banner text-center py-12 flex flex-col items-center">
             <ShoppingBag size={48} className="text-gray-400 mb-2" />
@@ -586,7 +588,6 @@ export const FoodView: React.FC<FoodViewProps> = ({
                       alt={store.name}
                       className="food-card-img"
                       loading="lazy"
-                      decoding="async"
                     />
 
                     {/* Speed Badge */}
@@ -701,23 +702,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
               className="food-explore-midnight-btn"
               onClick={() => {
                 setSelectedCategory('all');
+                setSearchQuery('');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             >
-              Explore Midnight Kitchens
+              {lang === 'ta' ? 'உணவகங்களைப் பார்க்க' : 'Browse Local Kitchens'}
             </button>
-            <button
-              type="button"
+            <a
+              href="mailto:support@quickora.net?subject=Suggest%20a%20Restaurant%20in%20Punjai%20Puliyampatti"
               className="food-suggest-restaurant-btn"
-              onClick={() => setSuggestFeedback(true)}
+              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              {suggestFeedback
-                ? '✓ Request Received! Team Will Reach Out'
-                : 'Suggest a Restaurant'}
-            </button>
+              {lang === 'ta' ? 'உணவகம் பரிந்துரைக்க' : 'Suggest a Restaurant'}
+            </a>
           </div>
         </section>
-      </main>
+      </div>
 
       {/* ── Floating Fast Cart HUD ── */}
       {totalItems > 0 && (

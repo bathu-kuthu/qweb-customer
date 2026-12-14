@@ -101,22 +101,13 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     () => CatalogService.getCachedItems(store.id).length === 0
   );
   const [error, setError] = useState<string | null>(null);
-  const [storeUnavailable, setStoreUnavailable] = useState<boolean>(store.is_active === false || store.isActive === false);
   const [storePromo, setStorePromo] = useState<OfferItem | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [vegOnly, setVegOnly] = useState<boolean>(false);
   const [menuSearchQuery, setMenuSearchQuery] = useState<string>('');
-  const [debouncedMenuSearch, setDebouncedMenuSearch] = useState<string>('');
   const [selectedDish, setSelectedDish] = useState<CatalogItem | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedMenuSearch(menuSearchQuery);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [menuSearchQuery]);
 
   const isFavoriteStore = isStoreInWishlist(store.id);
 
@@ -124,11 +115,6 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   useEffect(() => {
     let mounted = true;
     const domain = store.category === 'grocery' ? 'grocery' : 'food';
-    const cachedOffers = OfferService.getCachedOffers(domain);
-    if (cachedOffers.length > 0) {
-      const matched = cachedOffers.find(o => o.storeId === store.id) || cachedOffers.find(o => !o.storeId) || null;
-      setStorePromo(matched);
-    }
     OfferService.getActiveOffers(domain).then(offers => {
       if (!mounted) return;
       const matched = offers.find(o => o.storeId === store.id) || offers.find(o => !o.storeId) || null;
@@ -180,71 +166,25 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
     setTimeout(() => setPromoFeedback(null), 3200);
   };
 
-  // Fetch live catalog items strictly for this store & confirm store remains active
-  const loadStoreItems = React.useCallback(async (forceFresh = false) => {
-    const cachedForStore = forceFresh ? [] : CatalogService.getCachedItems(store.id);
-    if (cachedForStore.length === 0) {
-      setLoading(true);
-    } else {
-      setDishes(cachedForStore);
-      setLoading(false);
-    }
+  // Fetch live catalog items strictly for this store (no static demo catalog fallback)
+  const loadStoreItems = React.useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
-      const [liveStore, items] = await Promise.all([
-        CatalogService.fetchStoreDetails(store.id),
-        CatalogService.fetchLiveItems(store.id, undefined, forceFresh),
-      ]);
-      if (!liveStore || liveStore.is_active === false) {
-        setStoreUnavailable(true);
-        setDishes([]);
-        return;
-      }
-      setStoreUnavailable(false);
+      const items = await CatalogService.fetchLiveItems(store.id);
       setDishes(items || []);
     } catch (err) {
       console.error('[StoreMenuView] Error loading menu items:', err);
-      if (cachedForStore.length === 0) {
-        setError('Unable to load menu right now.');
-        setDishes([]);
-      }
+      setError('Unable to load menu right now.');
+      setDishes([]);
     } finally {
       setLoading(false);
     }
   }, [store.id]);
 
   useEffect(() => {
-    void loadStoreItems(false);
+    loadStoreItems();
   }, [loadStoreItems]);
-
-  // Periodically verify live store activation status while customer browses menu
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      void CatalogService.fetchStoreDetails(store.id).then((live) => {
-        if (!live || live.is_active !== true) {
-          setStoreUnavailable(true);
-          setDishes([]);
-        }
-      });
-    }, 10000);
-    return () => window.clearInterval(interval);
-  }, [store.id]);
-
-  useEffect(() => {
-    const onCatalogSync = (event: Event) => {
-      const detail = (event as CustomEvent)?.detail;
-      if (!detail?.storeId || detail.storeId === store.id) {
-        if (detail?.storeId === store.id && detail?.isActive === false) {
-          setStoreUnavailable(true);
-          setDishes([]);
-          return;
-        }
-        void loadStoreItems(true);
-      }
-    };
-    window.addEventListener('quickora:catalog-sync', onCatalogSync);
-    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
-  }, [loadStoreItems, store.id]);
 
   // Group dishes by category & preserve category icon metadata
   const categoriesList = useMemo(() => {
@@ -266,7 +206,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   }, [dishes]);
 
   const filteredDishes = useMemo(() => {
-    const q = debouncedMenuSearch.trim().toLowerCase();
+    const q = menuSearchQuery.trim().toLowerCase();
     return dishes.filter(dish => {
       const matchCat = activeCategory === 'all' || dish.category?.toLowerCase() === activeCategory.toLowerCase();
       const matchVeg = !vegOnly || dish.isVeg;
@@ -278,7 +218,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
         Boolean(dish.category && dish.category.toLowerCase().includes(q));
       return matchCat && matchVeg && matchSearch;
     });
-  }, [dishes, activeCategory, vegOnly, debouncedMenuSearch]);
+  }, [dishes, activeCategory, vegOnly, menuSearchQuery]);
 
   const groupedDishes = useMemo(() => {
     const map: Record<string, CatalogItem[]> = {};
@@ -298,34 +238,6 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
   // Cart summary
   const totalItemsInCart = cartItems.reduce((acc, cur) => acc + cur.quantity, 0);
   const cartSubtotal = cartItems.reduce((acc, cur) => acc + cur.item.price * cur.quantity, 0);
-
-  // Block access and prevent ordering if store has been deactivated (`is_active = false`)
-  if (storeUnavailable) {
-    return (
-      <div className="food-store-unavailable-page" style={{ minHeight: '72vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
-        <div style={{ maxWidth: '420px', width: '100%', background: '#FFFFFF', borderRadius: '20px', padding: '28px 24px', textAlign: 'center', boxShadow: '0 10px 30px rgba(17, 24, 39, 0.08)', border: '1px solid #F3F4F6' }}>
-          <div style={{ width: '56px', height: '56px', borderRadius: '9999px', background: '#FEF2F2', color: '#DC2626', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: '14px', fontSize: '24px' }}>
-            🔒
-          </div>
-          <h2 style={{ margin: '0 0 8px', fontSize: '19px', fontWeight: 800, color: '#111827' }}>
-            {lang === 'ta' ? 'கடை தற்போது கிடைக்கவில்லை' : 'Store Currently Unavailable'}
-          </h2>
-          <p style={{ margin: '0 0 20px', fontSize: '14px', lineHeight: 1.5, color: '#6B7280' }}>
-            {lang === 'ta'
-              ? `${store.nameTa || store.name} தற்போது செயலற்ற நிலையில் உள்ளது. புதிய ஆர்டர்கள் ஏற்கப்படவில்லை.`
-              : `${store.name} is currently inactive and not accepting new orders right now.`}
-          </p>
-          <button
-            type="button"
-            onClick={onBack}
-            style={{ width: '100%', border: 'none', borderRadius: '14px', padding: '12px 18px', fontSize: '14px', fontWeight: 700, background: 'linear-gradient(135deg, #9E00B5 0%, #7C008E 100%)', color: '#FFFFFF', cursor: 'pointer' }}
-          >
-            {lang === 'ta' ? 'செயலில் உள்ள கடைகளுக்குத் திரும்பு' : 'Browse Active Stores'}
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   // ─── DUAL-PANE GROCERY LAYOUT (matching Android [storeId].tsx domain === 'grocery') ───
   if (store.category === 'grocery') {
@@ -518,7 +430,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           </aside>
 
           {/* Right Content */}
-          <main className="grocery-right-content">
+          <div className="grocery-right-content">
             <div className="grocery-content-header-row">
               <h2 className="grocery-content-title">
                 {activeCategory === 'all' ? 'All Items' : activeCategory}
@@ -595,43 +507,13 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                         </div>
                       )}
 
-                      <div className="grocery-grid-img-wrap" style={{ position: 'relative' }}>
+                      <div className="grocery-grid-img-wrap">
                         <img
                           src={dish.imageUrl || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80'}
                           alt={dish.name}
                           className="grocery-grid-img"
                           loading="lazy"
-                          decoding="async"
                         />
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            toggleWishlist(dish.id);
-                          }}
-                          aria-label={isInWishlist(dish.id) ? 'Remove from wishlist' : 'Add to wishlist'}
-                          style={{
-                            position: 'absolute',
-                            top: '6px',
-                            right: '6px',
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '9999px',
-                            border: 'none',
-                            background: 'rgba(255, 255, 255, 0.92)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.12)',
-                          }}
-                        >
-                          <Heart
-                            size={14}
-                            fill={isInWishlist(dish.id) ? '#EF4444' : 'none'}
-                            color={isInWishlist(dish.id) ? '#EF4444' : '#6B7280'}
-                          />
-                        </button>
                       </div>
 
                       <div className="grocery-grid-body">
@@ -693,7 +575,7 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                 })}
               </div>
             )}
-          </main>
+          </div>
         </div>
 
         {/* Floating Cart Pill (Quickora Brand Tokens) */}
@@ -1006,19 +888,40 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
           <div className="menu-empty-state">
             <Utensils size={48} color="#9CA3AF" />
             <p className="empty-txt">{error}</p>
-            <button className="empty-retry-btn" onClick={() => void loadStoreItems(true)}>
+            <button className="empty-retry-btn" onClick={loadStoreItems}>
               <RotateCcw size={16} />
               <span>Try Again</span>
             </button>
           </div>
         ) : Object.keys(groupedDishes).length === 0 ? (
-          /* Empty State */
+          /* Empty State — differentiate empty store catalog vs filtered out */
           <div className="menu-empty-state">
             <Utensils size={48} color="#9CA3AF" />
-            <p className="empty-txt">No items match your filter.</p>
-            <button className="empty-retry-btn" onClick={() => { setActiveCategory('all'); setVegOnly(false); }}>
-              <span>Show All Dishes</span>
-            </button>
+            <p className="empty-txt">
+              {dishes.length === 0 && !menuSearchQuery
+                ? lang === 'ta'
+                  ? 'இந்த உணவகத்தின் மெனு விரைவில் புதுப்பிக்கப்படும்.'
+                  : 'Menu items for this store are being updated.'
+                : lang === 'ta'
+                ? 'தேர்ந்தெடுத்த வடிகட்டிக்கு பொருந்தும் உணவுகள் இல்லை.'
+                : 'No items match your filter.'}
+            </p>
+            {dishes.length > 0 || activeCategory !== 'all' || vegOnly || menuSearchQuery ? (
+              <button
+                className="empty-retry-btn"
+                onClick={() => {
+                  setActiveCategory('all');
+                  setVegOnly(false);
+                  setMenuSearchQuery('');
+                }}
+              >
+                <span>{lang === 'ta' ? 'அனைத்து உணவுகளைக் காட்டு' : 'Show All Dishes'}</span>
+              </button>
+            ) : (
+              <button className="empty-retry-btn" onClick={onBack}>
+                <span>{lang === 'ta' ? 'உணவகங்களுக்குத் திரும்பு' : 'Back to Restaurants'}</span>
+              </button>
+            )}
           </div>
         ) : (
           /* Grouped Categories and Dishes */
@@ -1058,40 +961,11 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                         className="dish-card-item dish-grid-mode"
                         onClick={() => setSelectedDish(dish)}
                       >
-                        <div className="dish-grid-img-top" style={{ position: 'relative' }}>
+                        <div className="dish-grid-img-top">
                           <img src={dishImg} alt={dish.name} loading="lazy" />
                           <span className={`dish-veg-box dish-grid-veg-overlay ${dish.isVeg ? 'veg' : 'non-veg'}`}>
                             <span className="dish-veg-dot" />
                           </span>
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              toggleWishlist(dish.id);
-                            }}
-                            aria-label={isFav ? 'Remove from wishlist' : 'Add to wishlist'}
-                            style={{
-                              position: 'absolute',
-                              top: '8px',
-                              right: '8px',
-                              width: '28px',
-                              height: '28px',
-                              borderRadius: '9999px',
-                              border: 'none',
-                              background: 'rgba(255, 255, 255, 0.92)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.12)',
-                            }}
-                          >
-                            <Heart
-                              size={14}
-                              fill={isFav ? '#EF4444' : 'none'}
-                              color={isFav ? '#EF4444' : '#6B7280'}
-                            />
-                          </button>
                         </div>
                         <div className="dish-grid-body">
                           <h3 className="dish-grid-title">{dishName}</h3>
@@ -1184,7 +1058,6 @@ export const StoreMenuView: React.FC<StoreMenuViewProps> = ({ store, onBack }) =
                             alt={dish.name}
                             className="dish-img"
                             loading="lazy"
-                            decoding="async"
                           />
                           <button
                             className={`dish-fav-icon-btn ${isFav ? 'active' : ''}`}

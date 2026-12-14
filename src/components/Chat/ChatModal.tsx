@@ -228,38 +228,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   // Inline Quickora Map Pin Picker target ('pickup' | 'drop' | null)
   const [mapPickerTarget, setMapPickerTarget] = useState<'pickup' | 'drop' | null>(null);
 
-  const readStoredMessagesForUser = (uidKey?: string | null): AiChatMessage[] => {
-    if (!uidKey) return [];
-    try {
-      const raw = localStorage.getItem(`quickora_ai_history_${uidKey}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.slice(-40);
-        }
-      }
-    } catch {
-      // ignore storage read errors
-    }
-    return [];
-  };
-
-  const [messages, setMessages] = useState<AiChatMessage[]>(() => {
-    const stored = readStoredMessagesForUser(user?.id);
-    return stored.length > 0 ? stored : [];
-  });
+  const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [bookingMessageId, setBookingMessageId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
-  const [initError, setInitError] = useState<string | null>(null);
-  const [initLoading, setInitLoading] = useState(false);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
-  const activeHistoryUidRef = useRef<string | null>(null);
-  const initInFlightRef = useRef(false);
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -280,86 +257,23 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     timestamp: nowLabel(),
   });
 
-  // Scope AI conversation state & history strictly to the authenticated user (no cross-user leakage)
   useEffect(() => {
-    const uidKey = user?.id || null;
-    if (!uidKey) {
-      activeHistoryUidRef.current = null;
-      setMessages([]);
-      setAwaitingField(null);
-      setRidePickup(null);
-      setRideDrop(null);
-      setPreferredVehicleId(null);
-      setMapPickerTarget(null);
-      return;
+    if (!isOpen) return;
+
+    if (messages.length === 0) {
+      setMessages([createWelcomeMessage(aiLang)]);
     }
 
-    if (activeHistoryUidRef.current === uidKey) return;
-    activeHistoryUidRef.current = uidKey;
-
-    const stored = readStoredMessagesForUser(uidKey);
-    if (stored.length > 0) {
-      setMessages(stored);
-      return;
-    }
-    setMessages([createWelcomeMessage(aiLang)]);
-  }, [user?.id]);
-
-  // Persist current authenticated user's AI conversation history
-  useEffect(() => {
-    if (!user?.id || messages.length === 0) return;
-    try {
-      localStorage.setItem(`quickora_ai_history_${user.id}`, JSON.stringify(messages.slice(-40)));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [user?.id, messages]);
-
-  const loadAiCatalog = async (forceFresh = false) => {
-    if (initInFlightRef.current) return;
-    initInFlightRef.current = true;
-    setInitLoading(true);
-    setInitError(null);
-    try {
-      const [storesData, itemsData] = await Promise.all([
-        CatalogService.fetchLiveStores(undefined, undefined, undefined, forceFresh),
-        CatalogService.fetchLiveItems(undefined, undefined, forceFresh),
-      ]);
-      if (storesData.length === 0 && itemsData.length === 0) {
-        throw new Error('AI_CATALOG_UNAVAILABLE');
-      }
-      setLiveStores(storesData);
-      setLiveItems(itemsData);
-      setCatalogLoaded(true);
-    } catch {
-      setInitError(
-        pickCopy(aiLang, {
-          tanglish: 'Quickora AI data load aagala. Retry pannunga.',
-          ta: 'Quickora AI தரவை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
-          en: 'Unable to load Quickora AI services right now. Please retry.',
+    if (!catalogLoaded) {
+      Promise.all([CatalogService.fetchLiveStores(), CatalogService.fetchLiveItems()])
+        .then(([storesData, itemsData]) => {
+          setLiveStores(storesData);
+          setLiveItems(itemsData);
+          setCatalogLoaded(true);
         })
-      );
-    } finally {
-      initInFlightRef.current = false;
-      setInitLoading(false);
+        .catch(() => setCatalogLoaded(true));
     }
-  };
-
-  useEffect(() => {
-    if (!isOpen || !user?.id) return;
-
-    if (!catalogLoaded && !initInFlightRef.current) {
-      void loadAiCatalog(false);
-    }
-
-    const onCatalogSync = () => {
-      if (!initInFlightRef.current) {
-        void loadAiCatalog(true);
-      }
-    };
-    window.addEventListener('quickora:catalog-sync', onCatalogSync);
-    return () => window.removeEventListener('quickora:catalog-sync', onCatalogSync);
-  }, [isOpen, user?.id]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -708,7 +622,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   };
 
-  const runLiveFoodSearch = async (query: string, lang: AiLang = aiLang, customIntro?: string) => {
+  const runLiveFoodSearch = async (
+    query: string,
+    lang: AiLang = aiLang,
+    customIntro?: string,
+    domainHint?: 'food' | 'grocery'
+  ) => {
     setIsThinking(true);
     try {
       const {
@@ -717,7 +636,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         liveItems: freshItems,
         cleanedQuery,
         isRelatedFallback,
-      } = await searchLiveDishes(query, liveStores, liveItems);
+      } = await searchLiveDishes(query, liveStores, liveItems, domainHint);
       if (freshStores.length > 0) setLiveStores(freshStores);
       if (freshItems.length > 0) setLiveItems(freshItems);
       setCatalogLoaded(true);
@@ -937,6 +856,42 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
       if (ai.vehicleHint) setPreferredVehicleId(ai.vehicleHint);
 
+      // Ride cancellation request ("cancel my ride", "cancel ride")
+      if (ai.intent === 'cancel_ride') {
+        setRidePickup(null);
+        setRideDrop(null);
+        setAwaitingField(null);
+        const activeRide = user?.id ? await RideService.getActiveRide(user.id).catch(() => null) : null;
+        setIsThinking(false);
+        if (activeRide) {
+          appendMessages({
+            id: uid('cancel_active_ride'),
+            role: 'assistant',
+            kind: 'ride_booked',
+            bookedRide: activeRide,
+            text: pickCopy(detectedLang, {
+              tanglish: `Unga active ride #${activeRide.id.slice(0, 8)} live-aa irukku. Live tracker-la "Cancel Ride" tap panni reason select pannunga:`,
+              ta: `உங்கள் செயலில் உள்ள ரைடு #${activeRide.id.slice(0, 8)} நேரலையில் உள்ளது. டிராக்கரில் சென்று ரத்து செய்யவும்:`,
+              en: `Your active ride #${activeRide.id.slice(0, 8)} is currently live. Open the live tracker below to cancel it cleanly:`,
+            }),
+            timestamp: nowLabel(),
+          });
+        } else {
+          appendMessages({
+            id: uid('cancel_draft_ride'),
+            role: 'assistant',
+            kind: 'text',
+            text: pickCopy(detectedLang, {
+              tanglish: 'Ride quote cancel panniyachu. Vera route illa food order venuma?',
+              ta: 'ரைடு கோரிக்கை ரத்து செய்யப்பட்டது. வேறு இடம் அல்லது உணவு வேண்டுமா?',
+              en: 'Ride quote cancelled. Let me know if you want a different route or food/grocery order.',
+            }),
+            timestamp: nowLabel(),
+          });
+        }
+        return;
+      }
+
       // Instant voice/text Ride Confirmation ("ok", "confirm", "book pannu", "சரி")
       if (ai.intent === 'confirm_ride') {
         const latestQuoteMsg = [...messages].reverse().find((m) => m.kind === 'ride_quote' && m.rideProposal);
@@ -1043,7 +998,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         return;
       }
 
-      if (ai.intent === 'food_search') {
+      if (ai.intent === 'food_search' || ai.intent === 'grocery_search') {
+        const searchDomain = ai.intent === 'grocery_search' ? 'grocery' : ai.domainHint === 'grocery' ? 'grocery' : undefined;
         if (!ai.dishQuery) {
           setIsThinking(false);
           if (!hasConfirmedAddress) {
@@ -1058,9 +1014,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             dishMatches: [],
             suggestedDishChips: suggested,
             text: pickCopy(detectedLang, {
-              tanglish: 'Enna food / grocery venum?',
-              ta: 'என்ன உணவு / மளிகை வேண்டும்?',
-              en: 'What would you like to order?',
+              tanglish: searchDomain === 'grocery' ? 'Enna grocery / maligai venum?' : 'Enna food / grocery venum?',
+              ta: searchDomain === 'grocery' ? 'என்ன மளிகைப் பொருட்கள் வேண்டும்?' : 'என்ன உணவு / மளிகை வேண்டும்?',
+              en: searchDomain === 'grocery' ? 'Which grocery items would you like?' : 'What would you like to order?',
             }),
             hint: voiceTypeHint(detectedLang),
             timestamp: nowLabel(),
@@ -1068,7 +1024,225 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           return;
         }
         setIsThinking(false);
-        await runLiveFoodSearch(ai.dishQuery, detectedLang);
+        await runLiveFoodSearch(ai.dishQuery, detectedLang, undefined, searchDomain);
+        return;
+      }
+
+      if (ai.intent === 'add_to_cart') {
+        const requestedList =
+          ai.orderItems && ai.orderItems.length > 0
+            ? ai.orderItems
+            : ai.dishQuery
+            ? [{ query: ai.dishQuery, quantity: 1 }]
+            : [];
+        const searchDomain = ai.domainHint === 'grocery' ? 'grocery' : undefined;
+
+        if (requestedList.length === 0) {
+          setIsThinking(false);
+          await handleStartFoodFlow();
+          return;
+        }
+
+        const searchResults = await Promise.all(
+          requestedList.map((req) => searchLiveDishes(req.query, liveStores, liveItems, searchDomain))
+        );
+
+        let latestStores = liveStores;
+        let latestItems = liveItems;
+        for (const res of searchResults) {
+          if (res.liveStores.length > 0) latestStores = res.liveStores;
+          if (res.liveItems.length > 0) latestItems = res.liveItems;
+        }
+        if (latestStores !== liveStores) setLiveStores(latestStores);
+        if (latestItems !== liveItems) setLiveItems(latestItems);
+        setCatalogLoaded(true);
+        setIsThinking(false);
+
+        const combinedMatches: AiDishMatch[] = [];
+        const seenMatchIds = new Set<string>();
+        const addedSummaries: string[] = [];
+
+        for (let i = 0; i < requestedList.length; i++) {
+          const req = requestedList[i];
+          const res = searchResults[i];
+          if (!res || res.matches.length === 0 || res.isRelatedFallback) continue;
+
+          for (const m of res.matches.slice(0, 3)) {
+            if (!seenMatchIds.has(m.item.id)) {
+              seenMatchIds.add(m.item.id);
+              combinedMatches.push(m);
+            }
+          }
+
+          const topMatch = res.matches[0];
+          const domainType: 'food' | 'grocery' =
+            topMatch.store.category === 'grocery' ? 'grocery' : 'food';
+
+          if (hasConfirmedAddress && topMatch.score >= 70) {
+            addItem(
+              topMatch.item,
+              topMatch.store.name,
+              domainType,
+              {
+                id: topMatch.store.id,
+                name: topMatch.store.name,
+                latitude: topMatch.store.latitude,
+                longitude: topMatch.store.longitude,
+                domain: domainType,
+                address: topMatch.store.address,
+                minOrder: topMatch.store.minOrder,
+              },
+              req.quantity
+            );
+            addedSummaries.push(
+              `${req.quantity}x ${detectedLang === 'ta' && topMatch.item.nameTa ? topMatch.item.nameTa : topMatch.item.name}`
+            );
+          }
+        }
+
+        if (addedSummaries.length > 0) {
+          appendMessages({
+            id: uid('added_cart'),
+            role: 'assistant',
+            kind: 'dish_results',
+            dishMatches: combinedMatches.slice(0, 6),
+            dishQuery: requestedList.map((r) => r.query).join(', '),
+            text: pickCopy(detectedLang, {
+              tanglish: `${addedSummaries.join(' & ')} cart-la add panniyachu! Checkout pannalama?`,
+              ta: `${addedSummaries.join(' & ')} கூடையில் சேர்க்கப்பட்டது!`,
+              en: `Added ${addedSummaries.join(' and ')} to your cart!`,
+            }),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+
+        if (combinedMatches.length > 0) {
+          if (!hasConfirmedAddress) {
+            setIsLocationModalOpen(true);
+          }
+          const queryDisplay = requestedList.map((r) => r.query).join(', ');
+          appendMessages({
+            id: uid('add_pick'),
+            role: 'assistant',
+            kind: 'dish_results',
+            dishMatches: combinedMatches.slice(0, 6),
+            dishQuery: queryDisplay,
+            text: pickCopy(detectedLang, {
+              tanglish: `"${queryDisplay}" options idho — Add tap pannunga:`,
+              ta: `"${queryDisplay}" இதோ — கூடையில் சேர்க்கவும்:`,
+              en: `Here are live matches for "${queryDisplay}" — tap Add:`,
+            }),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+
+        await runLiveFoodSearch(requestedList[0].query, detectedLang, undefined, searchDomain);
+        return;
+      }
+
+      if (ai.intent === 'view_cart' || ai.intent === 'checkout_order') {
+        setIsThinking(false);
+        if (totalItems === 0) {
+          appendMessages({
+            id: uid('cart_empty'),
+            role: 'assistant',
+            kind: 'text',
+            text: pickCopy(detectedLang, {
+              tanglish: 'Unga cart ippo empty-aa irukku. Food illa grocery search pannunga!',
+              ta: 'உங்கள் கூடை காலியாக உள்ளது. உணவு அல்லது மளிகை தேடுங்கள்!',
+              en: 'Your cart is currently empty. Ask me for biryani, dosa, rice, or groceries!',
+            }),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+
+        if (ai.intent === 'checkout_order') {
+          onClose();
+          setCartOpen(true);
+          return;
+        }
+
+        appendMessages({
+          id: uid('cart_view'),
+          role: 'assistant',
+          kind: 'text',
+          text: pickCopy(detectedLang, {
+            tanglish: `Unga cart-la ${totalItems} ${totalItems === 1 ? 'item' : 'items'} (₹${Math.round(cartTotal)}) irukku. Keela irukkara "Cart & Order" button tap pannunga.`,
+            ta: `உங்கள் கூடையில் ${totalItems} பொருட்கள் (₹${Math.round(cartTotal)}) உள்ளன. கீழே உள்ள "கூடை & ஆர்டர்" பொத்தானைத் தட்டவும்.`,
+            en: `You have ${totalItems} ${totalItems === 1 ? 'item' : 'items'} (₹${Math.round(cartTotal)}) in your cart. Tap "View Cart" below to checkout.`,
+          }),
+          timestamp: nowLabel(),
+        });
+        return;
+      }
+
+      if (ai.intent === 'landmark_info') {
+        const candidates = ai.dropQuery
+          ? await resolveNearbyPlaces(ai.dropQuery, pois)
+          : getNearbyVillageSuggestions(pois, undefined, 6);
+        setIsThinking(false);
+        appendMessages({
+          id: uid('landmark_res'),
+          role: 'assistant',
+          kind: 'place_picker',
+          pickerTarget: 'drop',
+          pickerMode: 'search_results',
+          showLocationButtons: false,
+          placeOptions: candidates,
+          text: pickCopy(detectedLang, {
+            tanglish: ai.dropQuery
+              ? `"${ai.dropQuery}" — Punjai Puliyampatti 10 km area-la idho. Ride book panna tap pannunga:`
+              : 'Punjai Puliyampatti 10 km zone villages & landmarks — ride book panna tap pannunga:',
+            ta: ai.dropQuery
+              ? `"${ai.dropQuery}" — அருகிலுள்ள இடங்கள் இதோ. ரைடு புக் செய்ய தட்டவும்:`
+              : 'புஞ்சை புளியம்பட்டி 10 கி.மீ சுற்றளவு கிராமங்கள் — ரைடு புக் செய்ய தட்டவும்:',
+            en: ai.dropQuery
+              ? `Locations matching "${ai.dropQuery}" — tap any spot to quote a ride:`
+              : 'Nearby villages & landmarks in our 10 km zone — tap any spot to book a ride:',
+          }),
+          timestamp: nowLabel(),
+        });
+        return;
+      }
+
+      if (ai.intent === 'order_status') {
+        const activeOrd = user?.id ? await CatalogService.fetchActiveUserOrder(user.id).catch(() => null) : null;
+        setIsThinking(false);
+        if (!user?.id) {
+          openAuthModal?.();
+          appendMessages({
+            id: uid('ord_auth'),
+            role: 'assistant',
+            kind: 'text',
+            text: pickCopy(detectedLang, {
+              tanglish: 'Unga live order status paarka first sign in pannunga.',
+              ta: 'உங்கள் ஆர்டர் நிலையைப் பார்க்க முதலில் உள்நுழையவும்.',
+              en: 'Please sign in to check your live order status.',
+            }),
+            timestamp: nowLabel(),
+          });
+          return;
+        }
+        appendMessages({
+          id: uid('ord_stat'),
+          role: 'assistant',
+          kind: 'text',
+          text: activeOrd
+            ? pickCopy(detectedLang, {
+                tanglish: `Unga order #${activeOrd.id.slice(0, 8)} ippo "${activeOrd.status}" stage-la irukku (Total: ₹${Math.round(Number(activeOrd.total || 0))}).`,
+                ta: `உங்கள் ஆர்டர் #${activeOrd.id.slice(0, 8)} தற்போது "${activeOrd.status}" நிலையில் உள்ளது (மொத்தம்: ₹${Math.round(Number(activeOrd.total || 0))}).`,
+                en: `Your order #${activeOrd.id.slice(0, 8)} is currently "${activeOrd.status}" (Total: ₹${Math.round(Number(activeOrd.total || 0))}).`,
+              })
+            : pickCopy(detectedLang, {
+                tanglish: 'Ippo active delivery order edhuvum illa. Orders tab-la past orders paarkalam.',
+                ta: 'தற்போது செயலில் உள்ள ஆர்டர்கள் எதுவும் இல்லை.',
+                en: 'You have no active delivery order right now. Check the Orders tab for past orders.',
+              }),
+          timestamp: nowLabel(),
+        });
         return;
       }
 
@@ -1261,14 +1435,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         CatalogService.fetchLiveStores(),
         CatalogService.fetchLiveItems(),
       ]);
-      if (
-        storesData.length === 0 &&
-        itemsData.length === 0 &&
-        typeof navigator !== 'undefined' &&
-        !navigator.onLine
-      ) {
-        throw new Error('offline');
-      }
       setLiveStores(storesData);
       setLiveItems(itemsData);
       setCatalogLoaded(true);
@@ -1324,9 +1490,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           en: 'Search dish or grocery...',
         })
       : pickCopy(aiLang, {
-          tanglish: 'Type or speak (Tanglish / தமிழ் / Eng)...',
-          ta: 'தமிழ் / Tanglish / English-ல் கேளுங்கள்...',
-          en: 'Ask in English, Tanglish, or Tamil...',
+          tanglish: 'Ask in Tanglish / தமிழ் / Eng...',
+          ta: 'தமிழ் / English-ல் கேளுங்கள்...',
+          en: 'Ask Quickora AI...',
         });
 
   const showRideStepBar = Boolean(ridePickup || rideDrop || awaitingField === 'pickup' || awaitingField === 'drop');
@@ -1415,20 +1581,6 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
         {/* ── Conversation Viewport ── */}
         <div className="qai-messages" role="log" aria-live="polite">
-          {initError && (
-            <div className="alert-banner error" role="alert" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <span>{initError}</span>
-              <button
-                type="button"
-                className="qai-secondary-btn"
-                onClick={() => void loadAiCatalog()}
-                disabled={initLoading}
-                style={{ flexShrink: 0, padding: '6px 12px' }}
-              >
-                {initLoading ? 'Retrying...' : 'Retry'}
-              </button>
-            </div>
-          )}
           {messages.map((m) => (
             <div key={m.id} className={`qai-msg-group ${m.role}`}>
               {/* 1. Ultra-Crisp 2-Option Premium Launchpad */}
@@ -2052,7 +2204,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {voiceLocale === 'ta-IN' ? '🎤 தமிழ்/Tanglish' : '🎤 EN/Tanglish'}
+                {voiceLocale === 'ta-IN' ? '🎤 தமிழ்' : '🎤 EN'}
               </button>
               <button
                 type="button"

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
+import { requireSupabaseEnv } from './_env.mjs';
 
-const url = 'https://zoatdppograoxpgifhbl.supabase.co';
-const key = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpvYXRkcHBvZ3Jhb3hwZ2lmaGJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5MDEwMzMsImV4cCI6MjA5MDQ3NzAzM30.2uanxlSn2zclvd5Be1yNzOymwKqvBXY0qkIigVMPCTQ';
+const { url, key } = requireSupabaseEnv();
 const supabase = createClient(url, key);
 
 async function inspectRidesTable() {

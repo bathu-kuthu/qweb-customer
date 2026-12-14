@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -19,10 +19,6 @@ import {
   Tag,
   MapPin,
   ChevronDown,
-  ReceiptText,
-  Heart,
-  Settings,
-  LogOut,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -33,11 +29,6 @@ interface NavbarProps {
   openChat: () => void;
   openProfile: () => void;
   openOffers?: () => void;
-  wishlistCount?: number;
-  profileOpen?: boolean;
-  onOpenSavedAddresses?: () => void;
-  onOpenAccountSettings?: () => void;
-  onLogout?: () => Promise<void> | void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -48,53 +39,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   openChat,
   openProfile,
   openOffers,
-  wishlistCount = 0,
-  profileOpen = false,
-  onOpenSavedAddresses,
-  onOpenAccountSettings,
-  onLogout,
 }) => {
   const { lang, setLang } = useLanguage();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const { totalItems, setIsOpen, deliveryLocation, setIsLocationModalOpen } = useCart();
   const { unreadCount } = useNotifications();
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const profileDropdownRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!profileMenuOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setProfileMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [profileMenuOpen]);
-
-  const handleProfileNavigate = (target: DomainType) => {
-    setProfileMenuOpen(false);
-    setDomain(target);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleLogoutClick = async () => {
-    setProfileMenuOpen(false);
-    if (onLogout) {
-      await onLogout();
-      return;
-    }
-    await signOut();
-  };
 
   // User initials if avatar is not provided
   const userInitials = user?.name
@@ -111,8 +60,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const currentAddress = hasSelectedAddress
     ? deliveryLocation.address
     : lang === 'ta'
-    ? 'டெலிவரி முகவரியைத் தேர்ந்தெடுக்கவும்'
-    : 'Select delivery address';
+    ? 'இடம்'
+    : 'Location';
+  const addressLabelFull = hasSelectedAddress ? deliveryLocation.address : 'Select delivery address';
   const addressTag = hasSelectedAddress && deliveryLocation?.label ? deliveryLocation.label.toUpperCase() : null;
 
   return (
@@ -143,11 +93,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div
             className="unified-location-capsule"
             onClick={() => setIsLocationModalOpen(true)}
-            title={currentAddress}
+            title={addressLabelFull}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => e.key === 'Enter' && setIsLocationModalOpen(true)}
-            aria-label={`Delivering to: ${currentAddress}`}
+            aria-label={`Delivering to: ${addressLabelFull}`}
           >
             <MapPin size={16} className="unified-loc-pin-icon" />
             <div className="unified-location-text-col">
@@ -222,7 +172,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {openOffers && (
             <button
               type="button"
-              className="unified-icon-btn"
+              className="unified-icon-btn unified-hide-mobile"
               onClick={openOffers}
               title={lang === 'ta' ? 'சலுகைகள் & கூப்பன்கள்' : 'Offers & Coupons'}
               aria-label="Offers and Deals"
@@ -232,13 +182,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Quickora AI Assistant */}
-          <button
-            type="button"
-            className="unified-ai-pill-btn unified-hide-mobile"
-            onClick={openChat}
-            title={lang === 'ta' ? 'Quickora AI வழிகாட்டி' : 'Quickora AI Assistant'}
-            aria-label="Open Quickora AI Assistant"
-          >
+            <button
+              type="button"
+              className="unified-ai-pill-btn unified-hide-mobile"
+              onClick={openChat}
+              title={lang === 'ta' ? 'Quickora AI வழிகாட்டி' : 'Quickora AI Assistant'}
+              aria-label={lang === 'ta' ? 'Quickora AI' : 'Ask AI'}
+            >
             <Sparkles size={15} aria-hidden="true" />
             <span>{lang === 'ta' ? 'Quickora AI' : 'Ask AI'}</span>
           </button>
@@ -267,36 +217,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>{lang === 'en' ? 'தமிழ்' : 'English'}</span>
           </button>
 
-          {/* Wishlist Heart Icon directly beside Cart */}
-          <button
-            type="button"
-            className={`unified-icon-btn unified-wishlist-btn ${currentDomain === 'wishlist' ? 'active' : ''} ${wishlistCount > 0 ? 'has-items' : ''}`}
-            onClick={() => {
-              setProfileMenuOpen(false);
-              setDomain('wishlist');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            title={lang === 'ta' ? 'என் விருப்பப் பட்டியல்' : 'My Wishlist'}
-            aria-label="My Wishlist"
-          >
-            <Heart
-              size={17}
-              fill={wishlistCount > 0 || currentDomain === 'wishlist' ? '#9E00B5' : 'none'}
-              color={wishlistCount > 0 || currentDomain === 'wishlist' ? '#9E00B5' : 'currentColor'}
-              aria-hidden="true"
-            />
-            {wishlistCount > 0 && (
-              <span className="unified-wishlist-count-badge">{wishlistCount}</span>
-            )}
-          </button>
-
           {/* Cart Button */}
           <button
             type="button"
             className="unified-cart-btn"
             onClick={() => setIsOpen(true)}
             title={lang === 'ta' ? 'கூடை' : 'Cart'}
-            aria-label="View Cart"
+            aria-label={lang === 'ta' ? 'கூடை' : 'Cart'}
           >
             <ShoppingCart size={17} />
             <span className="cart-txt">{lang === 'ta' ? 'கூடை' : 'Cart'}</span>
@@ -305,145 +232,34 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </button>
 
-          {/* User Profile Dropdown / Login */}
+          {/* User Profile / Login */}
           {user ? (
-            <div className="unified-profile-dropdown-wrap" ref={profileDropdownRef}>
-              <button
-                type="button"
-                className={`unified-profile-menu-btn ${profileMenuOpen ? 'open' : ''}`}
-                onClick={() => setProfileMenuOpen((prev) => !prev)}
-                title={user.name || 'My Account'}
-                aria-label="My Account"
-                aria-expanded={profileMenuOpen}
-                aria-haspopup="menu"
-              >
-                <div className="unified-profile-avatar">
-                  {user.avatar_url ? (
-                    <img src={user.avatar_url} alt={user.name || 'User'} />
-                  ) : (
-                    <span>{userInitials}</span>
-                  )}
-                </div>
-                <div className="unified-profile-text-col">
-                  <span className="unified-profile-name">{user.name || 'Quickora User'}</span>
-                  <span className="unified-profile-sub">{user.phone || 'Verified'}</span>
-                </div>
-                <ChevronDown
-                  size={14}
-                  className={`unified-profile-chevron ${profileMenuOpen ? 'rotated' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {profileMenuOpen && (
-                <div className="unified-profile-dropdown-menu" role="menu" aria-label="Account menu">
-                  <div className="profile-dropdown-header">
-                    <div className="profile-dropdown-avatar-sm">
-                      {user.avatar_url ? (
-                        <img src={user.avatar_url} alt={user.name || 'User'} />
-                      ) : (
-                        <span>{userInitials}</span>
-                      )}
-                    </div>
-                    <div className="profile-dropdown-user-meta">
-                      <span className="profile-dropdown-user-name">{user.name || 'Quickora Customer'}</span>
-                      <span className="profile-dropdown-user-sub">{user.phone ? `+91 ${user.phone}` : user.email}</span>
-                    </div>
-                  </div>
-
-                  <div className="profile-dropdown-divider" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`profile-dropdown-item ${profileOpen ? 'active' : ''}`}
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      openProfile();
-                    }}
-                  >
-                    <UserIcon size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'என் சுயவிவரம்' : 'My Profile'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`profile-dropdown-item ${currentDomain === 'orders' ? 'active' : ''}`}
-                    onClick={() => handleProfileNavigate('orders')}
-                  >
-                    <ReceiptText size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'என் ஆர்டர்கள்' : 'My Orders'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`profile-dropdown-item ${currentDomain === 'wishlist' ? 'active' : ''}`}
-                    onClick={() => handleProfileNavigate('wishlist')}
-                  >
-                    <Heart size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'என் விருப்பப் பட்டியல்' : 'My Wishlist'}</span>
-                    {wishlistCount > 0 && (
-                      <span className="profile-dropdown-badge">{wishlistCount}</span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="profile-dropdown-item"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      if (onOpenSavedAddresses) {
-                        onOpenSavedAddresses();
-                      } else {
-                        setIsLocationModalOpen(true);
-                      }
-                    }}
-                  >
-                    <MapPin size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'சேமித்த முகவரிகள்' : 'Saved Addresses'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="profile-dropdown-item"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      if (onOpenAccountSettings) {
-                        onOpenAccountSettings();
-                      } else {
-                        openProfile();
-                      }
-                    }}
-                  >
-                    <Settings size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'கணக்கு அமைப்புகள்' : 'Account Settings'}</span>
-                  </button>
-
-                  <div className="profile-dropdown-divider" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="profile-dropdown-item danger"
-                    onClick={() => void handleLogoutClick()}
-                  >
-                    <LogOut size={16} aria-hidden="true" />
-                    <span>{lang === 'ta' ? 'வெளியேறு' : 'Logout'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              className="unified-profile-menu-btn"
+              onClick={openProfile}
+              title={user.name || 'My Account'}
+              aria-label="My Account"
+            >
+              <div className="unified-profile-avatar">
+                {user.avatar_url ? (
+                  <img src={user.avatar_url} alt={user.name || 'User'} />
+                ) : (
+                  <span>{userInitials}</span>
+                )}
+              </div>
+              <div className="unified-profile-text-col">
+                <span className="unified-profile-name">{user.name || 'Quickora User'}</span>
+                <span className="unified-profile-sub">{user.phone || 'Verified'}</span>
+              </div>
+            </button>
           ) : (
             <button
               type="button"
               className="unified-signin-btn"
               onClick={openAuthModal}
-              title="Sign In"
-              aria-label="Sign In"
+              title={lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
+              aria-label={lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
             >
               <UserIcon size={16} />
               <span>{lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}</span>
