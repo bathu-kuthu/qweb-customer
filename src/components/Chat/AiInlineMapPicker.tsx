@@ -64,13 +64,15 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
     setIsResolving(true);
     try {
       const closest = getClosestPoi(poisRef.current, lat, lng);
-      const isCloseLocal = closest && haversineKm(lat, lng, closest.lat, closest.lng) < 0.18;
+      const isCloseLocal = closest && haversineKm(lat, lng, closest.lat, closest.lng) < 0.25;
 
       if (isCloseLocal && closest) {
+        olaMapsService.recordLocalShortCircuit();
         const cleanName = closest.name.charAt(0).toUpperCase() + closest.name.slice(1);
         setPlaceName(cleanName);
         setPlaceSub(closest.nameTa ? `${closest.nameTa} · Punjai Puliyampatti` : 'Punjai Puliyampatti Zone');
         setFullAddress(`${cleanName}, Punjai Puliyampatti`);
+        return;
       }
 
       const rev = await olaMapsService.reverseGeocode(lat, lng, signal);
@@ -81,14 +83,12 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
           .split(',')
           .map((s) => s.trim())
           .filter((s) => s && !/^\d{6}$/.test(s) && s.toLowerCase() !== 'india');
-        const main = isCloseLocal && closest
-          ? closest.name.charAt(0).toUpperCase() + closest.name.slice(1)
-          : parts[0] || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        const main = parts[0] || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
         const sub = parts.slice(1, 3).join(', ') || 'Tamil Nadu';
         setPlaceName(main);
         setPlaceSub(sub);
         setFullAddress(rev.trim());
-      } else if (!isCloseLocal) {
+      } else {
         const fallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
         setPlaceName(fallback);
         setPlaceSub('Pinned on Quickora Map');
@@ -149,8 +149,12 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
           resolveCenterAddress(startLat, startLng, activeAbort.signal);
         });
 
+        let lastResLat = startLat;
+        let lastResLng = startLng;
+
         map.on('dragstart', () => {
           if (isMounted) setIsDragging(true);
+          if (timer) clearTimeout(timer);
         });
 
         map.on('moveend', () => {
@@ -159,13 +163,18 @@ export const AiInlineMapPicker: React.FC<AiInlineMapPickerProps> = ({
           const c = map.getCenter();
           if (!c) return;
           setCoords({ lat: c.lat, lng: c.lng });
+          if (haversineKm(lastResLat, lastResLng, c.lat, c.lng) < 0.035) {
+            return;
+          }
           if (timer) clearTimeout(timer);
           timer = setTimeout(() => {
             if (!isMounted) return;
+            lastResLat = c.lat;
+            lastResLng = c.lng;
             if (activeAbort) activeAbort.abort();
             activeAbort = new AbortController();
             resolveCenterAddress(c.lat, c.lng, activeAbort.signal);
-          }, 260);
+          }, 700);
         });
       } catch (err) {
         console.warn('[AiInlineMapPicker] Map init notice:', err);

@@ -53,6 +53,7 @@ export interface OlaMapsTelemetryStats {
   totalCalls: number;
   networkRequestsSent: number;
   cacheHits: number;
+  localPoiShortCircuits: number;
   deduplicatedInFlightHits: number;
   skippedShortQueries: number;
 }
@@ -62,14 +63,50 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_CACHE_ENTRIES = 100;
+const AUTOCOMPLETE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DETAILS_AND_REVERSE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const MAX_CACHE_ENTRIES = 500;
+const STORAGE_KEYS = {
+  autocomplete: 'qkr_ola_auto_v2',
+  details: 'qkr_ola_details_v2',
+  reverse: 'qkr_ola_rev_v2',
+} as const;
+
+function loadPersistedMap<T>(storageKey: string): Map<string, CacheEntry<T>> {
+  const map = new Map<string, CacheEntry<T>>();
+  try {
+    if (typeof window === 'undefined') return map;
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return map;
+    const now = Date.now();
+    for (const row of parsed) {
+      if (Array.isArray(row) && typeof row[0] === 'string' && row[1] && Number(row[1].expiresAt) > now) {
+        map.set(row[0], row[1] as CacheEntry<T>);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return map;
+}
+
+function persistMap<T>(storageKey: string, map: Map<string, CacheEntry<T>>): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const entries = Array.from(map.entries()).slice(-MAX_CACHE_ENTRIES);
+    window.localStorage.setItem(storageKey, JSON.stringify(entries));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 class OlaMapsService {
   private apiKey: string;
-  private autocompleteCache = new Map<string, CacheEntry<PlacePrediction[]>>();
-  private placeDetailsCache = new Map<string, CacheEntry<PlaceDetails>>();
-  private reverseGeocodeCache = new Map<string, CacheEntry<string>>();
+  private autocompleteCache = loadPersistedMap<PlacePrediction[]>(STORAGE_KEYS.autocomplete);
+  private placeDetailsCache = loadPersistedMap<PlaceDetails>(STORAGE_KEYS.details);
+  private reverseGeocodeCache = loadPersistedMap<string>(STORAGE_KEYS.reverse);
 
   private inFlightAutocomplete = new Map<string, Promise<PlacePrediction[]>>();
   private inFlightPlaceDetails = new Map<string, Promise<PlaceDetails | null>>();
@@ -79,6 +116,7 @@ class OlaMapsService {
     totalCalls: 0,
     networkRequestsSent: 0,
     cacheHits: 0,
+    localPoiShortCircuits: 0,
     deduplicatedInFlightHits: 0,
     skippedShortQueries: 0,
   };
@@ -87,22 +125,39 @@ class OlaMapsService {
     this.apiKey = OLA_API_KEY;
   }
 
-  private getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | undefined {
+  private getCached<T>(map: Map<string, CacheEntry<T>>, key: string, storageKey?: string): T | undefined {
     const entry = map.get(key);
     if (!entry) return undefined;
     if (Date.now() > entry.expiresAt) {
       map.delete(key);
+      if (storageKey) persistMap(storageKey, map);
       return undefined;
     }
+    // LRU touch
+    map.delete(key);
+    map.set(key, entry);
     return entry.value;
   }
 
-  private setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
-    if (map.size >= MAX_CACHE_ENTRIES) {
+  private setCached<T>(
+    map: Map<string, CacheEntry<T>>,
+    key: string,
+    value: T,
+    ttlMs: number,
+    storageKey: string
+  ): void {
+    if (map.has(key)) map.delete(key);
+    while (map.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = map.keys().next().value;
       if (oldestKey !== undefined) map.delete(oldestKey);
+      else break;
     }
-    map.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+    map.set(key, { value, expiresAt: Date.now() + ttlMs });
+    persistMap(storageKey, map);
+  }
+
+  recordLocalShortCircuit(): void {
+    this.stats.localPoiShortCircuits++;
   }
 
   getStats(): OlaMapsTelemetryStats {
@@ -114,6 +169,7 @@ class OlaMapsService {
       totalCalls: 0,
       networkRequestsSent: 0,
       cacheHits: 0,
+      localPoiShortCircuits: 0,
       deduplicatedInFlightHits: 0,
       skippedShortQueries: 0,
     };
@@ -126,21 +182,28 @@ class OlaMapsService {
     this.inFlightAutocomplete.clear();
     this.inFlightPlaceDetails.clear();
     this.inFlightReverseGeocode.clear();
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(STORAGE_KEYS.autocomplete);
+        window.localStorage.removeItem(STORAGE_KEYS.details);
+        window.localStorage.removeItem(STORAGE_KEYS.reverse);
+      }
+    } catch {}
   }
 
   /**
-   * Search places using Ola Maps Autocomplete API with regional biasing, TTL cache, and in-flight coalescing
+   * Search places using Ola Maps Autocomplete API with regional biasing, persistent LRU cache, and in-flight coalescing
    */
   async autocomplete(query: string, signal?: AbortSignal): Promise<PlacePrediction[]> {
     this.stats.totalCalls++;
     const trimmed = query.trim();
-    if (!trimmed || trimmed.length < 2) {
+    if (!trimmed || trimmed.length < 3) {
       this.stats.skippedShortQueries++;
       return [];
     }
 
     const cacheKey = trimmed.toLowerCase();
-    const cached = this.getCached(this.autocompleteCache, cacheKey);
+    const cached = this.getCached(this.autocompleteCache, cacheKey, STORAGE_KEYS.autocomplete);
     if (cached !== undefined) {
       this.stats.cacheHits++;
       return cached;
@@ -177,7 +240,13 @@ class OlaMapsService {
                 lat: p.geometry?.location?.lat,
                 lng: p.geometry?.location?.lng,
               }));
-              this.setCached(this.autocompleteCache, cacheKey, mapped);
+              this.setCached(
+                this.autocompleteCache,
+                cacheKey,
+                mapped,
+                AUTOCOMPLETE_TTL_MS,
+                STORAGE_KEYS.autocomplete
+              );
               return mapped;
             }
           }
@@ -191,7 +260,13 @@ class OlaMapsService {
       this.stats.networkRequestsSent++;
       const fallbackResults = await this.fallbackSearch(trimmed, signal);
       if (fallbackResults.length > 0) {
-        this.setCached(this.autocompleteCache, cacheKey, fallbackResults);
+        this.setCached(
+          this.autocompleteCache,
+          cacheKey,
+          fallbackResults,
+          AUTOCOMPLETE_TTL_MS,
+          STORAGE_KEYS.autocomplete
+        );
       }
       return fallbackResults;
     })();
@@ -211,7 +286,7 @@ class OlaMapsService {
     this.stats.totalCalls++;
     if (!placeId) return null;
 
-    const cached = this.getCached(this.placeDetailsCache, placeId);
+    const cached = this.getCached(this.placeDetailsCache, placeId, STORAGE_KEYS.details);
     if (cached !== undefined) {
       this.stats.cacheHits++;
       return cached;
@@ -247,7 +322,13 @@ class OlaMapsService {
                 lng: Number(result.geometry.location.lng),
                 name: result.name || '',
               };
-              this.setCached(this.placeDetailsCache, placeId, details);
+              this.setCached(
+                this.placeDetailsCache,
+                placeId,
+                details,
+                DETAILS_AND_REVERSE_TTL_MS,
+                STORAGE_KEYS.details
+              );
               return details;
             }
           }
@@ -269,14 +350,14 @@ class OlaMapsService {
   }
 
   /**
-   * Reverse Geocode coordinates to human-readable address with 5-decimal (~1.1m) TTL cache and coalescing
+   * Reverse Geocode coordinates to human-readable address with 4-decimal (~11m) persistent 7-day LRU cache
    */
   async reverseGeocode(lat: number, lng: number, signal?: AbortSignal): Promise<string> {
     this.stats.totalCalls++;
     if (isNaN(lat) || isNaN(lng)) return '';
 
-    const coordKey = `${lat.toFixed(5)},${lng.toFixed(5)}`;
-    const cached = this.getCached(this.reverseGeocodeCache, coordKey);
+    const coordKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const cached = this.getCached(this.reverseGeocodeCache, coordKey, STORAGE_KEYS.reverse);
     if (cached !== undefined) {
       this.stats.cacheHits++;
       return cached;
@@ -303,7 +384,13 @@ class OlaMapsService {
             if (data.results && data.results.length > 0) {
               const formatted = data.results[0].formatted_address;
               if (formatted && formatted.length > 5) {
-                this.setCached(this.reverseGeocodeCache, coordKey, formatted);
+                this.setCached(
+                  this.reverseGeocodeCache,
+                  coordKey,
+                  formatted,
+                  DETAILS_AND_REVERSE_TTL_MS,
+                  STORAGE_KEYS.reverse
+                );
                 return formatted;
               }
             }
@@ -318,7 +405,13 @@ class OlaMapsService {
       this.stats.networkRequestsSent++;
       const fallbackAddr = await this.fallbackReverseGeocode(lat, lng, signal);
       if (fallbackAddr) {
-        this.setCached(this.reverseGeocodeCache, coordKey, fallbackAddr);
+        this.setCached(
+          this.reverseGeocodeCache,
+          coordKey,
+          fallbackAddr,
+          DETAILS_AND_REVERSE_TTL_MS,
+          STORAGE_KEYS.reverse
+        );
       }
       return fallbackAddr;
     })();

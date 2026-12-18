@@ -5553,19 +5553,213 @@ html.q-kb-open .floating-order-banner {
 }
 
 .auth-google-gis-wrap {
+  position: relative;
   width: 100%;
+  min-height: 50px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  overflow: visible;
 }
 
 .auth-google-gis-slot {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
+  padding: 2px 0;
   display: flex;
   justify-content: center;
   align-items: center;
+  overflow: visible;
+  transition: opacity 0.16s ease;
+}
+
+.auth-google-gis-slot.is-measuring {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth-google-gis-slot > div {
+  min-height: 44px !important;
+  max-width: 100% !important;
+  overflow: visible !important;
+}
+
+.auth-google-gis-slot iframe {
+  min-height: 44px !important;
+  max-width: none !important;
+  overflow: visible !important;
+}
+
+.auth-gis-loading-pill {
+  position: absolute;
+  inset: 2px 0;
+  min-height: 44px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 50%, #F1F5F9 75%);
+  background-size: 200% 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748B;
+  pointer-events: none;
+}
+
+.auth-gis-retry-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.auth-gis-slot--hidden {
+  display: none !important;
+}
+
+.auth-google-gis-slot.is-busy {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.auth-gis-fallback-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #64748B;
+  text-align: center;
+}
+
+.auth-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-error-icon {
+  flex-shrink: 0;
+}
+
+/* ─── AUTH SUCCESS CHECKMARK & RIPPLE ANIMATION (~500ms) ─────────────── */
+.auth-success-stage {
+  min-height: 220px;
+  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.auth-success-badge-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-success-circle {
+  position: relative;
+  z-index: 2;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.34), 0 0 0 4px rgba(158, 0, 181, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: authSuccessPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.auth-success-check-svg {
+  width: 36px;
+  height: 36px;
+}
+
+.auth-success-check-path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: authCheckDraw 0.28s 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.auth-success-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid rgba(158, 0, 181, 0.45);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth-success-ripple--outer {
+  animation: authRippleExpand 0.52s ease-out forwards;
+}
+
+.auth-success-ripple--inner {
+  border-color: rgba(16, 185, 129, 0.5);
+  animation: authRippleExpand 0.48s 0.08s ease-out forwards;
+}
+
+.auth-success-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0F172A;
+  letter-spacing: -0.02em;
+  animation: authSuccessFadeUp 0.28s 0.12s ease-out both;
+}
+
+@keyframes authSuccessPop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes authCheckDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes authRippleExpand {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes authSuccessFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .auth-google-verifying-pill {
@@ -5793,9 +5987,9 @@ html.q-kb-open .floating-order-banner {
   background: #FFFFFF;
   border-radius: 28px;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   box-shadow: 0 24px 70px rgba(34, 0, 44, 0.34);
-  animation: slideUpModal 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: authModalFadeIn 0.2s ease-out;
   display: flex;
   flex-direction: column;
 }
@@ -5804,10 +5998,20 @@ html.q-kb-open .floating-order-banner {
   position: relative;
   height: 112px;
   overflow: hidden;
+  border-radius: 28px 28px 0 0;
   background: linear-gradient(135deg, #7C008E 0%, #C028D7 100%);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@keyframes authModalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .auth-mini-hero-bg {

@@ -1,9 +1,12 @@
 import { supabase } from '../config/supabase';
 import { Store, CatalogItem, Order, CartItem, CartStoreInfo, OrderStatus, Coupon, DeliveryFeeConfig, OrderReviewInput } from '../types';
 import { isInsideServiceZone, ZONE_RADIUS_KM } from '../utils/serviceZone';
-import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, DEFAULT_MULTI_STORE_CONFIG, DEFAULT_GROCERY_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import { calculateMultiStoreDeliveryFee, getMaxInterStoreDistanceKm, MULTI_STORE_RULE_DEFAULTS } from '../utils/multiStoreFee';
 import { getRoute } from './rideService';
-import { fetchSharedActivePromotions, fetchSharedFeeConfigRows, fetchSharedRawStores } from './sharedCatalogCache';
+import { fetchSharedActivePromotions, fetchSharedFeeConfigRows, fetchSharedFoodStoreIndex, fetchSharedRawStores } from './sharedCatalogCache';
+import { computeUnifiedFee, FeeConfigUnavailableError } from './feeEngine';
+import { GROCERY_DEFAULT_LOCATION, GROCERY_STORE_ID } from '../constants/hubs';
+import { readIdbCatalog, writeIdbCatalog } from './catalogSnapshotService';
 
 export interface Promotion {
   id: string;
@@ -48,8 +51,22 @@ const _inFlightStores: Map<string, Promise<Store[]>> = new Map();
 const _inFlightCategories: Map<string, Promise<CategoryItem[]>> = new Map();
 const _inFlightItems: Map<string, Promise<CatalogItem[]>> = new Map();
 let _inFlightWarmCatalog: Promise<void> | null = null;
-const CATALOG_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
-const CATALOG_QUERY_TIMEOUT_MS = 6000;
+const CATALOG_CACHE_TTL_MS = 10 * 60_000; // 10 minutes in-memory SWR cache
+const CATALOG_IDB_TTL_MS = 30 * 60_000; // 30 minutes cross-reload IndexedDB cache (zero repeat DB egress)
+const CATALOG_CATEGORY_IDB_TTL_MS = 24 * 60 * 60_000; // 24h for categories
+const CATALOG_QUERY_TIMEOUT_MS = 12000;
+
+function optimizeCloudinaryThumb(url?: string | null, width = 320): string | null {
+  if (!url) return null;
+  const clean = String(url).trim();
+  if (!clean.startsWith('http')) return null;
+  if (!clean.includes('res.cloudinary.com') || !clean.includes('/image/upload/')) {
+    return clean;
+  }
+  const [prefix, rest] = clean.split('/image/upload/');
+  const cleanRest = rest.replace(/^(f_auto,q_auto[^/]*\/)/, '');
+  return `${prefix}/image/upload/f_auto,q_auto:eco,w_${width},c_limit/${cleanRest}`;
+}
 
 function withCatalogTimeout<T>(promise: PromiseLike<T>, label: string): Promise<T> {
   return Promise.race([
@@ -78,21 +95,7 @@ function writePersistentCache<T>(key: string, data: T): void {
   } catch {}
 }
 
-const DEFAULT_DELIVERY_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
-  service_type: 'food',
-  base_fee: 30,
-  included_km: 2,
-  fee_per_km: 0,
-  minimum_fee: 30,
-  maximum_fee: 30,
-  gst_percentage: 0,
-  is_active: true,
-};
-
-const GROCERY_DEFAULT_FEE_CONFIG: Partial<DeliveryFeeConfig> = {
-  ...DEFAULT_GROCERY_MULTI_STORE_CONFIG,
-  is_active: true,
-};
+// Delivery fee rules come strictly from live Supabase `fee_config` (via feeEngine / sharedCatalogCache) — no mock fallback prices.
 
 async function resolveAuthUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId && explicitUserId !== 'guest' && explicitUserId.trim()) {
@@ -270,27 +273,27 @@ export const CatalogService = {
     if (!strict && _cachedDeliveryFeeConfigs[domain]) {
       return _cachedDeliveryFeeConfigs[domain];
     }
-    try {
-      const data = await fetchSharedFeeConfigRows(strict);
+    const data = await fetchSharedFeeConfigRows(strict);
 
-      if (data && data.length > 0) {
-        for (const row of data) {
-          if (row.service_type) {
-            _cachedDeliveryFeeConfigs[row.service_type] = row;
-          }
+    if (data && data.length > 0) {
+      for (const row of data) {
+        if (row.service_type) {
+          _cachedDeliveryFeeConfigs[row.service_type] = row;
         }
-        const matched = data.find(r => r.service_type === domain);
-        if (matched) return matched;
-        if (domain === 'grocery') return GROCERY_DEFAULT_FEE_CONFIG;
-        if (data[0]) return data[0];
       }
-
-      // Resilient canonical fallback matching Android FeeConfigService.getFreshDeliveryForBilling
-      return _cachedDeliveryFeeConfigs[domain] || (domain === 'grocery' ? GROCERY_DEFAULT_FEE_CONFIG : DEFAULT_DELIVERY_FEE_CONFIG);
-    } catch (err: any) {
-      console.warn('[CatalogService] Live delivery fee config notice, using canonical fallback:', err?.message || err);
-      return _cachedDeliveryFeeConfigs[domain] || (domain === 'grocery' ? GROCERY_DEFAULT_FEE_CONFIG : DEFAULT_DELIVERY_FEE_CONFIG);
+      const matched = data.find((r) => r.service_type === domain);
+      if (matched) return matched;
+      if (domain === 'food' && data.some((r) => r.service_type === 'grocery' && r.source_table !== 'fee_config')) {
+        // Transitional live-DB fallback only while fee_config is empty pre-migration
+        const groceryLegacy = data.find((r) => r.service_type === 'grocery');
+        if (groceryLegacy) return { ...groceryLegacy, service_type: 'food' };
+      }
     }
+
+    if (!strict && _cachedDeliveryFeeConfigs[domain]) {
+      return _cachedDeliveryFeeConfigs[domain];
+    }
+    throw new FeeConfigUnavailableError(domain);
   },
 
   async calculateRoadDistanceKm(
@@ -316,44 +319,71 @@ export const CatalogService = {
   calculateDeliveryFee(
     distanceKm: number,
     config?: Partial<DeliveryFeeConfig>
-  ): { deliveryFee: number; deliveryTime: string; gstAmount: number; isGstApplicable: boolean; totalDeliveryCharge: number } {
-    const activeCfg = config || _cachedDeliveryFeeConfigs['food'] || DEFAULT_DELIVERY_FEE_CONFIG;
-    const isGroceryCfg = activeCfg.service_type === 'grocery' || (Number(activeCfg.included_km) === 0 && Number(activeCfg.fee_per_km) === 12);
-    const baseFee = Number(activeCfg.base_fee ?? 30);
-    const includedKm = Number(activeCfg.included_km ?? (isGroceryCfg ? 0 : 2));
-    const feePerKm = Number(activeCfg.fee_per_km ?? (isGroceryCfg ? 12 : 14));
-    const minFee = Number(activeCfg.minimum_fee ?? baseFee);
-    const maxFee = activeCfg.maximum_fee != null ? Number(activeCfg.maximum_fee) : null;
-    const gstPercentage = Number(activeCfg.gst_percentage ?? (isGroceryCfg ? 0 : 18));
-
-    const safeDist = Math.max(0, Number(distanceKm) || 0);
-    const extraKm = Math.max(0, safeDist - includedKm);
-    const calculatedFee = baseFee + extraKm * feePerKm;
-    let deliveryFee = Math.max(minFee, calculatedFee);
-    if (maxFee != null && maxFee >= minFee) {
-      deliveryFee = Math.min(maxFee, deliveryFee);
+  ): {
+    deliveryFee: number;
+    feeSubtotal: number;
+    deliveryTime: string;
+    gstAmount: number;
+    isGstApplicable: boolean;
+    gstPercentage: number;
+    surgeType: string | null;
+    surgeAmount: number;
+    isSurgeActive: boolean;
+    surgeDeduction: boolean;
+    customerSurgeFee: number;
+    partnerSurgeBonus: number;
+    commissionPercentage: number;
+    commissionAmount: number;
+    totalDeliveryCharge: number;
+  } {
+    const activeCfg = config || _cachedDeliveryFeeConfigs['food'];
+    if (!activeCfg || activeCfg.base_fee == null) {
+      throw new FeeConfigUnavailableError('food');
     }
-    deliveryFee = isGroceryCfg ? Math.round(deliveryFee) : Number(deliveryFee.toFixed(2));
 
-    let gstAmount = 0;
-    let isGstApplicable = false;
-    if (gstPercentage > 1) {
-      gstAmount = Number(((deliveryFee * gstPercentage) / 100).toFixed(2));
-      isGstApplicable = true;
-    }
-    const totalDeliveryCharge = Number((deliveryFee + gstAmount).toFixed(2));
+    const calc = computeUnifiedFee(
+      {
+        serviceType: String(activeCfg.service_type || 'food'),
+        baseFee: Number(activeCfg.base_fee),
+        includedKm: Number(activeCfg.included_km ?? 0),
+        feePerKm: Number(activeCfg.fee_per_km ?? 0),
+        gstPercentage: Number(activeCfg.gst_percentage ?? 0),
+        commissionPercentage: Number(activeCfg.commission_percentage ?? 0),
+        surgeType: activeCfg.surge_type ?? null,
+        surgeAmount: Number(activeCfg.surge_amount ?? 0),
+        isSurgeActive: Boolean(activeCfg.is_surge_active),
+        surgeDeduction:
+          activeCfg.surge_deduction === undefined || activeCfg.surge_deduction === null
+            ? true
+            : Boolean(activeCfg.surge_deduction),
+        maximumFee: activeCfg.maximum_fee ?? null,
+        isActive: activeCfg.is_active !== false,
+        sourceTable: activeCfg.source_table || 'fee_config',
+      },
+      distanceKm
+    );
 
     let deliveryTime = '10 mins';
-    if (safeDist > includedKm) {
-      deliveryTime = `${10 + Math.ceil(extraKm) * 5} mins`;
+    if (calc.distanceKm > calc.includedKm) {
+      deliveryTime = `${10 + Math.ceil(calc.extraKm) * 5} mins`;
     }
 
     return {
-      deliveryFee,
+      deliveryFee: calc.deliveryFeeLine,
+      feeSubtotal: calc.feeSubtotal,
       deliveryTime,
-      gstAmount,
-      isGstApplicable,
-      totalDeliveryCharge,
+      gstAmount: calc.gstAmount,
+      isGstApplicable: calc.gstAmount > 0,
+      gstPercentage: calc.gstPercentage,
+      surgeType: calc.surgeType,
+      surgeAmount: calc.surgeAmount,
+      isSurgeActive: calc.isSurgeActive,
+      surgeDeduction: calc.surgeDeduction,
+      customerSurgeFee: calc.customerSurgeFee,
+      partnerSurgeBonus: calc.partnerSurgeBonus,
+      commissionPercentage: calc.commissionPercentage,
+      commissionAmount: calc.commissionAmount,
+      totalDeliveryCharge: calc.customerTotalFee,
     };
   },
 
@@ -388,6 +418,7 @@ export const CatalogService = {
           this.fetchLiveStores('grocery', userLat, userLng),
           this.fetchLiveCategories('food'),
           this.fetchLiveCategories('grocery'),
+          this.fetchLiveItems(),
         ]);
       } catch {
         // Non-fatal background warm
@@ -412,6 +443,14 @@ export const CatalogService = {
 
     const fetchTask = (async (): Promise<CategoryItem[]> => {
       try {
+        if (!forceFresh) {
+          const idbCats = await readIdbCatalog<CategoryItem[]>(`qkr_idb_cats_${domain}`, CATALOG_CATEGORY_IDB_TTL_MS);
+          if (idbCats && idbCats.length > 0) {
+            _categoriesCache.set(domain, { data: idbCats, ts: Date.now() });
+            writePersistentCache(`qkr_cache_cats_${domain}`, idbCats);
+            return idbCats;
+          }
+        }
         const { data, error } = await withCatalogTimeout(
           supabase
             .from('categories')
@@ -432,6 +471,7 @@ export const CatalogService = {
           }));
           _categoriesCache.set(domain, { data: mapped, ts: Date.now() });
           writePersistentCache(`qkr_cache_cats_${domain}`, mapped);
+          void writeIdbCatalog(`qkr_idb_cats_${domain}`, mapped);
           return mapped;
         }
       } catch (e) {
@@ -467,10 +507,19 @@ export const CatalogService = {
 
     const promise = (async () => {
       try {
-        // Fetch fee config and stores IN PARALLEL via shared coalesced cache!
-        const [feeCfg, data] = await Promise.all([
+        if (!forceFresh) {
+          const idbStores = await readIdbCatalog<Store[]>(`qkr_idb_stores_${cacheKey}`, CATALOG_IDB_TTL_MS);
+          if (idbStores && idbStores.length > 0) {
+            _storesCache.set(cacheKey, { data: idbStores, ts: Date.now() });
+            writePersistentCache(`qkr_cache_stores_${cacheKey}`, idbStores);
+            return idbStores;
+          }
+        }
+        // Fetch fee config, stores, and dish index IN PARALLEL via shared coalesced cache!
+        const [feeCfg, data, foodIndex] = await Promise.all([
           this.fetchDeliveryFeeConfig(domain || 'food', false),
           fetchSharedRawStores(domain, forceFresh),
+          domain === 'grocery' ? Promise.resolve({} as Record<string, any>) : fetchSharedFoodStoreIndex(forceFresh),
         ]);
 
         if (Array.isArray(data)) {
@@ -480,6 +529,14 @@ export const CatalogService = {
               dist = this.calculateDistance(userLat, userLng, Number(d.latitude), Number(d.longitude));
             }
             const feeResult = this.calculateDeliveryFee(dist, feeCfg);
+            const meta = foodIndex[String(d.id)];
+            const resolvedImage =
+              optimizeCloudinaryThumb(d.image_url, 480) ||
+              optimizeCloudinaryThumb(meta?.heroImageUrl, 480) ||
+              'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80';
+            const computedVeg = meta
+              ? meta.dishCount > 0 && meta.nonVegCount === 0
+              : resolveIsPureVeg(d.is_pure_veg, d.name);
 
             return {
               id: d.id,
@@ -495,8 +552,8 @@ export const CatalogService = {
               minOrder: d.min_order != null ? Number(d.min_order) : undefined,
               cuisine: d.description || (d.store_type === 'grocery' ? 'Fresh Groceries & Daily Essentials' : 'Biryani, South Indian & Chettinad'),
               cuisineTa: d.description_ta || (d.store_type === 'grocery' ? 'புதிய மளிகை & தினசரி தேவைகள்' : 'சுவையான உணவு & பிரியாணி'),
-              imageUrl: d.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
-              bannerUrl: d.banner_url || d.image_url,
+              imageUrl: resolvedImage,
+              bannerUrl: d.banner_url || resolvedImage,
               address: d.address || 'Punjai Puliyampatti',
               latitude: d.latitude,
               longitude: d.longitude,
@@ -504,11 +561,18 @@ export const CatalogService = {
               isActive: d.is_active,
               featured: true,
               offers: Array.isArray(d.offers) && d.offers.length > 0 ? d.offers : undefined,
-              isPureVeg: resolveIsPureVeg(d.is_pure_veg, d.name),
+              isPureVeg: computedVeg,
+              dishCount: meta?.dishCount,
+              dishNames: meta?.dishNames,
+              categoryTags: meta?.categoryNames,
+              verificationStatus: d.verification_status,
             };
           });
-          _storesCache.set(cacheKey, { data: mapped, ts: Date.now() });
-          writePersistentCache(`qkr_cache_stores_${cacheKey}`, mapped);
+          if (mapped.length > 0) {
+            _storesCache.set(cacheKey, { data: mapped, ts: Date.now() });
+            writePersistentCache(`qkr_cache_stores_${cacheKey}`, mapped);
+            void writeIdbCatalog(`qkr_idb_stores_${cacheKey}`, mapped);
+          }
           return mapped;
         }
       } catch (e) {
@@ -524,10 +588,12 @@ export const CatalogService = {
   },
 
   async fetchStoreDetails(storeId: string): Promise<Store | null> {
+    const memStore = this.getStoreById(storeId);
+    if (memStore) return memStore;
     try {
       const { data, error } = await supabase
         .from('stores')
-        .select('*')
+        .select('id, name, store_type, rating, order_count, description, image_url, address, latitude, longitude, is_active, verification_status')
         .eq('id', storeId)
         .maybeSingle();
 
@@ -538,26 +604,26 @@ export const CatalogService = {
         return {
           id: data.id,
           name: data.name,
-          nameTa: data.name_ta || data.name,
-          category: data.store_type || 'food',
+          nameTa: data.name,
+          category: (data.store_type || 'food') as Store['category'],
           rating: Number(data.rating) || 4.8,
           ratingCount: data.order_count || 120,
           deliveryTimeMins: parseInt(feeResult.deliveryTime) || 20,
           deliveryTime: feeResult.deliveryTime,
           deliveryFee: feeResult.deliveryFee,
           distanceKm: dist,
-          minOrder: data.min_order != null ? Number(data.min_order) : undefined,
+          minOrder: undefined,
           cuisine: data.description || 'Authentic Food & Delicacies',
           imageUrl: data.image_url || 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80',
-          bannerUrl: data.banner_url || data.image_url,
+          bannerUrl: data.image_url,
           address: data.address || 'Punjai Puliyampatti',
           latitude: data.latitude,
           longitude: data.longitude,
           is_active: data.is_active,
           isActive: data.is_active,
           featured: true,
-          offers: Array.isArray(data.offers) && data.offers.length > 0 ? data.offers : undefined,
-          isPureVeg: resolveIsPureVeg(data.is_pure_veg, data.name),
+          offers: undefined,
+          isPureVeg: resolveIsPureVeg(undefined, data.name),
         };
       }
     } catch {
@@ -579,10 +645,18 @@ export const CatalogService = {
 
     const promise = (async () => {
       try {
+        if (!forceFresh) {
+          const idbItems = await readIdbCatalog<CatalogItem[]>(`qkr_idb_items_${cacheKey}`, CATALOG_IDB_TTL_MS);
+          if (idbItems && idbItems.length > 0) {
+            _itemsCache.set(cacheKey, { data: idbItems, ts: Date.now() });
+            writePersistentCache(`qkr_cache_items_${cacheKey}`, idbItems);
+            return idbItems;
+          }
+        }
         let query = supabase
           .from('catalog_items')
           .select(
-            'id, store_id, category_id, name, name_ta, description, description_ta, price, selling_price, original_price, discount_percentage, is_veg, unit, rating, order_count, image_url, is_available, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)'
+            'id, store_id, category_id, name, name_ta, description, description_ta, price, selling_price, mrp, is_veg, unit, rating, order_count, image_url, is_available, categories(id, name, name_ta, icon), store:stores!inner(id, name, store_type, is_active)'
           )
           .eq('is_available', true)
           .eq('stores.is_active', true);
@@ -598,15 +672,17 @@ export const CatalogService = {
         );
         if (!error && data && data.length > 0) {
           const mapped: CatalogItem[] = data.map((d: any) => {
-            const basePrice = Number(d.price) || 0;
-            const selling = d.selling_price !== null && d.selling_price !== undefined ? Number(d.selling_price) : null;
+            const basePrice = Number(d.mrp ?? d.price) || 0;
+            const selling = d.selling_price !== null && d.selling_price !== undefined ? Number(d.selling_price) : Number(d.price) || null;
             const effectivePrice = selling !== null && !Number.isNaN(selling) ? selling : basePrice;
             const origPrice =
               selling !== null && basePrice > selling
                 ? basePrice
-                : d.original_price
-                  ? Number(d.original_price)
-                  : undefined;
+                : undefined;
+            const calcDiscountPct =
+              origPrice && origPrice > effectivePrice
+                ? Math.round(((origPrice - effectivePrice) / origPrice) * 100)
+                : undefined;
 
             return {
               id: d.id,
@@ -618,19 +694,20 @@ export const CatalogService = {
               descriptionTa: d.description_ta || '',
               price: effectivePrice,
               originalPrice: origPrice,
-              discountPercentage: d.discount_percentage ? Number(d.discount_percentage) : undefined,
+              discountPercentage: calcDiscountPct,
               category: formatCategoryDisplay(d.categories?.name || d.category_id, d.store?.store_type === 'grocery' ? 'Groceries' : 'Specialties'),
               categoryIcon: d.categories?.icon || null,
               isVeg: d.is_veg !== null ? Boolean(d.is_veg) : true,
               unit: extractPackSize(d.unit, d.name, d.description),
               rating: Number(d.rating) || 4.8,
               orderCount: d.order_count ?? 0,
-              imageUrl: d.image_url || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
+              imageUrl: optimizeCloudinaryThumb(d.image_url, 240) || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=500&auto=format&fit=crop&q=80',
               isAvailable: true,
             };
           });
           _itemsCache.set(cacheKey, { data: mapped, ts: Date.now() });
           writePersistentCache(`qkr_cache_items_${cacheKey}`, mapped);
+          void writeIdbCatalog(`qkr_idb_items_${cacheKey}`, mapped);
           return mapped;
         }
         if (error) {
@@ -950,41 +1027,93 @@ export const CatalogService = {
       throw new Error('Selected delivery address was not found in your saved addresses. Please select or add an address on the map.');
     }
 
-    const storeId = payload.storeId || payload.items[0]?.item?.storeId || '';
-    const storeName = payload.storeName || payload.items[0]?.storeName || 'Quickora Store';
+    const isGroceryPayload = payload.domain === 'grocery';
+    const rawStoreId = payload.storeId || payload.items[0]?.item?.storeId || '';
+    const storeName = isGroceryPayload
+      ? GROCERY_DEFAULT_LOCATION.label
+      : payload.storeName || payload.items[0]?.storeName || 'Quickora Store';
     const idempotencyKey = payload.idempotencyKey || generateSecureIdempotencyKey();
     const paymentRef = `${payload.paymentMethod === 'cod' ? 'COD' : 'UPI'}_${idempotencyKey.slice(0, 8)}`;
 
-    // 2. Pre-order Inventory, Store & Cross-Store Cart Validation
-    if (!storeId || storeId === 'default_store') {
-      throw new Error('Please select a valid store to place your order.');
-    }
+    const isUuid = (val: string) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
-    // Backend Single-Store Constraint: verify that all submitted items belong to storeId
-    for (const item of payload.items) {
-      const itemStoreId = item.item?.storeId;
-      if (itemStoreId && itemStoreId !== storeId) {
-        throw new Error(`Cross-store order rejected. Item "${item.item?.name || 'Unknown'}" belongs to a different store.`);
+    let storeId = rawStoreId;
+    let storeData: any = null;
+
+    if (isGroceryPayload) {
+      // Skip store verification & cross-store checks for Grocery; prefer canonical 'Grocery Store' UUID
+      const preferredIds = Array.from(new Set([GROCERY_STORE_ID, ...(isUuid(rawStoreId) ? [rawStoreId] : [])]));
+      for (const candidateId of preferredIds) {
+        const { data: exactStore } = await supabase
+          .from('stores')
+          .select('id, name, store_type, is_active, latitude, longitude')
+          .eq('id', candidateId)
+          .maybeSingle();
+        if (exactStore?.id) {
+          storeId = exactStore.id;
+          storeData = exactStore;
+          break;
+        }
       }
-    }
+      if (!storeData) {
+        const { data: anyGrocery } = await supabase
+          .from('stores')
+          .select('id, name, store_type, is_active, latitude, longitude')
+          .eq('store_type', 'grocery')
+          .order('is_active', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (anyGrocery?.id) {
+          storeId = anyGrocery.id;
+          storeData = anyGrocery;
+        } else {
+          const { data: anyStore } = await supabase
+            .from('stores')
+            .select('id, name, store_type, is_active, latitude, longitude')
+            .limit(1)
+            .maybeSingle();
+          if (anyStore?.id) {
+            storeId = anyStore.id;
+            storeData = anyStore;
+          }
+        }
+      }
+      if (!storeData || !isUuid(storeId)) {
+        throw new Error('Unable to resolve a backing store record for grocery checkout.');
+      }
+    } else {
+      // Food flow: strict store verification & cross-store isolation
+      if (!storeId || storeId === 'default_store') {
+        throw new Error('Please select a valid store to place your order.');
+      }
 
-    const { data: storeData, error: storeError } = await supabase
-      .from('stores')
-      .select('id, name, store_type, is_active, latitude, longitude')
-      .eq('id', storeId)
-      .maybeSingle();
+      for (const item of payload.items) {
+        const itemStoreId = item.item?.storeId;
+        if (itemStoreId && itemStoreId !== storeId) {
+          throw new Error(`Cross-store order rejected. Item "${item.item?.name || 'Unknown'}" belongs to a different store.`);
+        }
+      }
 
-    if (storeError) {
-      console.error('[CatalogService] Store lookup failed:', storeError);
-      throw new Error('Unable to verify store availability. Please check your connection and try again.');
-    }
+      const { data: fetchedStore, error: storeError } = await supabase
+        .from('stores')
+        .select('id, name, store_type, is_active, latitude, longitude')
+        .eq('id', storeId)
+        .maybeSingle();
 
-    if (!storeData) {
-      throw new Error('The selected store was not found or is no longer available.');
-    }
+      if (storeError) {
+        console.error('[CatalogService] Store lookup failed:', storeError);
+        throw new Error('Unable to verify store availability. Please check your connection and try again.');
+      }
 
-    if (storeData.is_active === false) {
-      throw new Error(`${storeData.name || 'This store'} is currently closed and not accepting orders.`);
+      if (!fetchedStore) {
+        throw new Error('The selected store was not found or is no longer available.');
+      }
+
+      if (fetchedStore.is_active === false) {
+        throw new Error(`${fetchedStore.name || 'This store'} is currently closed and not accepting orders.`);
+      }
+      storeData = fetchedStore;
     }
 
     // Validate cart items
@@ -997,38 +1126,44 @@ export const CatalogService = {
       throw new Error('One or more items in your cart are invalid. Please refresh the store menu.');
     }
 
-    const { data: liveItems, error: itemsError } = await supabase
-      .from('catalog_items')
-      .select('id, name, price, selling_price, store_id, is_available, is_active, source')
-      .in('id', itemIds);
+    const queryIds = isGroceryPayload ? itemIds.filter(isUuid) : itemIds;
+    let liveItems: any[] = [];
+    if (queryIds.length > 0) {
+      const { data: queriedItems, error: itemsError } = await supabase
+        .from('catalog_items')
+        .select('id, name, price, selling_price, store_id, is_available, is_active, source')
+        .in('id', queryIds);
 
-    if (itemsError) {
-      console.error('[CatalogService] Item lookup failed:', itemsError);
-      throw new Error('Unable to verify item availability. Please try again.');
+      if (itemsError) {
+        console.error('[CatalogService] Item lookup failed:', itemsError);
+        throw new Error('Unable to verify item availability. Please try again.');
+      }
+      liveItems = queriedItems || [];
     }
 
-    if (!liveItems || liveItems.length === 0) {
-      throw new Error('None of the items in your cart could be found in the store catalog.');
-    }
-
-    // Ensure every single item in the cart was found in the database
+    const isGroceryDomain = isGroceryPayload || storeData.store_type === 'grocery';
     const liveItemMap = new Map(liveItems.map(item => [item.id, item]));
-    const missingCartItems = payload.items.filter(i => !liveItemMap.has(i.item.id));
-    if (missingCartItems.length > 0) {
-      const missingNames = missingCartItems.map(i => i.item.name || 'Unknown item').join(', ');
-      throw new Error(`The following item(s) are no longer listed in this store's catalog: ${missingNames}`);
-    }
 
-    const isGroceryDomain = payload.domain === 'grocery' || storeData.store_type === 'grocery';
+    if (!isGroceryDomain) {
+      if (liveItems.length === 0) {
+        throw new Error('None of the items in your cart could be found in the store catalog.');
+      }
 
-    // Backend Cross-Store Boundary check on live database records
-    // For manual grocery fulfilment, global ai_seed catalog items (store_id IS NULL) are valid across active grocery stores.
-    const crossStoreItems = liveItems.filter(
-      item => item.store_id && item.store_id !== storeId
-    );
-    if (crossStoreItems.length > 0) {
-      const crossNames = crossStoreItems.map(item => item.name).join(', ');
-      throw new Error(`Cross-store order rejected. The following item(s) belong to a different store: ${crossNames}`);
+      // Ensure every single item in the cart was found in the database
+      const missingCartItems = payload.items.filter(i => !liveItemMap.has(i.item.id));
+      if (missingCartItems.length > 0) {
+        const missingNames = missingCartItems.map(i => i.item.name || 'Unknown item').join(', ');
+        throw new Error(`The following item(s) are no longer listed in this store's catalog: ${missingNames}`);
+      }
+
+      // Backend Cross-Store Boundary check on live database records
+      const crossStoreItems = liveItems.filter(
+        item => item.store_id && item.store_id !== storeId
+      );
+      if (crossStoreItems.length > 0) {
+        const crossNames = crossStoreItems.map(item => item.name).join(', ');
+        throw new Error(`Cross-store order rejected. The following item(s) belong to a different store: ${crossNames}`);
+      }
     }
 
     // Stock enforcement stays strict for Food; disabled/manual fulfilment applies for Grocery (Round 3 rule 6)
@@ -1057,7 +1192,9 @@ export const CatalogService = {
           ? Number(live.selling_price)
           : live?.price != null
             ? Number(live.price)
-            : NaN;
+            : isGroceryDomain
+              ? Number(i.item.price)
+              : NaN;
       if (!Number.isFinite(rawUnitPrice) || rawUnitPrice < 0) {
         throw new Error(`Invalid item price for "${live?.name || i.item.name}". Please refresh the menu.`);
       }
@@ -1073,9 +1210,22 @@ export const CatalogService = {
     });
     authoritativeSubtotal = Number(authoritativeSubtotal.toFixed(2));
 
-    // Authoritatively calculate delivery distance, live DB fee config, GST, and coupon discount
-    const storeLat = storeData.latitude != null ? Number(storeData.latitude) : payload.storeLat;
-    const storeLng = storeData.longitude != null ? Number(storeData.longitude) : payload.storeLng;
+    if (isGroceryDomain && authoritativeSubtotal < GROCERY_DEFAULT_LOCATION.minOrder) {
+      throw new Error(
+        `Minimum grocery order value is ₹${GROCERY_DEFAULT_LOCATION.minOrder}. Please add ₹${Math.ceil(
+          GROCERY_DEFAULT_LOCATION.minOrder - authoritativeSubtotal
+        )} more to place your order.`
+      );
+    }
+
+    // Authoritatively calculate delivery distance, live DB fee config, GST, surge, commission, and coupon discount
+    const rawStoreLat = storeData.latitude != null ? Number(storeData.latitude) : payload.storeLat;
+    const rawStoreLng = storeData.longitude != null ? Number(storeData.longitude) : payload.storeLng;
+
+    // Grocery ALWAYS uses locked default hub 11.352445, 77.166650 as origin for customer delivery fee calculation
+    const storeLat = isGroceryDomain ? GROCERY_DEFAULT_LOCATION.lat : rawStoreLat;
+    const storeLng = isGroceryDomain ? GROCERY_DEFAULT_LOCATION.lng : rawStoreLng;
+
     const hasDeliveryCoords =
       typeof payload.deliveryLat === 'number' &&
       typeof payload.deliveryLng === 'number' &&
@@ -1085,7 +1235,9 @@ export const CatalogService = {
       typeof storeLat === 'number' &&
       typeof storeLng === 'number' &&
       Number.isFinite(storeLat) &&
-      Number.isFinite(storeLng);
+      Number.isFinite(storeLng) &&
+      storeLat !== 0 &&
+      storeLng !== 0;
 
     if (!hasDeliveryCoords) {
       throw new Error('Valid delivery coordinates are required to place an order.');
@@ -1179,8 +1331,8 @@ export const CatalogService = {
       return recovered;
     }
 
-    // 4. Strictly validate columns against public.orders schema (matching Android CatalogService.placeOrder)
-    const insertRecord = {
+    // 4. Strictly validate columns against public.orders schema (with graceful pre-migration snapshot fallback)
+    const coreInsertRecord = {
       user_id: effectiveUserId,
       store_id: storeId,
       store_type: payload.domain,
@@ -1193,12 +1345,12 @@ export const CatalogService = {
       delivery_address: payload.deliveryAddress,
       delivery_lat: payload.deliveryLat != null ? Number(payload.deliveryLat) : null,
       delivery_lng: payload.deliveryLng != null ? Number(payload.deliveryLng) : null,
-      store_lat: payload.storeLat != null ? Number(payload.storeLat) : null,
-      store_lng: payload.storeLng != null ? Number(payload.storeLng) : null,
+      store_lat: hasStoreCoords ? Number(storeLat) : (payload.storeLat != null ? Number(payload.storeLat) : null),
+      store_lng: hasStoreCoords ? Number(storeLng) : (payload.storeLng != null ? Number(payload.storeLng) : null),
       customer_name: payload.customerName || 'Customer',
       customer_phone: payload.customerPhone.replace(/\D/g, ''),
-      base_fee: Number(liveFeeConfig.base_fee ?? authoritativeDeliveryFee),
-      delivery_fee_per_km: Number(liveFeeConfig.fee_per_km ?? 14),
+      base_fee: Number(liveFeeConfig.base_fee ?? feeInfo.feeSubtotal),
+      delivery_fee_per_km: Number(liveFeeConfig.fee_per_km ?? 0),
       distance_km: Number(authoritativeDistKm.toFixed(2)),
       payment_method: (payload.paymentMethod === 'cod' ? 'cod' : 'upi') as 'cod' | 'upi',
       payment_status: 'pending' as 'pending' | 'paid', // MUST be pending at creation time
@@ -1206,11 +1358,29 @@ export const CatalogService = {
       notes: payload.deliveryNotes?.trim() || null,
     };
 
-    const { data, error } = await supabase
+    const insertWithSnapshot = {
+      ...coreInsertRecord,
+      surge_type: feeInfo.surgeType,
+      surge_amount: feeInfo.surgeAmount,
+      surge_deducted: feeInfo.isSurgeActive && feeInfo.surgeDeduction,
+      partner_surge_bonus: feeInfo.partnerSurgeBonus,
+      commission_percentage: feeInfo.commissionPercentage,
+      commission_amount: feeInfo.commissionAmount,
+    };
+
+    let { data, error } = await supabase
       .from('orders')
-      .insert([insertRecord])
+      .insert([insertWithSnapshot])
       .select('*')
       .single();
+
+    if (error && (((error as any).code === '42703') || ((error as any).code === 'PGRST204') || String(error.message || '').includes('column'))) {
+      ({ data, error } = await supabase
+        .from('orders')
+        .insert([coreInsertRecord])
+        .select('*')
+        .single());
+    }
 
     if (error) {
       // Concurrency & Idempotency: Gracefully recover order if unique constraint uq_orders_user_payment_ref hit (23505)
@@ -1295,16 +1465,18 @@ export const CatalogService = {
       throw new Error('Your cart is empty. Please add items to place an order.');
     }
 
-    // Single-store path: delegate directly to existing authoritative placeOrder()
-    if (payload.storeGroups.length === 1) {
+    // Single-store OR unified Grocery path: delegate directly to placeOrder() (grocery calculates from 11.352445, 77.166650 with zero store verification blocks)
+    const allGrocery = payload.storeGroups.every((g) => g.store.domain === 'grocery');
+    if (payload.storeGroups.length === 1 || allGrocery) {
       const single = payload.storeGroups[0];
-      const sub = single.items.reduce((acc, ci) => acc + ci.item.price * ci.quantity, 0);
+      const mergedItems = payload.storeGroups.flatMap((g) => g.items);
+      const sub = mergedItems.reduce((acc, ci) => acc + ci.item.price * ci.quantity, 0);
       return this.placeOrder({
         userId: payload.userId,
-        domain: single.store.domain,
+        domain: allGrocery ? 'grocery' : single.store.domain,
         storeId: single.store.id,
-        storeName: single.store.name,
-        items: single.items,
+        storeName: allGrocery ? GROCERY_DEFAULT_LOCATION.label : single.store.name,
+        items: mergedItems,
         subtotal: sub,
         deliveryFee: 0,
         gst: 0,
@@ -1314,8 +1486,8 @@ export const CatalogService = {
         deliveryAddressId: payload.deliveryAddressId,
         deliveryLat: payload.deliveryLat,
         deliveryLng: payload.deliveryLng,
-        storeLat: single.store.latitude,
-        storeLng: single.store.longitude,
+        storeLat: allGrocery ? GROCERY_DEFAULT_LOCATION.lat : single.store.latitude,
+        storeLng: allGrocery ? GROCERY_DEFAULT_LOCATION.lng : single.store.longitude,
         customerName: payload.customerName,
         customerPhone: payload.customerPhone,
         deliveryNotes: payload.deliveryNotes,
@@ -1345,10 +1517,10 @@ export const CatalogService = {
 
     const hasGroceryStops = payload.storeGroups.some((g) => g.store.domain === 'grocery');
     const liveFeeConfig = await this.fetchDeliveryFeeConfig(hasGroceryStops ? 'grocery' : 'food', true);
-    const maxStores = Number(liveFeeConfig.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order);
-    const maxInterKm = Number(liveFeeConfig.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km);
+    const maxStores = Number(liveFeeConfig.max_stores_per_order ?? MULTI_STORE_RULE_DEFAULTS.max_stores_per_order);
+    const maxInterKm = Number(liveFeeConfig.max_inter_store_km ?? MULTI_STORE_RULE_DEFAULTS.max_inter_store_km);
     const minExtraSub = Number(
-      liveFeeConfig.min_extra_store_subtotal ?? DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal
+      liveFeeConfig.min_extra_store_subtotal ?? MULTI_STORE_RULE_DEFAULTS.min_extra_store_subtotal
     );
 
     if (payload.storeGroups.length > maxStores) {
@@ -1445,12 +1617,12 @@ export const CatalogService = {
     // Measure OSRM road route across ordered stops -> customer cleanly for Grocery orders
     let roadRouteKmOverride: number | null = null;
     if (hasGroceryStops && validatedStores.length > 0) {
-      let prevLat = Number(validatedStores[0].latitude) || 11.3528;
-      let prevLng = Number(validatedStores[0].longitude) || 77.1686;
+      let prevLat = Number(validatedStores[0].latitude) || GROCERY_DEFAULT_LOCATION.lat;
+      let prevLng = Number(validatedStores[0].longitude) || GROCERY_DEFAULT_LOCATION.lng;
       let totalRoadKm = 0;
       for (let i = 1; i < validatedStores.length; i++) {
-        const nextLat = Number(validatedStores[i].latitude) || 11.3528;
-        const nextLng = Number(validatedStores[i].longitude) || 77.1686;
+        const nextLat = Number(validatedStores[i].latitude) || GROCERY_DEFAULT_LOCATION.lat;
+        const nextLng = Number(validatedStores[i].longitude) || GROCERY_DEFAULT_LOCATION.lng;
         const leg = await this.calculateRoadDistanceKm(prevLat, prevLng, nextLat, nextLng);
         totalRoadKm += leg.distanceKm;
         prevLat = nextLat;
@@ -1709,7 +1881,7 @@ export const CatalogService = {
         storeIds.length > 0
           ? supabase
               .from('stores')
-              .select('id, name, name_ta, store_type, image_url')
+              .select('id, name, store_type, image_url')
               .in('id', storeIds)
           : Promise.resolve({ data: null }),
         driverIds.length > 0

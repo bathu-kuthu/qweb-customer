@@ -1,5 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import './index.css';
 
 const rootEl = document.getElementById('root');
@@ -11,9 +13,20 @@ if (rootEl) {
     .then(({ default: App }) => {
       root.render(
         <StrictMode>
-          <App />
+          <QueryClientProvider client={queryClient}>
+            <App />
+          </QueryClientProvider>
         </StrictMode>
       );
+
+      // Register lightweight zero-egress asset/image cache Service Worker in production builds
+      if (import.meta.env.PROD && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {
+            // Non-blocking: SW registration is optional enhancement
+          });
+        });
+      }
     })
     .catch((err) => {
       if (import.meta.env.DEV) {

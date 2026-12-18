@@ -3,6 +3,9 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import {
   ALL_VEHICLES,
+  VEHICLE_CONFIG_MAP,
+  VEHICLE_FALLBACK_IMAGE,
+  VehicleId,
   DEFAULT_PUNJAI_PULIYAMPATTI,
   useLocalPois,
   FeeConfigService,
@@ -11,6 +14,9 @@ import {
   RideService,
   RouteResult,
   getClosestPoi,
+  getCachedActiveRide,
+  setCachedActiveRide,
+  clearCachedActiveRide,
 } from '../../services/rideService';
 import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 import { Poi, LocationPoint, Vehicle, Ride, FareState, DomainType } from '../../types';
@@ -22,12 +28,11 @@ import {
   buildNeutralZoneCircleGeoJson,
 } from '../../utils/quickoraMapStyle';
 import { ActiveRideTracker } from './ActiveRideTracker';
+import { formatSurgeLabel, roundMoney, subscribeFeeConfigUpdates } from '../../services/feeEngine';
+import { getCachedLiveLocation, saveCachedLiveLocation } from '../../utils/liveLocationCache';
 import {
   AlertTriangle,
   ShieldCheck,
-  Bike,
-  Car,
-  Package,
   Plus,
   Minus,
   Crosshair,
@@ -60,7 +65,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
   initialVehicleCategory = 'taxi',
 }) => {
   const { lang } = useLanguage();
-  const { user } = useAuth();
+  const { user, authChecked } = useAuth();
   const isTamil = lang === 'ta';
 
   // ── POIs State (Live Supabase local_pois) ──
@@ -70,24 +75,55 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const [bookingStep, setBookingStep] = useState<BookingStep>('pickup');
   const [isDraggingMap, setIsDraggingMap] = useState(false);
 
+  // Hydrate initial pickup state from pre-fetched accurate browser GPS if fresh (< 2 min & <= 60m)
+  const initialWarmGpsRef = useRef(getCachedLiveLocation());
+  const warmGps = initialWarmGpsRef.current;
+
   // Pickup & Drop Points
-  const [pickupPoi, setPickupPoi] = useState<Poi>(DEFAULT_PUNJAI_PULIYAMPATTI);
-  const [pickupSource, setPickupSource] = useState<'default' | 'current' | 'map' | 'search'>('default');
+  const [pickupPoi, setPickupPoi] = useState<Poi>(() =>
+    warmGps && warmGps.inZone
+      ? {
+          name: warmGps.shortName,
+          nameTa: warmGps.shortName,
+          lat: warmGps.lat,
+          lng: warmGps.lng,
+        }
+      : DEFAULT_PUNJAI_PULIYAMPATTI
+  );
+  const [pickupSource, setPickupSource] = useState<'default' | 'current' | 'map' | 'search'>(() =>
+    warmGps && warmGps.inZone ? 'current' : 'default'
+  );
   const [dropPoi, setDropPoi] = useState<Poi | null>(null);
   const [, setDropSource] = useState<'map' | 'search' | 'current' | null>(null);
 
-  // Current GPS Resolution State
+  // Current GPS Resolution & Accuracy Status State
+  type LocationStatusKind = 'locating' | 'accurate' | 'weak' | 'denied' | 'unavailable';
+  const [locationStatus, setLocationStatus] = useState<{
+    kind: LocationStatusKind;
+    accuracyMeters?: number;
+    howToEnableText?: string;
+  }>(() =>
+    warmGps
+      ? { kind: 'accurate', accuracyMeters: warmGps.accuracy }
+      : { kind: 'locating' }
+  );
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [gpsNoticeDismissed, setGpsNoticeDismissed] = useState(false);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
-  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(() =>
+    warmGps ? { lat: warmGps.lat, lng: warmGps.lng } : null
+  );
   const [mapReady, setMapReady] = useState(false);
 
   // Live Map Crosshair Selection State (for both Pickup & Drop steps on the SAME map)
-  const [, setMapPickCoords] = useState<{ lat: number; lng: number }>({
-    lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
-    lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
-  });
+  const [, setMapPickCoords] = useState<{ lat: number; lng: number }>(() =>
+    warmGps && warmGps.inZone
+      ? { lat: warmGps.lat, lng: warmGps.lng }
+      : {
+          lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
+          lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
+        }
+  );
   const [mapPickAddress, setMapPickAddress] = useState<string>('');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
 
@@ -126,12 +162,27 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   // Fares, Route & Booking State
   const [allFares, setAllFares] = useState<Record<string, FareState>>({});
+  const [fareEstimateState, setFareEstimateState] = useState<'idle' | 'estimating' | 'route' | 'fallback'>('idle');
   const [calculating, setCalculating] = useState(false);
   const [routeData, setRouteData] = useState<RouteResult | null>(null);
   const [receiverPhone, setReceiverPhone] = useState('');
   const [logisticsDetails, setLogisticsDetails] = useState('');
   const [bookingLoading, setBookingLoading] = useState(false);
-  const [activeRide, setActiveRide] = useState<Ride | null>(null);
+  const [pendingFareConfirmation, setPendingFareConfirmation] = useState<{
+    vehicleId: string;
+    newTotal: number;
+    fareState: FareState;
+  } | null>(null);
+  const [activeRide, setActiveRide] = useState<Ride | null>(() => {
+    try {
+      const rawUser = typeof window !== 'undefined' ? window.localStorage.getItem('quickora_web_user') : null;
+      const parsed = rawUser ? JSON.parse(rawUser) : null;
+      return parsed?.id ? getCachedActiveRide(parsed.id) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [activeRideChecking, setActiveRideChecking] = useState<boolean>(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Map SDK & Markers Refs
@@ -145,9 +196,20 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const vehicleMarkerRef = useRef<any>(null);
   const userGpsMarkerRef = useRef<any>(null);
   const isMapLoadedRef = useRef(false);
-  const hasFetchedGpsRef = useRef(false);
+  const isMapIdleRef = useRef(true);
+  const idleCenterRef = useRef<{ lat: number; lng: number }>({
+    lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
+    lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
+  });
   const resolvedGpsRef = useRef<{ lat: number; lng: number; address: string; inZone: boolean } | null>(null);
   const programmaticMoveRef = useRef(false);
+  const watchIdRef = useRef<number | null>(null);
+  const reverseGeoReqIdRef = useRef(0);
+  const autocompleteReqIdRef = useRef(0);
+  const pickupSourceRef = useRef(pickupSource);
+  pickupSourceRef.current = pickupSource;
+  const poisRef = useRef(pois);
+  poisRef.current = pois;
 
   const [bottomSheetHeight, setBottomSheetHeight] = useState(190);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
@@ -165,14 +227,160 @@ export const TransportView: React.FC<TransportViewProps> = ({
   const flyMapTo = useCallback((lng: number, lat: number, zoom: number, speed = 1.25) => {
     const map = olaMapInstanceRef.current;
     if (!map) return;
+    isMapIdleRef.current = false;
     programmaticMoveRef.current = true;
     map.flyTo({ center: [lng, lat], zoom, speed });
   }, []);
 
-  // Helper: Resolve Current GPS quickly (Zoom to GPS if in 10km circle, else Punjai Puliyampatti)
+  const applyGpsPosition = useCallback(
+    async (
+      pos: GeolocationPosition,
+      applyTo: 'auto' | 'pickup' | 'drop',
+      isManualAction: boolean
+    ): Promise<{ lat: number; lng: number; name: string; inZone: boolean; weak: boolean }> => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const accuracy = Math.round(pos.coords.accuracy ?? 999);
+      const inZone = isInsideServiceZone(lat, lng);
+
+      // Accuracy > 60m -> mark as weak and NEVER silently lock pickup!
+      if (accuracy > 60) {
+        setIsLocatingGps(false);
+        setLocationStatus({ kind: 'weak', accuracyMeters: accuracy });
+        setStatusMessage(
+          isTamil
+            ? `GPS சிக்னல் பலவீனமாக உள்ளது (±${accuracy}மீ). மேப்பை நகர்த்தவும் அல்லது Retry அழுத்தவும்.`
+            : `Weak GPS signal (±${accuracy}m). Move pin manually or tap Retry for accurate lock.`
+        );
+        return { lat, lng, name: '', inZone, weak: true };
+      }
+
+      setLocationStatus({ kind: 'accurate', accuracyMeters: accuracy });
+
+      const reqId = ++reverseGeoReqIdRef.current;
+      let shortName = isTamil ? 'தற்போதைய இடம்' : 'Current Location';
+
+      // Display label only: NEVER overwrite raw GPS { lat, lng } with a nearby POI's coordinates!
+      const closest = getClosestPoi(poisRef.current, lat, lng);
+      const hasClosePoiLabel = Boolean(
+        closest && calculateDistanceKm(lat, lng, closest.lat, closest.lng) < 0.2
+      );
+      if (hasClosePoiLabel && closest) {
+        shortName = isTamil && closest.nameTa ? closest.nameTa : closest.name;
+      } else {
+        try {
+          const addr = await olaMapsService.reverseGeocode(lat, lng);
+          if (reqId !== reverseGeoReqIdRef.current) {
+            return { lat, lng, name: shortName, inZone, weak: false };
+          }
+          if (typeof addr === 'string' && addr.trim()) {
+            shortName = addr.split(',')[0].trim();
+          }
+        } catch {
+          // keep fallback label
+        }
+      }
+
+      resolvedGpsRef.current = { lat, lng, address: shortName, inZone };
+      saveCachedLiveLocation({
+        lat,
+        lng,
+        accuracy,
+        inZone,
+        shortName,
+        ts: Date.now(),
+      });
+      setUserGpsCoords({ lat, lng });
+      setIsLocatingGps(false);
+
+      if (inZone) {
+        setGpsNotice(null);
+        // Keep exact GPS { lat, lng } coordinates untouched
+        const livePoi: Poi = {
+          name: shortName,
+          nameTa: shortName,
+          lat,
+          lng,
+        };
+
+        const canApplyAutoPickup =
+          isManualAction || pickupSourceRef.current === 'default' || pickupSourceRef.current === 'current';
+
+        if ((applyTo === 'auto' || applyTo === 'pickup') && canApplyAutoPickup) {
+          setPickupPoi(livePoi);
+          setPickupSource('current');
+          setMapPickCoords({ lat, lng });
+          setMapPickAddress(shortName);
+          if (olaMapInstanceRef.current && (isManualAction || pickupSourceRef.current === 'default')) {
+            flyMapTo(lng, lat, 15.2, 1.4);
+          }
+        } else if (applyTo === 'drop') {
+          setDropPoi(livePoi);
+          setDropSource('current');
+          setMapPickCoords({ lat, lng });
+          setMapPickAddress(shortName);
+          if (olaMapInstanceRef.current) {
+            flyMapTo(lng, lat, 15.0, 1.4);
+          }
+        }
+      } else {
+        // Outside 10km circle -> show clear notice before falling back center to Punjai Puliyampatti
+        setGpsNotice(
+          isTamil
+            ? `உங்கள் GPS (±${accuracy}மீ) 10 கி.மீ எல்லைக்கு வெளியே உள்ளது — புஞ்சை புளியம்பட்டி மையமாகக் காட்டப்படுகிறது.`
+            : `Your GPS (±${accuracy}m) is outside the 10 km service circle — centered on Punjai Puliyampatti.`
+        );
+        if ((applyTo === 'auto' || applyTo === 'pickup') && (isManualAction || pickupSourceRef.current === 'default')) {
+          setPickupPoi(DEFAULT_PUNJAI_PULIYAMPATTI);
+          setPickupSource('default');
+          setMapPickCoords({
+            lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
+            lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
+          });
+          setMapPickAddress(
+            isTamil ? DEFAULT_PUNJAI_PULIYAMPATTI.nameTa : DEFAULT_PUNJAI_PULIYAMPATTI.name
+          );
+          if (olaMapInstanceRef.current) {
+            flyMapTo(ZONE_CENTER.lng, ZONE_CENTER.lat, 13.5, 1.2);
+          }
+        }
+      }
+
+      return { lat, lng, name: shortName, inZone, weak: false };
+    },
+    [flyMapTo, isTamil]
+  );
+
+  const handleGpsError = useCallback(
+    (err?: GeolocationPositionError) => {
+      setIsLocatingGps(false);
+      if (err?.code === 1) {
+        const helpMsg = isTamil
+          ? 'உலாவி தள அமைப்பில் Location அனுமதி இயக்கி Retry அழுத்தவும்.'
+          : 'Enable Location in browser site settings (lock icon → Location → Allow) and tap Retry.';
+        setLocationStatus({ kind: 'denied', howToEnableText: helpMsg });
+        setGpsNotice(
+          isTamil
+            ? 'இருப்பிட அனுமதி மறுக்கப்பட்டது — புஞ்சை புளியம்பட்டி மையமாகக் காட்டப்படுகிறது.'
+            : 'Location permission denied — centered on Punjai Puliyampatti.'
+        );
+      } else {
+        setLocationStatus({ kind: 'unavailable' });
+        setGpsNotice(
+          isTamil
+            ? 'GPS சிக்னல் கிடைக்கவில்லை — Retry அழுத்தவும் அல்லது மேப்பை நகர்த்தவும்.'
+            : 'Location unavailable right now — tap Retry or pan the map manually.'
+        );
+      }
+    },
+    [isTamil]
+  );
+
+  // Explicit single-shot high-accuracy GPS resolution (for Retry & "Use GPS" actions)
   const detectCurrentLocation = useCallback(
     async (applyTo: 'auto' | 'pickup' | 'drop'): Promise<{ lat: number; lng: number; name: string; inZone: boolean } | null> => {
       if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+        setLocationStatus({ kind: 'unavailable' });
         setGpsNotice(
           isTamil
             ? 'உங்கள் உலாவியில் GPS ஆதரவு இல்லை — புஞ்சை புளியம்பட்டி மையமாகக் காட்டப்படுகிறது.'
@@ -182,124 +390,151 @@ export const TransportView: React.FC<TransportViewProps> = ({
       }
 
       setIsLocatingGps(true);
+      setLocationStatus({ kind: 'locating' });
       return new Promise((resolve) => {
         navigator.geolocation.getCurrentPosition(
           async (pos) => {
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
-            const inZone = isInsideServiceZone(lat, lng);
-
-            let shortName = isTamil ? 'தற்போதைய இடம்' : 'Current Location';
-            try {
-              const addr = await olaMapsService.reverseGeocode(lat, lng);
-              if (typeof addr === 'string' && addr.trim()) {
-                shortName = addr.split(',')[0].trim();
-              }
-            } catch {
-              // keep fallback
-            }
-
-            const closest = getClosestPoi(pois, lat, lng);
-            if (closest && calculateDistanceKm(lat, lng, closest.lat, closest.lng) < 0.2) {
-              shortName = isTamil && closest.nameTa ? closest.nameTa : closest.name;
-            }
-
-            resolvedGpsRef.current = { lat, lng, address: shortName, inZone };
-            setUserGpsCoords({ lat, lng });
-            setIsLocatingGps(false);
-
-            if (inZone) {
-              setGpsNotice(null);
-              const livePoi: Poi = {
-                name: shortName,
-                nameTa: shortName,
-                lat,
-                lng,
-              };
-
-              if (applyTo === 'auto' || applyTo === 'pickup') {
-                setPickupPoi(livePoi);
-                setPickupSource('current');
-                setMapPickCoords({ lat, lng });
-                setMapPickAddress(shortName);
-              } else if (applyTo === 'drop') {
-                setDropPoi(livePoi);
-                setDropSource('current');
-                setMapPickCoords({ lat, lng });
-                setMapPickAddress(shortName);
-              }
-
-              if (olaMapInstanceRef.current) {
-                flyMapTo(lng, lat, 15.2, 1.4);
-              }
-            } else {
-              // Outside 10km delivery circle → keep Punjai Puliyampatti as main center!
-              setGpsNotice(
-                isTamil
-                  ? 'நீங்கள் 10 கி.மீ சேவை எல்லைக்கு வெளியே உள்ளீர்கள் — புஞ்சை புளியம்பட்டி மையமாகக் காட்டப்படுகிறது.'
-                  : 'Your current location is outside the 10 km delivery circle — centered on Punjai Puliyampatti.'
-              );
-              if (applyTo === 'auto' || applyTo === 'pickup') {
-                setPickupPoi(DEFAULT_PUNJAI_PULIYAMPATTI);
-                setPickupSource('default');
-                setMapPickCoords({
-                  lat: DEFAULT_PUNJAI_PULIYAMPATTI.lat,
-                  lng: DEFAULT_PUNJAI_PULIYAMPATTI.lng,
-                });
-                setMapPickAddress(
-                  isTamil ? DEFAULT_PUNJAI_PULIYAMPATTI.nameTa : DEFAULT_PUNJAI_PULIYAMPATTI.name
-                );
-              }
-              if (olaMapInstanceRef.current) {
-                flyMapTo(ZONE_CENTER.lng, ZONE_CENTER.lat, 13.5, 1.2);
-              }
-            }
-
-            resolve({ lat, lng, name: shortName, inZone });
+            const res = await applyGpsPosition(pos, applyTo, true);
+            resolve(res.weak ? null : res);
           },
-          () => {
-            setIsLocatingGps(false);
-            setGpsNotice(
-              isTamil
-                ? 'தற்போதைய இருப்பிடம் கிடைக்கவில்லை — புஞ்சை புளியம்பட்டி மையமாகக் காட்டப்படுகிறது.'
-                : 'Location permission off — centered on Punjai Puliyampatti.'
-            );
+          (err) => {
+            handleGpsError(err);
             resolve(null);
           },
-          { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
         );
       });
     },
-    [isTamil, pois]
+    [applyGpsPosition, handleGpsError, isTamil]
   );
 
-  // Auto-fetch GPS immediately on mount
+  // Continuous watchPosition strictly during Pickup step (clearWatch on exit / unmount)
   useEffect(() => {
-    if (hasFetchedGpsRef.current) return;
-    hasFetchedGpsRef.current = true;
-    detectCurrentLocation('auto');
-  }, [detectCurrentLocation]);
+    if (
+      !authChecked ||
+      activeRideChecking ||
+      activeRide ||
+      bookingStep !== 'pickup' ||
+      typeof window === 'undefined' ||
+      !('geolocation' in navigator)
+    ) {
+      return;
+    }
 
-  // Check active ride for authenticated user on mount, and enforce clean state on logout
+    setIsLocatingGps(true);
+    setLocationStatus((prev) => (prev.kind === 'accurate' ? prev : { kind: 'locating' }));
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        void applyGpsPosition(pos, 'auto', false);
+      },
+      (err) => {
+        handleGpsError(err);
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+    );
+    watchIdRef.current = watchId;
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      if (watchIdRef.current === watchId) {
+        watchIdRef.current = null;
+      }
+    };
+  }, [authChecked, activeRideChecking, activeRide, bookingStep, applyGpsPosition, handleGpsError]);
+
+  // Verify active ride strictly with server on mount, auth resolve, and tab visibility return
+  const verifyActiveRide = useCallback(async (uid: string) => {
+    try {
+      const serverRide = await RideService.getActiveRide(uid);
+      if (serverRide) {
+        setCachedActiveRide(uid, serverRide);
+        setActiveRide(serverRide);
+      } else {
+        clearCachedActiveRide(uid);
+        setActiveRide(null);
+      }
+    } catch {
+      // Keep cached ride if transient network error, otherwise finish gate cleanly
+    } finally {
+      setActiveRideChecking(false);
+    }
+  }, []);
+
   useEffect(() => {
+    if (!authChecked) return;
     if (user?.id) {
-      RideService.getActiveRide(user.id).then((r) => {
-        if (r) setActiveRide(r);
-      });
+      const cached = getCachedActiveRide(user.id);
+      if (cached) {
+        setActiveRide(cached);
+      }
+      setActiveRideChecking(!cached);
+      void verifyActiveRide(user.id);
     } else {
+      clearCachedActiveRide();
+      setActiveRide(null);
+      setActiveRideChecking(false);
       setBookingStep('pickup');
       setDropPoi(null);
       setSearchFocused(false);
     }
-  }, [user?.id]);
+  }, [authChecked, user?.id, verifyActiveRide]);
 
-  // ── Fare & Road Route Calculation Pipeline ──
+  useEffect(() => {
+    if (!user?.id || typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && user?.id) {
+        void verifyActiveRide(user.id);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [user?.id, verifyActiveRide]);
+
+  // ── Fare & Road Route Calculation Pipeline (Shared computeFare + 300ms Debounce) ──
   const calcIdRef = useRef(0);
+
+  const buildFareStateEntry = useCallback(
+    (
+      details: ReturnType<typeof FeeConfigService.computeFare>,
+      distKm: number,
+      durMin: number,
+      coords: [number, number][]
+    ): FareState => ({
+      total: details.total,
+      dist: distKm,
+      dur: durMin || details.dur,
+      coords,
+      breakdown: {
+        base: details.base,
+        extra: details.extra,
+        rate: details.rate,
+        included_km: details.included_km,
+        extra_km_charge: details.extra_km_charge,
+        long_pickup_charge: details.long_pickup_charge,
+        surge_charges: details.surge_charges,
+        surge_type: details.surge_type,
+        surge_amount: details.surge_amount,
+        is_surge_active: details.is_surge_active,
+        surge_deduction: details.surge_deduction,
+        customer_surge_fee: details.customer_surge_fee,
+        partner_surge_bonus: details.partner_surge_bonus,
+        commission_percentage: details.commission_percentage,
+        commission_amount: details.commission_amount,
+        subtotal: details.subtotal,
+        gst_percentage: details.gst_percentage,
+        gst_amount: details.gst_amount,
+        cancellation_fee: details.cancellation_fee,
+      },
+    }),
+    []
+  );
 
   const calculateAllFares = useCallback(
     async (p: Poi, d: Poi | null, calcId: number) => {
       if (!d) {
         setCalculating(false);
+        setFareEstimateState('idle');
         setAllFares({});
         setRouteData(null);
         return;
@@ -309,6 +544,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
       if (baseDist < 0.05) {
         if (calcIdRef.current === calcId) {
           setCalculating(false);
+          setFareEstimateState('idle');
           setAllFares({});
           setRouteData(null);
         }
@@ -316,87 +552,91 @@ export const TransportView: React.FC<TransportViewProps> = ({
       }
 
       setCalculating(true);
-      const configs = await FeeConfigService.getAllTransportConfigs();
-      const estDist = parseFloat(baseDist.toFixed(2));
+      let configs: Awaited<ReturnType<typeof FeeConfigService.getAllTransportConfigs>> = [];
+      try {
+        // Fetch fee config ONCE per route calc and reuse across all 5 vehicles
+        configs = await FeeConfigService.getAllTransportConfigs();
+      } catch {
+        if (calcIdRef.current === calcId) {
+          setCalculating(false);
+          setAllFares({});
+        }
+        return;
+      }
+
+      const estDist = roundMoney(baseDist);
       const estDur = Math.max(2, Math.round(estDist * 2.5));
       const initialFaresMap: Record<string, FareState> = {};
 
       for (const v of ALL_VEHICLES) {
         const cfg = configs.find((c) => c.vehicle_type === v.id) || FeeConfigService.getSyncConfig(v.id);
+        if (!cfg) continue;
         const details = FeeConfigService.computeFare(cfg, estDist, 0);
-        initialFaresMap[v.id] = {
-          total: details.total,
-          dist: estDist,
-          dur: estDur,
-          coords: [
-            [p.lat, p.lng],
-            [d.lat, d.lng],
-          ],
-          breakdown: {
-            base: details.base,
-            extra: details.extra,
-            rate: details.rate,
-            included_km: details.included_km,
-            extra_km_charge: details.extra_km_charge,
-            long_pickup_charge: details.long_pickup_charge,
-            surge_charges: 0,
-            subtotal: details.subtotal,
-            gst_percentage: 0,
-            gst_amount: 0,
-            cancellation_fee: details.cancellation_fee,
-          },
-        };
+        initialFaresMap[v.id] = buildFareStateEntry(details, estDist, estDur, [
+          [p.lat, p.lng],
+          [d.lat, d.lng],
+        ]);
       }
 
       if (calcIdRef.current === calcId) {
         setAllFares(initialFaresMap);
+        setFareEstimateState('estimating');
       }
 
       try {
+        // Compute ONE OSRM route (cached by rounded coords) and reuse for all 5 vehicles
         const route = await getRoute(p.lat, p.lng, d.lat, d.lng);
-        if (calcIdRef.current === calcId && route) {
+        if (calcIdRef.current !== calcId) return;
+
+        if (route) {
           setRouteData(route);
-          const finalDist = route.distanceKm;
+          const finalDist = roundMoney(route.distanceKm);
           const dur = route.durationMin;
           const updatedFaresMap: Record<string, FareState> = {};
 
           for (const v of ALL_VEHICLES) {
             const cfg = configs.find((c) => c.vehicle_type === v.id) || FeeConfigService.getSyncConfig(v.id);
+            if (!cfg) continue;
             const details = FeeConfigService.computeFare(cfg, finalDist, 0);
-            updatedFaresMap[v.id] = {
-              total: details.total,
-              dist: finalDist,
-              dur: dur || details.dur,
-              coords: route.coords,
-              breakdown: {
-                base: details.base,
-                extra: details.extra,
-                rate: details.rate,
-                included_km: details.included_km,
-                extra_km_charge: details.extra_km_charge,
-                long_pickup_charge: details.long_pickup_charge,
-                surge_charges: 0,
-                subtotal: details.subtotal,
-                gst_percentage: 0,
-                gst_amount: 0,
-                cancellation_fee: details.cancellation_fee,
-              },
-            };
+            updatedFaresMap[v.id] = buildFareStateEntry(details, finalDist, dur, route.coords);
           }
           setAllFares(updatedFaresMap);
+          setFareEstimateState('route');
+        } else {
+          // OSRM failed or timed out -> keep preliminary estimate with explicit "~ estimate" label
+          setRouteData(null);
+          setFareEstimateState('fallback');
         }
       } catch {
-        // Keep preliminary fares
+        if (calcIdRef.current === calcId) {
+          setRouteData(null);
+          setFareEstimateState('fallback');
+        }
       } finally {
         if (calcIdRef.current === calcId) setCalculating(false);
       }
     },
-    []
+    [buildFareStateEntry]
   );
 
+  // 300ms debounce on pickup/drop changes + stale request rejection
   useEffect(() => {
-    calcIdRef.current++;
-    calculateAllFares(pickupPoi, dropPoi, calcIdRef.current);
+    const calcId = ++calcIdRef.current;
+    if (!dropPoi) {
+      void calculateAllFares(pickupPoi, null, calcId);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void calculateAllFares(pickupPoi, dropPoi, calcId);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pickupPoi, dropPoi, calculateAllFares]);
+
+  useEffect(() => {
+    return subscribeFeeConfigUpdates(() => {
+      const calcId = ++calcIdRef.current;
+      void calculateAllFares(pickupPoi, dropPoi, calcId);
+    });
   }, [pickupPoi, dropPoi, calculateAllFares]);
 
   // ── Live Sync: Update Local POIs on Map ──
@@ -412,7 +652,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   // ── Initialize Full-Page Quickora Vector Map ──
   useEffect(() => {
-    if (!mapContainerRef.current || activeRide) return;
+    if (!mapContainerRef.current || activeRide || !authChecked || activeRideChecking) return;
 
     let isMounted = true;
 
@@ -421,7 +661,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         if (olaMapInstanceRef.current) {
           try {
             olaMapInstanceRef.current.remove();
-          } catch {}
+          } catch { }
           olaMapInstanceRef.current = null;
           isMapLoadedRef.current = false;
         }
@@ -443,7 +683,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         });
 
         if (!isMounted) {
-          try { map.remove(); } catch {}
+          try { map.remove(); } catch { }
           return;
         }
         olaMapInstanceRef.current = map;
@@ -468,7 +708,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 'line-opacity': 0.55,
               },
             });
-          } catch {}
+          } catch { }
 
           try {
             map.addSource('quickora-route-source', {
@@ -489,7 +729,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
               layout: { 'line-join': 'round', 'line-cap': 'round' },
               paint: { 'line-color': '#9E00B5', 'line-width': 4.5, 'line-opacity': 1.0 },
             });
-          } catch {}
+          } catch { }
 
           syncQuickoraPoiLabelsOnMap(map, pois, isTamil, (clickedPoi) => {
             if (!userRef.current) {
@@ -524,30 +764,30 @@ export const TransportView: React.FC<TransportViewProps> = ({
     return () => {
       isMounted = false;
       if (pickupMarkerRef.current) {
-        try { pickupMarkerRef.current.remove(); } catch {}
+        try { pickupMarkerRef.current.remove(); } catch { }
         pickupMarkerRef.current = null;
       }
       if (dropMarkerRef.current) {
-        try { dropMarkerRef.current.remove(); } catch {}
+        try { dropMarkerRef.current.remove(); } catch { }
         dropMarkerRef.current = null;
       }
       if (vehicleMarkerRef.current) {
-        try { vehicleMarkerRef.current.remove(); } catch {}
+        try { vehicleMarkerRef.current.remove(); } catch { }
         vehicleMarkerRef.current = null;
       }
       if (userGpsMarkerRef.current) {
-        try { userGpsMarkerRef.current.remove(); } catch {}
+        try { userGpsMarkerRef.current.remove(); } catch { }
         userGpsMarkerRef.current = null;
       }
       setMapReady(false);
       if (olaMapInstanceRef.current) {
-        try { olaMapInstanceRef.current.remove(); } catch {}
+        try { olaMapInstanceRef.current.remove(); } catch { }
         olaMapInstanceRef.current = null;
         isMapLoadedRef.current = false;
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRide]);
+  }, [activeRide, authChecked, activeRideChecking]);
 
   // ── Observe Map Stage & Bottom Sheet Resize so MapLibre Projection Stays Pin-Exact ──
   useEffect(() => {
@@ -562,7 +802,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         try {
           programmaticMoveRef.current = true;
           olaMapInstanceRef.current.resize();
-        } catch {}
+        } catch { }
       }
     };
 
@@ -590,7 +830,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         try {
           programmaticMoveRef.current = true;
           olaMapInstanceRef.current.resize();
-        } catch {}
+        } catch { }
       }
     };
     window.addEventListener('resize', onResize);
@@ -613,7 +853,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         left: isMobileViewport ? 0 : 16,
         right: isMobileViewport ? 0 : 16,
       });
-    } catch {}
+    } catch { }
   }, [bookingStep, topOverlaySafePad, bottomOverlaySafePad, isMobileViewport]);
 
   // ── Sync Pickup / Drop Markers & Route Polyline with Step ──
@@ -645,7 +885,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         if (pBadge) pBadge.textContent = `● ${labelText}`;
       }
     } else if (pickupMarkerRef.current) {
-      try { pickupMarkerRef.current.remove(); } catch {}
+      try { pickupMarkerRef.current.remove(); } catch { }
       pickupMarkerRef.current = null;
     }
 
@@ -676,9 +916,9 @@ export const TransportView: React.FC<TransportViewProps> = ({
         routeData && routeData.coords.length >= 2
           ? routeData.coords
           : [
-              [pickupPoi.lat, pickupPoi.lng],
-              [dropPoi.lat, dropPoi.lng],
-            ];
+            [pickupPoi.lat, pickupPoi.lng],
+            [dropPoi.lat, dropPoi.lng],
+          ];
       const geoCoords = coords.map(([lat, lng]) => [lng, lat]);
 
       try {
@@ -690,7 +930,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
             properties: {},
           });
         }
-      } catch {}
+      } catch { }
 
       try {
         let minLng = Math.min(pickupPoi.lng, dropPoi.lng);
@@ -720,14 +960,14 @@ export const TransportView: React.FC<TransportViewProps> = ({
             duration: 650,
           }
         );
-      } catch {}
+      } catch { }
     } else {
       if (dropMarkerRef.current) {
-        try { dropMarkerRef.current.remove(); } catch {}
+        try { dropMarkerRef.current.remove(); } catch { }
         dropMarkerRef.current = null;
       }
       if (vehicleMarkerRef.current) {
-        try { vehicleMarkerRef.current.remove(); } catch {}
+        try { vehicleMarkerRef.current.remove(); } catch { }
         vehicleMarkerRef.current = null;
       }
       try {
@@ -735,7 +975,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         if (source) {
           source.setData({ type: 'FeatureCollection', features: [] });
         }
-      } catch {}
+      } catch { }
     }
   }, [bookingStep, pickupPoi, dropPoi, routeData, isTamil]);
 
@@ -779,44 +1019,60 @@ export const TransportView: React.FC<TransportViewProps> = ({
     }
   }, [mapReady, userGpsCoords, isTamil]);
 
-  // ── Live Crosshair Center Resolution on Pan/Zoom (Works Directly on SAME Map!) ──
+  // ── Live Crosshair Center Resolution strictly AFTER MapLibre 'idle' ──
   useEffect(() => {
     const map = olaMapInstanceRef.current;
-    if (!map || !isCrosshairActive) return;
+    if (!map || !mapReady || !isCrosshairActive) return;
 
-    let timer: ReturnType<typeof setTimeout> | null = null;
     let activeAbortController: AbortController | null = null;
+    let idleDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     let lastResolvedLat = NaN;
     let lastResolvedLng = NaN;
 
-    const updateCenter = async () => {
+    const resolveIdleCenter = async () => {
+      if (!isMapIdleRef.current || map.isMoving?.()) return;
       const center = map.getCenter();
       if (!center) return;
-      setMapPickCoords({ lat: center.lat, lng: center.lng });
 
-      // Check local POIs first within 120m for instant offline name
-      const closest = getClosestPoi(pois, center.lat, center.lng);
-      const isCloseLocal = closest && calculateDistanceKm(center.lat, center.lng, closest.lat, closest.lng) < 0.12;
+      const lat = center.lat;
+      const lng = center.lng;
+      idleCenterRef.current = { lat, lng };
+      setMapPickCoords({ lat, lng });
 
+      // Ignore tiny map jitters (< 35m) to avoid redundant paid Reverse Geocode calls
       if (
         !isNaN(lastResolvedLat) &&
         !isNaN(lastResolvedLng) &&
-        Math.abs(center.lat - lastResolvedLat) < 0.00005 &&
-        Math.abs(center.lng - lastResolvedLng) < 0.00005
+        calculateDistanceKm(lastResolvedLat, lastResolvedLng, lat, lng) < 0.035
       ) {
         return;
       }
 
+      // Incrementing request ID guarantees out-of-order responses never overwrite newer pins
+      const reqId = ++reverseGeoReqIdRef.current;
+
+      // POI names are for display only — keep exact crosshair { lat, lng } intact!
+      const closest = getClosestPoi(poisRef.current, lat, lng);
+      const isCloseLocal = Boolean(closest && calculateDistanceKm(lat, lng, closest.lat, closest.lng) < 0.25);
       if (isCloseLocal && closest) {
         const poiLabel = isTamil && closest.nameTa ? closest.nameTa : closest.name;
+        lastResolvedLat = lat;
+        lastResolvedLng = lng;
+        olaMapsService.recordLocalShortCircuit();
         setMapPickAddress(poiLabel);
+        const poiWithExactCoords: Poi = { name: poiLabel, nameTa: poiLabel, lat, lng };
         if (stepRef.current === 'pickup') {
-          setPickupPoi(closest);
+          setPickupPoi(poiWithExactCoords);
           setPickupSource('map');
         } else if (stepRef.current === 'drop') {
-          setDropPoi(closest);
-          setDropSource('map');
+          const curPickup = pickupPoiRef.current;
+          if (calculateDistanceKm(curPickup.lat, curPickup.lng, lat, lng) >= 0.05) {
+            setDropPoi(poiWithExactCoords);
+            setDropSource('map');
+          }
         }
+        setIsReverseGeocoding(false);
+        return;
       }
 
       if (activeAbortController) activeAbortController.abort();
@@ -825,91 +1081,125 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
       setIsReverseGeocoding(true);
       try {
-        const addr = await olaMapsService.reverseGeocode(center.lat, center.lng, controller.signal);
-        if (!controller.signal.aborted) {
-          lastResolvedLat = center.lat;
-          lastResolvedLng = center.lng;
-          const shortAddr = (addr || `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`).split(',')[0].trim();
-          const finalName = isCloseLocal && closest ? (isTamil && closest.nameTa ? closest.nameTa : closest.name) : shortAddr;
-          setMapPickAddress(finalName);
+        const addr = await olaMapsService.reverseGeocode(lat, lng, controller.signal);
+        if (controller.signal.aborted || reqId !== reverseGeoReqIdRef.current) return;
 
-          const resolvedPoi: Poi = {
-            name: finalName,
-            nameTa: finalName,
-            lat: center.lat,
-            lng: center.lng,
-          };
+        lastResolvedLat = lat;
+        lastResolvedLng = lng;
+        const shortAddr = (addr || `${lat.toFixed(4)}, ${lng.toFixed(4)}`).split(',')[0].trim();
+        const finalName = shortAddr;
+        setMapPickAddress(finalName);
 
-          if (stepRef.current === 'pickup') {
-            setPickupPoi(resolvedPoi);
-            setPickupSource('map');
-          } else if (stepRef.current === 'drop') {
-            const curPickup = pickupPoiRef.current;
-            const distFromPickup = calculateDistanceKm(curPickup.lat, curPickup.lng, center.lat, center.lng);
-            if (distFromPickup >= 0.05) {
-              setDropPoi(resolvedPoi);
-              setDropSource('map');
-            }
+        const resolvedPoi: Poi = {
+          name: finalName,
+          nameTa: finalName,
+          lat,
+          lng,
+        };
+
+        if (stepRef.current === 'pickup') {
+          setPickupPoi(resolvedPoi);
+          setPickupSource('map');
+        } else if (stepRef.current === 'drop') {
+          const curPickup = pickupPoiRef.current;
+          const distFromPickup = calculateDistanceKm(curPickup.lat, curPickup.lng, lat, lng);
+          if (distFromPickup >= 0.05) {
+            setDropPoi(resolvedPoi);
+            setDropSource('map');
           }
         }
       } catch (err: any) {
-        if (err?.name !== 'AbortError') {
-          const fallbackLabel = `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`;
+        if (err?.name !== 'AbortError' && reqId === reverseGeoReqIdRef.current) {
+          const fallbackLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
           setMapPickAddress(fallbackLabel);
         }
       } finally {
-        if (activeAbortController === controller && !controller.signal.aborted) {
+        if (reqId === reverseGeoReqIdRef.current && !controller.signal.aborted) {
           setIsReverseGeocoding(false);
         }
       }
     };
 
-    const scheduleUpdate = (delayMs = 280) => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(updateCenter, delayMs);
+    const onMoveStart = () => {
+      isMapIdleRef.current = false;
+      if (idleDebounceTimer) {
+        clearTimeout(idleDebounceTimer);
+        idleDebounceTimer = null;
+      }
     };
 
     const onDragStart = () => {
       programmaticMoveRef.current = false;
+      isMapIdleRef.current = false;
+      if (idleDebounceTimer) {
+        clearTimeout(idleDebounceTimer);
+        idleDebounceTimer = null;
+      }
       setIsDraggingMap(true);
     };
 
-    const onMoveEnd = () => {
+    const onIdle = () => {
+      isMapIdleRef.current = true;
       setIsDraggingMap(false);
+      const center = map.getCenter?.();
+      if (center) {
+        idleCenterRef.current = { lat: center.lat, lng: center.lng };
+      }
       if (programmaticMoveRef.current) {
         programmaticMoveRef.current = false;
         return;
       }
-      scheduleUpdate(260);
+      if (idleDebounceTimer) clearTimeout(idleDebounceTimer);
+      idleDebounceTimer = setTimeout(() => {
+        void resolveIdleCenter();
+      }, 700);
     };
 
+    map.on('movestart', onMoveStart);
     map.on('dragstart', onDragStart);
-    map.on('moveend', onMoveEnd);
+    map.on('idle', onIdle);
 
     return () => {
-      if (timer) clearTimeout(timer);
+      if (idleDebounceTimer) clearTimeout(idleDebounceTimer);
       if (activeAbortController) activeAbortController.abort();
       setIsReverseGeocoding(false);
       setIsDraggingMap(false);
+      map.off('movestart', onMoveStart);
       map.off('dragstart', onDragStart);
-      map.off('moveend', onMoveEnd);
+      map.off('idle', onIdle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCrosshairActive, bookingStep]);
+  }, [mapReady, isCrosshairActive, bookingStep]);
 
-  // ── Inline Autocomplete Search ──
+  // ── Inline Autocomplete Search (local POIs first; >=3 chars + 450ms debounce to minimize Ola API spend) ──
   useEffect(() => {
-    if (!searchFocused || !searchQuery.trim() || searchQuery.trim().length < 2) {
+    const trimmed = searchQuery.trim();
+    if (!searchFocused || !trimmed || trimmed.length < 3) {
+      autocompleteReqIdRef.current++;
       setPredictions([]);
+      setIsSearchingPlaces(false);
       return;
     }
+
+    const lower = trimmed.toLowerCase();
+    const strongLocalHits = poisRef.current.filter(
+      (p) => p.name.toLowerCase().includes(lower) || (p.nameTa && p.nameTa.toLowerCase().includes(lower))
+    );
+    if (strongLocalHits.length >= 2) {
+      autocompleteReqIdRef.current++;
+      olaMapsService.recordLocalShortCircuit();
+      setPredictions([]);
+      setIsSearchingPlaces(false);
+      return;
+    }
+
+    const reqId = ++autocompleteReqIdRef.current;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearchingPlaces(true);
       try {
-        const res = await olaMapsService.autocomplete(searchQuery, controller.signal);
-        if (!controller.signal.aborted) {
-          // Sort live map predictions nearest-first around Punjai Puliyampatti so local landmarks rank at the top
+        const res = await olaMapsService.autocomplete(trimmed, controller.signal);
+        if (!controller.signal.aborted && reqId === autocompleteReqIdRef.current) {
           const sorted = [...res].sort((a, b) => {
             const distA =
               a.lat != null && a.lng != null
@@ -924,13 +1214,15 @@ export const TransportView: React.FC<TransportViewProps> = ({
           setPredictions(sorted);
         }
       } catch (e: any) {
-        if (e?.name !== 'AbortError') {
+        if (e?.name !== 'AbortError' && reqId === autocompleteReqIdRef.current) {
           console.warn('[TransportView] Autocomplete error:', e);
         }
       } finally {
-        if (!controller.signal.aborted) setIsSearchingPlaces(false);
+        if (!controller.signal.aborted && reqId === autocompleteReqIdRef.current) {
+          setIsSearchingPlaces(false);
+        }
       }
-    }, 280);
+    }, 450);
 
     return () => {
       clearTimeout(timer);
@@ -1033,7 +1325,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
           lng = details.lng;
           name = details.name || details.address;
         }
-      } catch {}
+      } catch { }
     }
 
     if (lat && lng) {
@@ -1047,32 +1339,77 @@ export const TransportView: React.FC<TransportViewProps> = ({
       return;
     }
     setStatusMessage(null);
-    // Lock current center crosshair if user panned map
-    const center = olaMapInstanceRef.current?.getCenter?.();
-    if (center && mapPickAddress) {
-      const distFromCurPickup = calculateDistanceKm(pickupPoi.lat, pickupPoi.lng, center.lat, center.lng);
-      if (distFromCurPickup > 0.03) {
-        setPickupPoi({
-          name: mapPickAddress,
-          nameTa: mapPickAddress,
-          lat: center.lat,
-          lng: center.lng,
-        });
+
+    const finalizePickup = () => {
+      const map = olaMapInstanceRef.current;
+      const center = map?.getCenter?.() || idleCenterRef.current;
+      if (center) {
+        idleCenterRef.current = { lat: center.lat, lng: center.lng };
+        const distFromCurPickup = calculateDistanceKm(pickupPoiRef.current.lat, pickupPoiRef.current.lng, center.lat, center.lng);
+        if (distFromCurPickup > 0.03) {
+          const closest = getClosestPoi(poisRef.current, center.lat, center.lng);
+          const isClose = Boolean(closest && calculateDistanceKm(center.lat, center.lng, closest.lat, closest.lng) < 0.25);
+          const coordFallback = `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`;
+          const immediateLabel =
+            isClose && closest
+              ? isTamil && closest.nameTa
+                ? closest.nameTa
+                : closest.name
+              : coordFallback;
+
+          const nextPickup: Poi = {
+            name: immediateLabel,
+            nameTa: immediateLabel,
+            lat: center.lat,
+            lng: center.lng,
+          };
+          setPickupPoi(nextPickup);
+          setPickupSource('map');
+
+          // Only call Ola Reverse Geocode when not already matched to a close local POI
+          if (!isClose) {
+            const bgReqId = ++reverseGeoReqIdRef.current;
+            void olaMapsService
+              .reverseGeocode(center.lat, center.lng)
+              .then((addr) => {
+                if (bgReqId !== reverseGeoReqIdRef.current) return;
+                const shortAddr = typeof addr === 'string' && addr.trim() ? addr.split(',')[0].trim() : '';
+                if (shortAddr) {
+                  setPickupPoi((prev) =>
+                    Math.abs(prev.lat - center.lat) < 0.00005 && Math.abs(prev.lng - center.lng) < 0.00005
+                      ? { ...prev, name: shortAddr, nameTa: shortAddr }
+                      : prev
+                  );
+                }
+              })
+              .catch(() => {});
+          } else {
+            olaMapsService.recordLocalShortCircuit();
+          }
+        }
       }
+
+      setSearchQuery('');
+      setSearchFocused(false);
+      setBookingStep('drop');
+
+      const nextHint = isTamil
+        ? 'மேப்பை நகர்த்தவும் அல்லது தேடவும்'
+        : 'Move map or tap to search drop';
+      setMapPickAddress(dropPoi ? (isTamil && dropPoi.nameTa ? dropPoi.nameTa : dropPoi.name) : nextHint);
+    };
+
+    const map = olaMapInstanceRef.current;
+    if (map && (!isMapIdleRef.current || map.isMoving?.())) {
+      map.once('idle', finalizePickup);
+    } else {
+      finalizePickup();
     }
-
-    setSearchQuery('');
-    setSearchFocused(false);
-    setBookingStep('drop');
-
-    const nextHint = isTamil
-      ? 'மேப்பை நகர்த்தவும் அல்லது தேடவும்'
-      : 'Move map or tap to search drop';
-    setMapPickAddress(dropPoi ? (isTamil && dropPoi.nameTa ? dropPoi.nameTa : dropPoi.name) : nextHint);
   };
 
   const handleChangePickupFromDrop = () => {
     setStatusMessage(null);
+    setPendingFareConfirmation(null);
     setSearchQuery('');
     setSearchFocused(false);
     const savedPickup = pickupPoiRef.current;
@@ -1088,47 +1425,65 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   const handleConfirmDropAndShowVehicles = () => {
     setStatusMessage(null);
+    setPendingFareConfirmation(null);
 
-    let resolvedDrop = dropPoi;
-    const center = olaMapInstanceRef.current?.getCenter?.();
-    if (!resolvedDrop && center) {
-      const dist = calculateDistanceKm(pickupPoi.lat, pickupPoi.lng, center.lat, center.lng);
-      if (dist >= 0.05) {
-        const cleanAddr =
-          mapPickAddress && !mapPickAddress.includes('Move map') && !mapPickAddress.includes('நகர்த்த')
-            ? mapPickAddress
-            : `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`;
-        resolvedDrop = {
-          name: cleanAddr,
-          nameTa: cleanAddr,
-          lat: center.lat,
-          lng: center.lng,
-        };
-        setDropPoi(resolvedDrop);
+    const finalizeDrop = () => {
+      const map = olaMapInstanceRef.current;
+      const center = map?.getCenter?.() || idleCenterRef.current;
+      let resolvedDrop = dropPoi;
+
+      if (!resolvedDrop && center) {
+        const dist = calculateDistanceKm(pickupPoiRef.current.lat, pickupPoiRef.current.lng, center.lat, center.lng);
+        if (dist >= 0.05) {
+          const cleanAddr =
+            mapPickAddress && !mapPickAddress.includes('Move map') && !mapPickAddress.includes('நகர்த்த')
+              ? mapPickAddress
+              : `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`;
+          resolvedDrop = {
+            name: cleanAddr,
+            nameTa: cleanAddr,
+            lat: center.lat,
+            lng: center.lng,
+          };
+          setDropPoi(resolvedDrop);
+          setDropSource('map');
+        }
       }
-    }
 
-    if (!resolvedDrop) {
-      setStatusMessage(
-        isTamil
-          ? 'மேப்பை நகர்த்தி அல்லது தேடல் மூலம் டிராப் இடத்தைத் தேர்ந்தெடுக்கவும்.'
-          : 'Pan the map or tap search to select a Drop destination.'
+      if (!resolvedDrop) {
+        setStatusMessage(
+          isTamil
+            ? 'மேப்பை நகர்த்தி அல்லது தேடல் மூலம் டிராப் இடத்தைத் தேர்ந்தெடுக்கவும்.'
+            : 'Pan the map or tap search to select a Drop destination.'
+        );
+        return;
+      }
+
+      const tripDistKm = calculateDistanceKm(
+        pickupPoiRef.current.lat,
+        pickupPoiRef.current.lng,
+        resolvedDrop.lat,
+        resolvedDrop.lng
       );
-      return;
-    }
+      if (tripDistKm < 0.05) {
+        setStatusMessage(
+          isTamil
+            ? 'பிக்கப் மற்றும் டிராப் ஒரே இடமாக இருக்கக்கூடாது.'
+            : 'Pickup and Drop cannot be the same spot. Move the map or search another Drop.'
+        );
+        return;
+      }
 
-    const tripDistKm = calculateDistanceKm(pickupPoi.lat, pickupPoi.lng, resolvedDrop.lat, resolvedDrop.lng);
-    if (tripDistKm < 0.05) {
-      setStatusMessage(
-        isTamil
-          ? 'பிக்கப் மற்றும் டிராப் ஒரே இடமாக இருக்கக்கூடாது.'
-          : 'Pickup and Drop cannot be the same spot. Move the map or search another Drop.'
-      );
-      return;
-    }
+      setSearchFocused(false);
+      setBookingStep('vehicles');
+    };
 
-    setSearchFocused(false);
-    setBookingStep('vehicles');
+    const map = olaMapInstanceRef.current;
+    if (map && !dropPoi && (!isMapIdleRef.current || map.isMoving?.())) {
+      map.once('idle', finalizeDrop);
+    } else {
+      finalizeDrop();
+    }
   };
 
   // ── Zone Rules & Long-Distance Auto-Switch ──
@@ -1160,12 +1515,12 @@ export const TransportView: React.FC<TransportViewProps> = ({
 
   const dropPoint: LocationPoint | null = dropPoi
     ? {
-        address: isTamil ? dropPoi.nameTa : dropPoi.name,
-        name: dropPoi.name,
-        nameTa: dropPoi.nameTa,
-        latitude: dropPoi.lat,
-        longitude: dropPoi.lng,
-      }
+      address: isTamil ? dropPoi.nameTa : dropPoi.name,
+      name: dropPoi.name,
+      nameTa: dropPoi.nameTa,
+      latitude: dropPoi.lat,
+      longitude: dropPoi.lng,
+    }
     : null;
 
   const handleBookRide = async () => {
@@ -1225,6 +1580,58 @@ export const TransportView: React.FC<TransportViewProps> = ({
     setStatusMessage(null);
 
     try {
+      // If user hasn't already confirmed an updated fare, verify booking-time fare matches displayed fare
+      const isConfirmedMatch =
+        pendingFareConfirmation &&
+        pendingFareConfirmation.vehicleId === selectedVehicle.id &&
+        Math.round(pendingFareConfirmation.newTotal) === Math.round(selectedFareEstimate.total);
+
+      if (!isConfirmedMatch) {
+        const check = await RideService.computeAuthoritativeFare(
+          selectedVehicle.id,
+          pickupPoint,
+          dropPoint,
+          true
+        );
+        const recalculatedRounded = Math.round(check.fareCalc.total);
+        const displayedRounded = Math.round(selectedFareEstimate.total);
+
+        if (
+          Math.abs(roundMoney(check.fareCalc.total) - roundMoney(selectedFareEstimate.total)) >= 0.5 &&
+          recalculatedRounded !== displayedRounded
+        ) {
+          const freshCoords: [number, number][] =
+            check.routeInfo?.coords && check.routeInfo.coords.length >= 2
+              ? check.routeInfo.coords
+              : [
+                  [pickupPoint.latitude, pickupPoint.longitude],
+                  [dropPoint.latitude, dropPoint.longitude],
+                ];
+          const updatedFareState = buildFareStateEntry(
+            check.fareCalc,
+            check.distanceKm,
+            check.routeInfo?.durationMin || check.fareCalc.dur,
+            freshCoords
+          );
+          setAllFares((prev) => ({
+            ...prev,
+            [selectedVehicle.id]: updatedFareState,
+          }));
+          if (check.routeInfo) {
+            setRouteData(check.routeInfo);
+            setFareEstimateState('route');
+          }
+          setPendingFareConfirmation({
+            vehicleId: selectedVehicle.id,
+            newTotal: recalculatedRounded,
+            fareState: updatedFareState,
+          });
+          setBookingLoading(false);
+          return;
+        }
+      }
+
+      setPendingFareConfirmation(null);
       const ride = await RideService.createRide({
         userId: user.id,
         vehicleId: selectedVehicle.id,
@@ -1235,6 +1642,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
         receiverPhone: cleanReceiverPhone || undefined,
         details: logisticsDetails || undefined,
       });
+      setCachedActiveRide(user.id, ride);
       setActiveRide(ride);
     } catch (err: any) {
       setStatusMessage(err?.message || 'Booking could not be created. Please try again.');
@@ -1244,11 +1652,32 @@ export const TransportView: React.FC<TransportViewProps> = ({
   };
 
   if (activeRide) {
-    return <ActiveRideTracker ride={activeRide} onCancelled={() => setActiveRide(null)} />;
+    return (
+      <ActiveRideTracker
+        ride={activeRide}
+        onCancelled={() => {
+          clearCachedActiveRide(user?.id);
+          setActiveRide(null);
+        }}
+      />
+    );
+  }
+
+  if (!authChecked || activeRideChecking) {
+    return (
+      <div className="qride-fullscreen-shell qride-loading-gate" role="status" aria-live="polite">
+        <div className="qride-loading-gate-card">
+          <div className="search-spinner" aria-hidden="true" />
+          <span>
+            {isTamil ? 'உங்கள் பயண நிலையைச் சரிபார்க்கிறது...' : 'Checking active rides…'}
+          </span>
+        </div>
+      </div>
+    );
   }
 
   const selectedFare = allFares[selectedVehicle.id];
-  const totalAmount = Math.round(selectedFare?.total || selectedVehicle.baseFee);
+  const totalAmount = selectedFare ? Math.round(selectedFare.total) : 0;
   const tripDist = selectedFare?.dist || 0;
   const tripDur = selectedFare?.dur || 0;
 
@@ -1257,7 +1686,7 @@ export const TransportView: React.FC<TransportViewProps> = ({
     const q = searchQuery.toLowerCase();
     return Boolean(
       (poi?.name && poi.name.toLowerCase().includes(q)) ||
-        (poi?.nameTa && poi.nameTa.toLowerCase().includes(q))
+      (poi?.nameTa && poi.nameTa.toLowerCase().includes(q))
     );
   });
 
@@ -1458,15 +1887,46 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   <span className="qride-stepper-arrow" aria-hidden="true">→</span>
                   <span className="qride-stepper-chip">3. {isTamil ? 'வாகனம்' : 'Ride'}</span>
                 </div>
-                <button
-                  type="button"
-                  className={`qride-inline-gps-btn ${pickupSource === 'current' ? 'active' : ''}`}
-                  onClick={handleChooseCurrentLocationAction}
+                <div
+                  className={`qride-gps-status-pill ${locationStatus.kind}`}
+                  role="status"
+                  aria-live="polite"
                 >
-                  <Crosshair size={13} aria-hidden="true" />
-                  <span>{isTamil ? 'GPS' : 'Use GPS'}</span>
-                </button>
+                  <span>
+                    {locationStatus.kind === 'locating' && (isTamil ? 'இடம் கண்டறிகிறது…' : 'Locating…')}
+                    {locationStatus.kind === 'accurate' &&
+                      `GPS ±${locationStatus.accuracyMeters ?? 0}m`}
+                    {locationStatus.kind === 'weak' &&
+                      (isTamil
+                        ? `பலவீனமான சிக்னல் (±${locationStatus.accuracyMeters ?? 0}மீ)`
+                        : `Weak signal (±${locationStatus.accuracyMeters ?? 0}m)`)}
+                    {locationStatus.kind === 'denied' &&
+                      (isTamil ? 'அனுமதி மறுக்கப்பட்டது' : 'Permission denied')}
+                    {locationStatus.kind === 'unavailable' &&
+                      (isTamil ? 'GPS கிடைக்கவில்லை' : 'GPS unavailable')}
+                  </span>
+                  {(locationStatus.kind === 'weak' ||
+                    locationStatus.kind === 'denied' ||
+                    locationStatus.kind === 'unavailable') && (
+                    <button
+                      type="button"
+                      className="qride-retry-gps-btn"
+                      onClick={() => {
+                        setStatusMessage(null);
+                        void detectCurrentLocation('pickup');
+                      }}
+                    >
+                      {isTamil ? 'மீண்டும்' : 'Retry'}
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {locationStatus.kind === 'denied' && locationStatus.howToEnableText && (
+                <div className="qride-gps-help-line" style={{ fontSize: '11.5px', color: '#991B1B', fontWeight: 600 }}>
+                  {locationStatus.howToEnableText}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -1609,30 +2069,41 @@ export const TransportView: React.FC<TransportViewProps> = ({
                   </button>
                 </div>
                 <div className="qride-route-badge">
-                  {calculating ? '...' : `${tripDist} km`}
+                  {calculating
+                    ? '...'
+                    : fareEstimateState === 'fallback'
+                      ? `${tripDist} km (~ estimate)`
+                      : fareEstimateState === 'estimating'
+                        ? `~${tripDist} km`
+                        : `${tripDist} km`}
                 </div>
               </div>
 
               {/* All 5 Vehicles in 1 Crisp Single Row (Zero Scroll, Compact Height!) */}
               <div className="qride-vehicles-grid" role="radiogroup" aria-label="Choose ride vehicle">
                 {ALL_VEHICLES.map((v) => {
-                  const f = allFares[v.id];
-                  const fareDisplay = Math.round(f ? f.total : v.baseFee);
-                  const isSelected = selectedVehicle.id === v.id;
+                  const cfgVehicle = VEHICLE_CONFIG_MAP[v.id as VehicleId] || v;
+                  const f = allFares[cfgVehicle.id];
+                  const isEstimateOnly =
+                    fareEstimateState === 'estimating' || fareEstimateState === 'fallback';
+                  const fareDisplay = f
+                    ? `${fareEstimateState === 'estimating' ? '~' : ''}₹${Math.round(f.total)}`
+                    : '...';
+                  const isSelected = selectedVehicle.id === cfgVehicle.id;
                   const isLongDropBlocked = Boolean(
-                    dropPoi && v.id === 'taxi_bike' && !isInsideServiceZone(dropPoi.lat, dropPoi.lng)
+                    dropPoi && cfgVehicle.id === 'taxi_bike' && !isInsideServiceZone(dropPoi.lat, dropPoi.lng)
                   );
 
                   return (
                     <button
-                      key={v.id}
+                      key={cfgVehicle.id}
                       type="button"
                       role="radio"
                       aria-checked={isSelected}
                       disabled={isLongDropBlocked}
-                      className={`qride-vehicle-tile ${isSelected ? 'selected' : ''} ${
-                        isLongDropBlocked ? 'disabled' : ''
-                      }`}
+                      className={`qride-vehicle-tile ${isSelected ? 'selected' : ''} ${isLongDropBlocked ? 'disabled' : ''
+                        }`}
+                      title={`${cfgVehicle.name} (${cfgVehicle.capacity})`}
                       onClick={() => {
                         if (isLongDropBlocked) {
                           setStatusMessage(
@@ -1643,34 +2114,34 @@ export const TransportView: React.FC<TransportViewProps> = ({
                           return;
                         }
                         setStatusMessage(null);
-                        setSelectedVehicle(v);
+                        setPendingFareConfirmation(null);
+                        setSelectedVehicle(cfgVehicle);
                       }}
                     >
                       <div className="qride-tile-thumb">
-                        {v.image ? (
-                          <img
-                            src={v.image}
-                            alt=""
-                            aria-hidden="true"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <>
-                            {v.id === 'taxi_bike' && <Bike size={18} aria-hidden="true" />}
-                            {v.id === 'taxi_car' && <Car size={18} aria-hidden="true" />}
-                            {v.category === 'logistics' && <Package size={17} aria-hidden="true" />}
-                          </>
-                        )}
+                        <img
+                          src={cfgVehicle.image || VEHICLE_FALLBACK_IMAGE}
+                          alt={cfgVehicle.name}
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (img.dataset.fallbackApplied) return;
+                            img.dataset.fallbackApplied = '1';
+                            img.src = VEHICLE_FALLBACK_IMAGE;
+                          }}
+                        />
                       </div>
                       <span className="qride-tile-name">
-                        {isTamil && v.nameTa ? v.nameTa : v.name}
+                        {isTamil && cfgVehicle.nameTa ? cfgVehicle.nameTa : cfgVehicle.name}
                       </span>
                       {isLongDropBlocked ? (
                         <span className="qride-tile-limit">{isTamil ? '>10கி.மீ' : '> 10 km'}</span>
                       ) : (
-                        <span className="qride-tile-price">₹{fareDisplay}</span>
+                        <span className="qride-tile-price">
+                          {fareDisplay}
+                          {f && isEstimateOnly && fareEstimateState === 'fallback' && (
+                            <span className="qride-tile-estimate-badge">~ est</span>
+                          )}
+                        </span>
                       )}
                     </button>
                   );
@@ -1701,10 +2172,67 @@ export const TransportView: React.FC<TransportViewProps> = ({
                 </div>
               )}
 
+              {selectedFare && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                    padding: '6px 10px',
+                    marginBottom: '8px',
+                    borderRadius: '10px',
+                    background: '#F8F7FC',
+                    fontSize: '11.5px',
+                    color: '#4B5563',
+                  }}
+                >
+                  <span>
+                    Base ({selectedFare.breakdown.included_km} km): ₹{selectedFare.breakdown.base}
+                    {selectedFare.breakdown.extra > 0 ? ` + Extra ₹${selectedFare.breakdown.extra}` : ''}
+                    {selectedFare.breakdown.gst_amount > 0
+                      ? ` + GST (${selectedFare.breakdown.gst_percentage}%) ₹${selectedFare.breakdown.gst_amount}`
+                      : ''}
+                  </span>
+                  {Boolean(selectedFare.breakdown.customer_surge_fee && selectedFare.breakdown.customer_surge_fee > 0) && (
+                    <span style={{ color: '#B45309', fontWeight: 700 }}>
+                      {formatSurgeLabel(selectedFare.breakdown.surge_type)} +₹{selectedFare.breakdown.customer_surge_fee}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {pendingFareConfirmation && pendingFareConfirmation.vehicleId === selectedVehicle.id && (
+                <div className="qride-fare-updated-bar" role="alert">
+                  <span>
+                    {isTamil
+                      ? `கட்டணம் ₹${pendingFareConfirmation.newTotal}-ஆக புதுப்பிக்கப்பட்டது`
+                      : `Fare updated to ₹${pendingFareConfirmation.newTotal}`}
+                  </span>
+                  <div className="qride-fare-updated-actions">
+                    <button
+                      type="button"
+                      className="qride-fare-cancel-btn"
+                      onClick={() => setPendingFareConfirmation(null)}
+                    >
+                      {isTamil ? 'ரத்து' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      className="qride-fare-confirm-btn"
+                      onClick={handleBookRide}
+                    >
+                      {isTamil ? 'உறுதி & புக்' : 'Confirm & Book'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 className="qride-primary-btn confirm"
-                disabled={bookingLoading || !isPickupInZone || !isDropAllowed}
+                disabled={bookingLoading || !selectedFare || !isPickupInZone || !isDropAllowed}
                 onClick={handleBookRide}
               >
                 <span>
@@ -1712,9 +2240,17 @@ export const TransportView: React.FC<TransportViewProps> = ({
                     ? isTamil
                       ? 'புக் செய்கிறது...'
                       : 'Booking Ride...'
-                    : isTamil
-                      ? `உறுதி செய்: ${selectedVehicle.nameTa || selectedVehicle.name} · ₹${totalAmount}`
-                      : `Book ${selectedVehicle.name} · ₹${totalAmount}`}
+                    : !selectedFare
+                      ? isTamil
+                        ? 'கட்டணம் கணக்கிடுகிறது...'
+                        : 'Calculating live fare...'
+                      : fareEstimateState === 'fallback'
+                        ? isTamil
+                          ? `உறுதி செய்: ${selectedVehicle.nameTa || selectedVehicle.name} · ~₹${totalAmount} estimate`
+                          : `Book ${selectedVehicle.name} · ~₹${totalAmount} estimate`
+                        : isTamil
+                          ? `உறுதி செய்: ${selectedVehicle.nameTa || selectedVehicle.name} · ${fareEstimateState === 'estimating' ? '~' : ''}₹${totalAmount}`
+                          : `Book ${selectedVehicle.name} · ${fareEstimateState === 'estimating' ? '~' : ''}₹${totalAmount}`}
                 </span>
                 <Check size={18} aria-hidden="true" />
               </button>

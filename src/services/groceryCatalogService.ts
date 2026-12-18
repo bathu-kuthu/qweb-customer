@@ -1,6 +1,10 @@
 import { supabase } from '../config/supabase';
 import { CatalogItem, Store } from '../types';
 import { CatalogService } from './catalogService';
+import { GROCERY_DEFAULT_LOCATION, GROCERY_STORE_ID } from '../constants/hubs';
+import { distanceKm } from '../utils/serviceZone';
+import { fetchStaticCatalogSnapshot, readIdbCatalog, writeIdbCatalog } from './catalogSnapshotService';
+import { idbDel } from '../utils/idbCache';
 
 export type GroceryLayoutMode = 'all_products' | 'categories' | 'curated';
 
@@ -73,11 +77,13 @@ export interface UnifiedGroceryCatalogSnapshot {
 
 const VISIT_COUNT_KEY = 'quickora_grocery_visit_count';
 const SESSION_VISIT_BUMPED_KEY = 'quickora_grocery_visit_bumped_session';
+const GROCERY_IDB_SNAPSHOT_KEY = 'qkr_grocery_snapshot_v2';
+const GROCERY_IDB_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours across reloads (cuts 3,000-row Supabase egress to 0 on repeat visits)
 
 let _cachedSnapshot: { data: UnifiedGroceryCatalogSnapshot; ts: number } | null = null;
 let _inFlightSnapshot: Promise<UnifiedGroceryCatalogSnapshot> | null = null;
-const SNAPSHOT_TTL_MS = 90_000;
-const GROCERY_QUERY_TIMEOUT_MS = 6000;
+const SNAPSHOT_TTL_MS = 30 * 60_000; // 30 minutes in-memory TTL
+const GROCERY_QUERY_TIMEOUT_MS = 12000;
 
 function withGroceryTimeout<T>(promise: PromiseLike<T>, fallback: T): Promise<T> {
   return Promise.race([
@@ -86,13 +92,29 @@ function withGroceryTimeout<T>(promise: PromiseLike<T>, fallback: T): Promise<T>
   ]);
 }
 
+const IMAGE_CDN_BASE = String(import.meta.env.VITE_IMAGE_CDN_BASE || '').trim().replace(/\/+$/, '');
+
 export function withCloudinaryWidth(url: string, width: 200 | 600): string {
-  if (!url || !url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
+  if (!url) return url;
+  // Standardize on 2 canonical widths (240px cards / 480px detail) + q_auto:eco to minimize Cloudinary transformation credits & bytes
+  const targetWidth = width === 200 ? 240 : 480;
+
+  if (IMAGE_CDN_BASE && url.includes('res.cloudinary.com') && url.includes('/image/upload/')) {
+    const afterUpload = url.split('/image/upload/')[1] || '';
+    const cleanedPath = afterUpload
+      .replace(/^(?:[^/]*,[^/]*\/)+/, '')
+      .replace(/^v\d+\//, '');
+    if (cleanedPath) {
+      return `${IMAGE_CDN_BASE}/${cleanedPath}`;
+    }
+  }
+
+  if (!url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
     return url;
   }
   const [prefix, rest] = url.split('/image/upload/');
   const cleanRest = rest.replace(/^(f_auto,q_auto[^/]*\/)/, '');
-  return `${prefix}/image/upload/f_auto,q_auto,w_${width},c_limit/${cleanRest}`;
+  return `${prefix}/image/upload/f_auto,q_auto:eco,w_${targetWidth},c_limit/${cleanRest}`;
 }
 
 export function normalizeGroceryKey(name: string, brand: string, unit: string): string {
@@ -267,8 +289,8 @@ export function toCartCatalogItem(product: UnifiedGroceryProduct): CatalogItem {
   const hasRealDiscount = product.mrp != null && Number.isFinite(product.mrp) && product.mrp > product.sellingPrice;
   return {
     id: product.id,
-    storeId: product.fulfillingStoreId || product.id,
-    storeName: product.fulfillingStoreName || 'Puliyampatti Partner Store',
+    storeId: GROCERY_STORE_ID,
+    storeName: GROCERY_DEFAULT_LOCATION.name,
     category: product.categorySlug,
     name: `${product.name}${product.unit && !product.name.toLowerCase().includes(product.unit.toLowerCase()) ? ` (${product.unit})` : ''}`,
     nameTa: product.nameTa,
@@ -310,6 +332,14 @@ function compareCandidates(a: StoreCandidate, b: StoreCandidate): number {
 export const GroceryCatalogService = {
   invalidateCache() {
     _cachedSnapshot = null;
+    void idbDel(GROCERY_IDB_SNAPSHOT_KEY);
+  },
+
+  getCachedSnapshot(): UnifiedGroceryCatalogSnapshot | null {
+    if (_cachedSnapshot && Date.now() - _cachedSnapshot.ts < SNAPSHOT_TTL_MS) {
+      return _cachedSnapshot.data;
+    }
+    return null;
   },
 
   async fetchUnifiedCatalog(
@@ -326,19 +356,40 @@ export const GroceryCatalogService = {
     }
 
     _inFlightSnapshot = (async () => {
-      // 1. Parallel fetch: lazy compact 1,616+ Puliyampatti master catalog JSON + live stores + live DB items (bounded 6s timeout)
+      // 0. Zero-egress IndexedDB check: hydrate full unified grocery snapshot across reloads (24h TTL)
+      if (!forceFresh) {
+        const persisted = await readIdbCatalog<UnifiedGroceryCatalogSnapshot>(
+          GROCERY_IDB_SNAPSHOT_KEY,
+          GROCERY_IDB_TTL_MS
+        );
+        if (persisted && Array.isArray(persisted.products) && persisted.products.length > 0) {
+          _cachedSnapshot = { data: persisted, ts: Date.now() };
+          return persisted;
+        }
+      }
+
+      // 0.5. Optional static CDN snapshot (₹0 Supabase DB egress when VITE_CATALOG_CDN_URL is configured)
+      const cdnSnap = !forceFresh ? await fetchStaticCatalogSnapshot(false) : null;
+      const cdnCatalogItems =
+        cdnSnap && Array.isArray(cdnSnap.catalogItems) && cdnSnap.catalogItems.length > 0
+          ? cdnSnap.catalogItems
+          : null;
+
+      // 1. Parallel fetch: lazy compact 1,616+ Puliyampatti master catalog JSON + live stores + live DB items (skipped if CDN snapshot supplied items)
       const [compactModule, stores, liveDbItemsRes] = await Promise.all([
         import('../data/puliyampattiCatalog.json'),
         CatalogService.fetchLiveStores('grocery', userLat, userLng, forceFresh),
-        withGroceryTimeout(
-          supabase
-            .from('catalog_items')
-            .select(
-              'id, store_id, category_id, name, name_ta, brand, unit, subcategory, mrp, mrp_source, selling_price, price, stock_qty, image_url, image_public_id, image_source, image_source_type, image_license, image_status, image_kind, is_staple, is_veg, is_active, source, normalized_key, parent_group_key, product_code, price_confidence, price_source'
-            )
-            .limit(3000),
-          { data: null } as any
-        ),
+        cdnCatalogItems
+          ? Promise.resolve({ data: cdnCatalogItems } as any)
+          : withGroceryTimeout(
+              supabase
+                .from('catalog_items')
+                .select(
+                  'id, store_id, category_id, name, name_ta, brand, unit, subcategory, mrp, mrp_source, selling_price, price, stock_qty, image_url, image_public_id, image_source, image_source_type, image_license, image_status, image_kind, is_staple, is_veg, is_active, source, normalized_key, parent_group_key, product_code, price_confidence, price_source'
+                )
+                .limit(3000),
+              { data: null } as any
+            ),
       ]);
 
       const compact = (compactModule as any).default || compactModule;
@@ -416,7 +467,25 @@ export const GroceryCatalogService = {
           continue;
         }
 
-        const ownerStore = storeMap.get(String(row.store_id));
+        const canonicalGroceryStore: Store =
+          storeMap.get(GROCERY_STORE_ID) ||
+          ({
+            id: GROCERY_STORE_ID,
+            name: GROCERY_DEFAULT_LOCATION.name,
+            category: 'grocery',
+            rating: 4.8,
+            deliveryTimeMins: 15,
+            cuisine: 'Groceries & Daily Essentials',
+            imageUrl: '',
+            address: 'Punjai Puliyampatti, Tamil Nadu 638459',
+            latitude: GROCERY_DEFAULT_LOCATION.lat,
+            longitude: GROCERY_DEFAULT_LOCATION.lng,
+            isActive: true,
+          } satisfies Store);
+
+        const ownerStore =
+          storeMap.get(String(row.store_id)) ||
+          (row.domain === 'grocery' ? canonicalGroceryStore : undefined);
         if (!ownerStore) continue;
 
         const unitStr = String(row.unit || '').trim() || '1 Pack';
@@ -429,18 +498,18 @@ export const GroceryCatalogService = {
           fallbackNameUnitKey: normalizeNameUnitFallback(String(row.name || ''), unitStr),
           name: String(row.name || ''),
           nameTa: row.name_ta || undefined,
-          brand: String(row.brand || ownerStore.name || '').trim(),
+          brand: String(row.brand || '').trim(),
           unit: unitStr,
           categorySlug: slugifyCategoryName(String(row.subcategory || row.category_id || row.name || '')),
-          subcategory: String(row.subcategory || 'Store Specials'),
+          subcategory: String(row.subcategory || 'Fresh Picks'),
           mrp: mrpPrice as any,
           sellingPrice: sellPrice,
           imageUrl: row.image_url || undefined,
           imageKind: row.image_kind || 'store_upload',
           isVeg: row.is_veg !== false,
           isAvailable: row.is_active !== false,
-          store: ownerStore,
-          distKm: ownerStore.distanceKm ?? 2.5,
+          store: canonicalGroceryStore,
+          distKm: Number(distanceKm(GROCERY_DEFAULT_LOCATION.lat, GROCERY_DEFAULT_LOCATION.lng, userLat, userLng).toFixed(2)),
         };
 
         const listByKey = storeCandidatesByKey.get(nk) || [];
@@ -550,10 +619,26 @@ export const GroceryCatalogService = {
           isVeg: Boolean(vegFlag),
           // Round 3 Rule 6: Do not enforce stock; manual fulfilment keeps ADD active at all times
           inStock: true,
-          fulfillingStoreId: resolvedStore?.id || 'puliyampatti_grocery_hub',
-          fulfillingStoreName: resolvedStore?.name || 'Quickora Puliyampatti Store',
-          fulfillingStoreDistKm: resolvedStore?.distanceKm ?? 1.8,
-          fulfillingStoreDetails: resolvedStore,
+          fulfillingStoreId: GROCERY_STORE_ID,
+          fulfillingStoreName: GROCERY_DEFAULT_LOCATION.name,
+          fulfillingStoreDistKm: Number(
+            distanceKm(GROCERY_DEFAULT_LOCATION.lat, GROCERY_DEFAULT_LOCATION.lng, userLat, userLng).toFixed(2)
+          ),
+          fulfillingStoreDetails:
+            storeMap.get(GROCERY_STORE_ID) ||
+            ({
+              id: GROCERY_STORE_ID,
+              name: GROCERY_DEFAULT_LOCATION.name,
+              category: 'grocery',
+              rating: 4.8,
+              deliveryTimeMins: 15,
+              cuisine: 'Groceries & Daily Essentials',
+              imageUrl: '',
+              address: 'Punjai Puliyampatti, Tamil Nadu 638459',
+              latitude: GROCERY_DEFAULT_LOCATION.lat,
+              longitude: GROCERY_DEFAULT_LOCATION.lng,
+              isActive: true,
+            } satisfies Store),
           offerCount: dedupedCands.length,
           orderCount7d: metric?.d7 || 0,
           orderCount30d: metric?.d30 || 0,
@@ -566,6 +651,81 @@ export const GroceryCatalogService = {
         const catObj = categoryMap.get(catSlug);
         if (catObj) {
           subcatSets.get(catSlug)?.add(effSubcat);
+        }
+      }
+
+      // 2b. Include any extra Supabase ai_seed/admin grocery rows not present in compact JSON snapshot
+      for (const [nk, dbSeed] of dbSeedMap.entries()) {
+        if (unifiedMap.has(nk) || dbSeed.is_active === false) continue;
+        const unitStr = String(dbSeed.unit || '1 Pack').trim();
+        const catSlug = categoryMap.has(slugifyCategoryName(String(dbSeed.subcategory || dbSeed.category_id || dbSeed.name || '')))
+          ? slugifyCategoryName(String(dbSeed.subcategory || dbSeed.category_id || dbSeed.name || ''))
+          : 'snacks-instant';
+        const catObj = categoryMap.get(catSlug);
+        const effName = String(dbSeed.name || '');
+        const effBrand = String(dbSeed.brand || '');
+        const sellVal = Number(dbSeed.selling_price ?? dbSeed.price ?? 0);
+        if (!effName || sellVal <= 0) continue;
+        const mrpVal = dbSeed.mrp != null && Number(dbSeed.mrp) > 0 ? Number(dbSeed.mrp) : null;
+        const prodImg = dbSeed.image_url || catObj?.img || '/grocery-images/pack-pouch-amber-240.webp';
+        const metric = metricsMap.get(nk);
+
+        unifiedMap.set(nk, {
+          id: String(dbSeed.id),
+          productCode: Number(dbSeed.product_code ?? 0) || undefined,
+          parentGroupKey: dbSeed.parent_group_key || makeParentGroupKey(effBrand, effName),
+          normalizedKey: nk,
+          name: effName,
+          nameTa: String(dbSeed.name_ta || effName),
+          brand: effBrand,
+          unit: unitStr,
+          categorySlug: catSlug,
+          categoryName: catObj?.name || 'Daily Essentials',
+          categoryNameTa: catObj?.nameTa || 'அன்றாட பொருட்கள்',
+          subcategory: String(dbSeed.subcategory || 'Daily Essentials'),
+          mrp: mrpVal,
+          mrpSource: dbSeed.mrp_source || undefined,
+          sellingPrice: sellVal,
+          stockQty: dbSeed.stock_qty != null ? Number(dbSeed.stock_qty) : 0,
+          imageUrl: prodImg,
+          imageUrlLarge: prodImg,
+          imagePublicId: dbSeed.image_public_id || undefined,
+          imageSource: dbSeed.image_source || undefined,
+          imageSourceType: dbSeed.image_source_type || 'admin_upload',
+          imageStatus: dbSeed.image_status || 'ok',
+          imageKind: dbSeed.image_kind || 'photo',
+          isStaple: Boolean(dbSeed.is_staple),
+          isVeg: dbSeed.is_veg !== false,
+          inStock: true,
+          fulfillingStoreId: GROCERY_STORE_ID,
+          fulfillingStoreName: GROCERY_DEFAULT_LOCATION.name,
+          fulfillingStoreDistKm: Number(
+            distanceKm(GROCERY_DEFAULT_LOCATION.lat, GROCERY_DEFAULT_LOCATION.lng, userLat, userLng).toFixed(2)
+          ),
+          fulfillingStoreDetails:
+            storeMap.get(GROCERY_STORE_ID) ||
+            ({
+              id: GROCERY_STORE_ID,
+              name: GROCERY_DEFAULT_LOCATION.name,
+              category: 'grocery',
+              rating: 4.8,
+              deliveryTimeMins: 15,
+              cuisine: 'Groceries & Daily Essentials',
+              imageUrl: '',
+              address: 'Punjai Puliyampatti, Tamil Nadu 638459',
+              latitude: GROCERY_DEFAULT_LOCATION.lat,
+              longitude: GROCERY_DEFAULT_LOCATION.lng,
+              isActive: true,
+            } satisfies Store),
+          offerCount: 1,
+          orderCount7d: metric?.d7 || 0,
+          orderCount30d: metric?.d30 || 0,
+          priceConfidence: dbSeed.price_confidence || 'verified',
+          priceSource: dbSeed.price_source || 'Admin Added',
+          source: 'ai_seed',
+        });
+        if (catObj) {
+          subcatSets.get(catSlug)?.add(String(dbSeed.subcategory || 'Daily Essentials'));
         }
       }
 
@@ -615,9 +775,11 @@ export const GroceryCatalogService = {
           isStaple: false,
           isVeg: w.isVeg,
           inStock: true,
-          fulfillingStoreId: w.store.id,
-          fulfillingStoreName: w.store.name,
-          fulfillingStoreDistKm: w.distKm,
+          fulfillingStoreId: GROCERY_STORE_ID,
+          fulfillingStoreName: GROCERY_DEFAULT_LOCATION.name,
+          fulfillingStoreDistKm: Number(
+            distanceKm(GROCERY_DEFAULT_LOCATION.lat, GROCERY_DEFAULT_LOCATION.lng, userLat, userLng).toFixed(2)
+          ),
           fulfillingStoreDetails: w.store,
           offerCount: ranked.length,
           orderCount7d: metric?.d7 || 0,
@@ -658,6 +820,7 @@ export const GroceryCatalogService = {
         activeStoreCount: storeMap.size,
       };
       _cachedSnapshot = { data: snapshot, ts: Date.now() };
+      void writeIdbCatalog(GROCERY_IDB_SNAPSHOT_KEY, snapshot);
       return snapshot;
     })().finally(() => {
       _inFlightSnapshot = null;

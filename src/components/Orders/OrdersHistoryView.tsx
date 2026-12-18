@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { RideService } from '../../services/rideService';
 import { CatalogService } from '../../services/catalogService';
-import { mountGoogleSignInButton } from '../../utils/googleIdentity';
 import { Ride, Order } from '../../types';
 import {
   Clock,
@@ -37,10 +36,8 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   onTrackRide,
   onExploreStores,
 }) => {
-  const { user, signInWithGoogleIdToken } = useAuth();
+  const { user } = useAuth();
   const { lang } = useLanguage();
-  const googleOrdersSlotRef = useRef<HTMLDivElement | null>(null);
-  const [googleSlotReady, setGoogleSlotReady] = useState(false);
 
   // Top Domain Toggle: 'food_orders' | 'rides'
   const [domainMode, setDomainMode] = useState<'food_orders' | 'rides'>('food_orders');
@@ -87,32 +84,6 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  useEffect(() => {
-    if (user || !googleOrdersSlotRef.current) {
-      setGoogleSlotReady(false);
-      return;
-    }
-    let cancelled = false;
-    const container = googleOrdersSlotRef.current;
-    void mountGoogleSignInButton(container, {
-      width: Math.min(320, Math.max(250, (container.parentElement?.clientWidth || 320) - 8)),
-      theme: 'filled_blue',
-      promptOneTap: false,
-      onCredential: async (credential, nonce) => {
-        if (cancelled) return;
-        await signInWithGoogleIdToken(credential, nonce);
-      },
-      onUnavailable: () => {
-        if (!cancelled) setGoogleSlotReady(false);
-      },
-    }).then((ok) => {
-      if (!cancelled && ok) setGoogleSlotReady(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, signInWithGoogleIdToken]);
 
 
   // Filtered orders matching Android filteredOrders logic
@@ -161,19 +132,8 @@ export const OrdersHistoryView: React.FC<OrdersHistoryViewProps> = ({
               : 'Track live deliveries, receipts, and ride bookings synced to your Quickora account.'}
           </p>
 
-          <div
-            ref={googleOrdersSlotRef}
-            className={googleSlotReady ? 'orders-google-slot' : 'hidden'}
-          />
-
           <button type="button" className="orders-login-btn" onClick={openAuthModal}>
-            {googleSlotReady
-              ? lang === 'ta'
-                ? 'மின்னஞ்சல் மூலம் உள்நுழைக'
-                : 'Sign In with Email'
-              : lang === 'ta'
-              ? 'Google / மின்னஞ்சலில் உள்நுழைக'
-              : 'Continue with Google or Email'}
+            {lang === 'ta' ? 'உள்நுழைக' : 'Sign In'}
           </button>
 
           {onExploreStores && (

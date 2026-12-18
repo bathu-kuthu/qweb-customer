@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import React, { useCallback, useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { Loader2 } from 'lucide-react';
 import { supabase } from './config/supabase';
 import { LanguageProvider } from './context/LanguageContext';
-import { AuthProvider, useAuth, normalizePhone10 } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -12,10 +12,17 @@ import { HomeView } from './components/Home/HomeView';
 import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { CatalogService } from './services/catalogService';
+import { OfferService } from './services/offerService';
+import { TrendingService } from './services/trendingService';
+import { GroceryCatalogService } from './services/groceryCatalogService';
+import { fetchLocalPois } from './services/poiService';
+import { FeeConfigService } from './services/rideService';
+import { prefetchLiveLocation } from './utils/liveLocationCache';
+import { queryClient } from './lib/queryClient';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
-import { initializeAndPromptGoogleOneTap } from './utils/googleIdentity';
+import { AuthGate } from './components/AuthGate';
+import { ProfileModal } from './components/Profile/ProfileModal';
 
-const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
 const TransportView = lazy(() => import('./components/Transport/TransportView').then(m => ({ default: m.TransportView })));
 const FoodView = lazy(() => import('./components/Food/FoodView').then(m => ({ default: m.FoodView })));
 const StoreMenuView = lazy(() => import('./components/Food/StoreMenuView').then(m => ({ default: m.StoreMenuView })));
@@ -25,7 +32,6 @@ const CartConflictModal = lazy(() => import('./components/Cart/CartConflictModal
 const OrdersHistoryView = lazy(() => import('./components/Orders/OrdersHistoryView').then(m => ({ default: m.OrdersHistoryView })));
 const ActiveFoodOrderTracker = lazy(() => import('./components/Orders/ActiveFoodOrderTracker').then(m => ({ default: m.ActiveFoodOrderTracker })));
 const WishlistView = lazy(() => import('./components/Wishlist/WishlistView').then(m => ({ default: m.WishlistView })));
-const ProfileModal = lazy(() => import('./components/Profile/ProfileModal').then(m => ({ default: m.ProfileModal })));
 const NotificationsModal = lazy(() => import('./components/Notifications/NotificationsModal').then(m => ({ default: m.NotificationsModal })));
 const ChatModal = lazy(() => import('./components/Chat/ChatModal').then(m => ({ default: m.ChatModal })));
 const TermsModal = lazy(() => import('./components/Terms/TermsModal').then(m => ({ default: m.TermsModal })));
@@ -105,8 +111,8 @@ function getInitialDomainFromPath(): DomainType {
 }
 
 export function AppContent() {
-  const { user, loading: authLoading, profileSyncing, signInWithGoogleIdToken } = useAuth();
-  const { isLocationModalOpen, setIsLocationModalOpen, isOpen: isCartOpen, conflictInfo } = useCart();
+  const { user, loading: authLoading, authChecked, authPhase, isAuthModalOpen, openAuthModal } = useAuth();
+  const { isLocationModalOpen, setIsLocationModalOpen, isOpen: isCartOpen, conflictInfo, deliveryLocation } = useCart();
   const [hasOpenedCart, setHasOpenedCart] = useState(false);
   useEffect(() => {
     if (isCartOpen && !hasOpenedCart) {
@@ -114,11 +120,12 @@ export function AppContent() {
     }
   }, [isCartOpen, hasOpenedCart]);
   const [domain, setDomain] = useState<DomainType>(getInitialDomainFromPath);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authToast, setAuthToast] = useState<{ message: string; kind: 'loading' | 'success' } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [notificationsModalOpen, setNotificationsModalOpen] = useState(false);
   const [chatModalOpen, setChatModalOpen] = useState(false);
+  const [chatInitialPrompt, setChatInitialPrompt] = useState<string | null>(null);
+  const autoOpenedAiSessionRef = useRef<string | null>(null);
+
   const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [offersModalOpen, setOffersModalOpen] = useState(false);
   const [offersModalDomain, setOffersModalDomain] = useState<'all' | 'food' | 'grocery'>('all');
@@ -150,6 +157,51 @@ export function AppContent() {
   });
   const [isViewingActiveOrder, setIsViewingActiveOrder] = useState(false);
 
+  // Auto-open the AI Ordering module cleanly when Home opens (after auth modal closes or on logged-in open)
+  useEffect(() => {
+    if (!authChecked) return;
+    if (isAuthModalOpen || authPhase === 'success') return;
+    if (domain !== 'home' || isViewingActiveOrder || activeStoreForMenu) return;
+
+    const sessionKey = user?.id || 'guest';
+    if (autoOpenedAiSessionRef.current === sessionKey) return;
+
+    autoOpenedAiSessionRef.current = sessionKey;
+    setChatInitialPrompt(null);
+    setChatModalOpen(true);
+  }, [authChecked, user?.id, isAuthModalOpen, authPhase, domain, isViewingActiveOrder, activeStoreForMenu]);
+
+  // Pre-warm ALL backend pages + Rides live GPS location in parallel
+  // Runs on initial launch, right after login, AND immediately whenever the AI Ordering modal opens!
+  const prewarmAllPagesAndLocation = useCallback(() => {
+    const lat = deliveryLocation?.lat || 11.3530;
+    const lng = deliveryLocation?.lng || 77.1610;
+
+    void CatalogService.warmInitialCatalog(lat, lng);
+    void GroceryCatalogService.fetchUnifiedCatalog(false, lat, lng).catch(() => null);
+    void TrendingService.getTrendingStores('food', lat, lng).catch(() => []);
+    void TrendingService.getTrendingStores('grocery', lat, lng).catch(() => []);
+    void OfferService.getActiveOffers('all').catch(() => []);
+    void FeeConfigService.getAllTransportConfigs(false, false).catch(() => []);
+    void fetchLocalPois()
+      .then((pois) => prefetchLiveLocation(pois))
+      .catch(() => null);
+
+    void queryClient.prefetchQuery({
+      queryKey: ['food-stores', lat, lng, user?.id || 'guest'],
+      queryFn: () => CatalogService.fetchLiveStores('food', lat, lng, false),
+    });
+    void queryClient.prefetchQuery({
+      queryKey: ['food-categories'],
+      queryFn: () => CatalogService.fetchLiveCategories('food'),
+    });
+    void queryClient.prefetchQuery({
+      queryKey: ['food-offers'],
+      queryFn: () => OfferService.getActiveOffers('food'),
+    });
+  }, [deliveryLocation?.lat, deliveryLocation?.lng, user?.id]);
+
+  // Fetch active order on login + re-check on tab focus (no idle WebSocket while user has no active order)
   useEffect(() => {
     if (!user?.id) {
       setActiveOrder(null);
@@ -160,17 +212,46 @@ export function AppContent() {
     let cancelled = false;
     setActiveOrder(CatalogService.getActiveOrderLocal(user.id));
 
-    void CatalogService.fetchActiveUserOrder(user.id).then((liveOrder) => {
-      if (!cancelled) {
-        setActiveOrder(liveOrder);
-      }
-    });
+    const refreshActiveOrder = () => {
+      void CatalogService.fetchActiveUserOrder(user.id).then((liveOrder) => {
+        if (!cancelled) {
+          setActiveOrder(liveOrder);
+        }
+      });
+    };
 
+    refreshActiveOrder();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshActiveOrder();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id]);
+
+  // Subscribe to Realtime order status updates ONLY while the user actually has an active in-flight order
+  const hasLiveActiveOrder = Boolean(
+    activeOrder?.id &&
+      ['pending', 'confirmed', 'preparing', 'ready', 'picked_up', 'out_for_delivery'].includes(
+        String(activeOrder.status || '').toLowerCase()
+      )
+  );
+
+  useEffect(() => {
+    if (!user?.id || !hasLiveActiveOrder || !activeOrder?.id) return;
+
+    let cancelled = false;
     const channel = supabase
-      .channel(`app_active_order_${user.id}`)
+      .channel(`app_active_order_${activeOrder.id}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        { event: 'UPDATE', schema: 'public', table: 'orders', filter: `id=eq.${activeOrder.id}` },
         () => {
           void CatalogService.fetchActiveUserOrder(user.id).then((liveOrder) => {
             if (!cancelled) {
@@ -185,47 +266,25 @@ export function AppContent() {
       cancelled = true;
       void supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, hasLiveActiveOrder, activeOrder?.id]);
 
-  // Background-warm stores, categories, and active offers while AuthModal or Home mounts
-  // so that the moment login completes, Home / Food / Grocery render in 0ms!
+  // Background-warm stores, groceries, offers, ride fee configs & live GPS immediately on mount/login AND whenever AI opens!
   useEffect(() => {
-    void CatalogService.warmInitialCatalog();
-  }, []);
+    prewarmAllPagesAndLocation();
+  }, [prewarmAllPagesAndLocation]);
 
-  // Trigger Google One Tap bottom account chooser (FedCM / GIS) when browsing signed out
   useEffect(() => {
-    if (authLoading || user) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      void initializeAndPromptGoogleOneTap(async (credential, nonce) => {
-        if (cancelled) return;
-        setAuthToast({ message: 'Signing you in with Google...', kind: 'loading' });
-        const res = await signInWithGoogleIdToken(credential, nonce);
-        if (res.success) {
-          setAuthToast({ message: 'Signed in with Google!', kind: 'success' });
-          window.setTimeout(() => {
-            setAuthToast(null);
-          }, 2600);
-        } else {
-          setAuthToast(null);
-          setAuthModalOpen(true);
-        }
-      });
-    }, 650);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [authLoading, user, signInWithGoogleIdToken]);
+    if (chatModalOpen) {
+      prewarmAllPagesAndLocation();
+    }
+  }, [chatModalOpen, prewarmAllPagesAndLocation]);
 
   // Listen for child contexts requesting authentication (e.g., Wishlist toggles)
   useEffect(() => {
-    const onRequireAuth = () => setAuthModalOpen(true);
+    const onRequireAuth = () => openAuthModal();
     window.addEventListener('quickora:require-auth', onRequireAuth);
     return () => window.removeEventListener('quickora:require-auth', onRequireAuth);
-  }, []);
+  }, [openAuthModal]);
 
   // Prompt sign-in once when navigating directly to a protected route while signed out
   useEffect(() => {
@@ -236,11 +295,11 @@ export function AppContent() {
     }
     if ((domain === 'orders' || domain === 'wishlist') && lastAuthPromptDomainRef.current !== domain) {
       lastAuthPromptDomainRef.current = domain;
-      setAuthModalOpen(true);
+      openAuthModal();
     } else if (domain !== 'orders' && domain !== 'wishlist') {
       lastAuthPromptDomainRef.current = null;
     }
-  }, [authLoading, user, domain]);
+  }, [authLoading, user, domain, openAuthModal]);
 
   const handleSelectStore = (store: Store) => {
     setIsViewingActiveOrder(false);
@@ -486,35 +545,13 @@ export function AppContent() {
   }, [isViewingActiveOrder, activeStoreForMenu]);
 
   // Keep signed-in users without a 10-digit mobile number on the profile phone completion step
-  // without unmounting the underlying app shell or interrupting profile sync on Google One-Tap login.
-  const hasValidUserPhone = Boolean(normalizePhone10(user?.phone));
-  // Phone is collected at cart/checkout/address time — never block login with a profile card.
-  void hasValidUserPhone;
-  void profileSyncing;
-  const needsPhoneCompletion = false;
-
-  // Close any login card the moment the user is signed in so they land straight on Home.
-  useEffect(() => {
-    if (user && authModalOpen) setAuthModalOpen(false);
-  }, [user, authModalOpen]);
-
   return (
+    <AuthGate>
     <div
       className={`app-root ${domain === 'transport' && !isViewingActiveOrder ? 'app-root--transport' : ''} ${
         isKeyboardOpen ? 'app-root--kb-open' : ''
       }`}
     >
-      {authToast && (
-        <div className="home-promo-toast" role="status" aria-live="polite" style={{ zIndex: 4200 }}>
-          {authToast.kind === 'loading' ? (
-            <Loader2 size={17} className="spin" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 size={17} aria-hidden="true" />
-          )}
-          <span>{authToast.message}</span>
-        </div>
-      )}
-
       <Navbar
         currentDomain={domain}
         setDomain={(d) => {
@@ -525,10 +562,10 @@ export function AppContent() {
             setHomeSearchQuery('');
           }
         }}
-        openAuthModal={() => setAuthModalOpen(true)}
+        openAuthModal={openAuthModal}
         openNotifications={() => setNotificationsModalOpen(true)}
         openChat={() => setChatModalOpen(true)}
-        openProfile={() => (user ? setProfileModalOpen(true) : setAuthModalOpen(true))}
+        openProfile={() => (user ? setProfileModalOpen(true) : openAuthModal())}
         openOffers={() => handleOpenOffers('all')}
       />
 
@@ -547,7 +584,7 @@ export function AppContent() {
             {domain === 'home' && (
               <HomeView
                 setDomain={setDomain}
-                openAuthModal={() => setAuthModalOpen(true)}
+                openAuthModal={openAuthModal}
                 openNotifications={() => setNotificationsModalOpen(true)}
                 openProfile={() => setProfileModalOpen(true)}
                 onSelectStore={handleSelectStore}
@@ -562,7 +599,7 @@ export function AppContent() {
             {domain === 'transport' && (
               <ErrorBoundary fallbackTitle="Taxi & Rides View" onReset={() => setDomain('home')}>
                 <TransportView
-                  openAuthModal={() => setAuthModalOpen(true)}
+                  openAuthModal={openAuthModal}
                   openNotifications={() => setNotificationsModalOpen(true)}
                   openProfile={() => setProfileModalOpen(true)}
                   setDomain={setDomain}
@@ -586,7 +623,7 @@ export function AppContent() {
                   }}
                   onSelectStore={handleSelectStore}
                   setDomain={setDomain}
-                  openAuthModal={() => setAuthModalOpen(true)}
+                  openAuthModal={openAuthModal}
                   openNotifications={() => setNotificationsModalOpen(true)}
                   openProfile={() => setProfileModalOpen(true)}
                   initialSearchQuery={homeSearchQuery}
@@ -602,7 +639,7 @@ export function AppContent() {
                 }}
                 onSelectStore={handleSelectStore}
                 setDomain={setDomain}
-                openAuthModal={() => setAuthModalOpen(true)}
+                openAuthModal={openAuthModal}
                 openNotifications={() => setNotificationsModalOpen(true)}
                 openProfile={() => setProfileModalOpen(true)}
                 initialSearchQuery={homeSearchQuery}
@@ -611,7 +648,7 @@ export function AppContent() {
 
             {domain === 'orders' && (
               <OrdersHistoryView
-                openAuthModal={() => setAuthModalOpen(true)}
+                openAuthModal={openAuthModal}
                 onOpenSupport={() => setChatModalOpen(true)}
                 onTrackRide={() => setDomain('transport')}
                 onExploreStores={() => setDomain('food')}
@@ -622,7 +659,7 @@ export function AppContent() {
               <WishlistView
                 onSelectStore={handleSelectStore}
                 onExploreFood={() => setDomain('food')}
-                openAuthModal={() => setAuthModalOpen(true)}
+                openAuthModal={openAuthModal}
               />
             )}
           </Suspense>
@@ -633,7 +670,7 @@ export function AppContent() {
       {(isCartOpen || hasOpenedCart) && (
         <Suspense fallback={null}>
           <CartDrawer
-            openAuthModal={() => setAuthModalOpen(true)}
+            openAuthModal={openAuthModal}
             onOrderPlaced={handleOrderPlaced}
             onOpenOffers={() => handleOpenOffers('all')}
           />
@@ -647,38 +684,23 @@ export function AppContent() {
         </Suspense>
       )}
 
-      {/* Modals (deferred until opened) */}
-      {(authModalOpen || needsPhoneCompletion) && (
-        <Suspense fallback={null}>
-          <AuthModal
-            isOpen={authModalOpen || needsPhoneCompletion}
-            requirePhoneCompletion={needsPhoneCompletion}
-            onClose={() => {
-              if (!needsPhoneCompletion) setAuthModalOpen(false);
-            }}
-          />
-        </Suspense>
-      )}
-
       {profileModalOpen && (
-        <Suspense fallback={null}>
-          <ProfileModal
-            isOpen={profileModalOpen}
-            onClose={() => setProfileModalOpen(false)}
-            onOpenChat={() => {
-              setProfileModalOpen(false);
-              setChatModalOpen(true);
-            }}
-            onOpenTerms={() => {
-              setProfileModalOpen(false);
-              setTermsModalOpen(true);
-            }}
-            onViewOrderDetails={(_orderId) => {
-              setProfileModalOpen(false);
-              setDomain('orders');
-            }}
-          />
-        </Suspense>
+        <ProfileModal
+          isOpen={profileModalOpen}
+          onClose={() => setProfileModalOpen(false)}
+          onOpenChat={() => {
+            setProfileModalOpen(false);
+            setChatModalOpen(true);
+          }}
+          onOpenTerms={() => {
+            setProfileModalOpen(false);
+            setTermsModalOpen(true);
+          }}
+          onViewOrderDetails={(_orderId) => {
+            setProfileModalOpen(false);
+            setDomain('orders');
+          }}
+        />
       )}
 
       {notificationsModalOpen && (
@@ -686,7 +708,7 @@ export function AppContent() {
           <NotificationsModal
             isOpen={notificationsModalOpen}
             onClose={() => setNotificationsModalOpen(false)}
-            openAuthModal={() => setAuthModalOpen(true)}
+            openAuthModal={openAuthModal}
             onNavigatePromo={(dom) => {
               setActiveStoreForMenu(null);
               setIsViewingActiveOrder(false);
@@ -708,16 +730,22 @@ export function AppContent() {
         <Suspense fallback={null}>
           <ChatModal
             isOpen={chatModalOpen}
-            onClose={() => setChatModalOpen(false)}
+            onClose={() => {
+              setChatModalOpen(false);
+              setChatInitialPrompt(null);
+            }}
             onSelectStore={handleSelectStore}
             onTrackRide={() => {
               setChatModalOpen(false);
+              setChatInitialPrompt(null);
               setIsViewingActiveOrder(false);
               setActiveStoreForMenu(null);
               setDomain('transport');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            openAuthModal={() => setAuthModalOpen(true)}
+            openAuthModal={openAuthModal}
+            initialPrompt={chatInitialPrompt}
+            onConsumeInitialPrompt={() => setChatInitialPrompt(null)}
           />
         </Suspense>
       )}
@@ -750,7 +778,7 @@ export function AppContent() {
           <LocationPickerModal
             isOpen={isLocationModalOpen}
             onClose={() => setIsLocationModalOpen(false)}
-            openAuthModal={() => setAuthModalOpen(true)}
+            openAuthModal={openAuthModal}
           />
         </Suspense>
       )}
@@ -776,12 +804,13 @@ export function AppContent() {
           setActiveStoreForMenu(null);
           setDomain('orders');
           if (!user) {
-            setAuthModalOpen(true);
+            openAuthModal();
           }
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
       />
     </div>
+    </AuthGate>
   );
 }
 

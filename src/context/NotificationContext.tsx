@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../config/supabase';
 import { useAuth } from './AuthContext';
 
@@ -56,12 +56,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, []);
 
+  const lastFetchAtRef = useRef<number>(0);
+
   const fetchNotifications = useCallback(async () => {
+    lastFetchAtRef.current = Date.now();
     try {
       let query = supabase
         .from('notifications')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .select('id, user_id, title, description, scope, type, created_at, is_read')
+        .order('created_at', { ascending: false })
+        .limit(30);
 
       if (user?.id) {
         query = query.or(`user_id.eq.${user.id},scope.eq.global`);
@@ -74,21 +78,42 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         console.warn('[NotificationContext] Fetch notifications notice:', error.message);
       }
 
-      // Safe fetch of Note Engine greeting texts to inject as global notifications
+      // Safe fetch of Note Engine greeting texts (cached in sessionStorage for 30 min to cut DB egress)
       let engineNotifs: AppNotification[] = [];
       try {
-        const { data: engineData, error: engineError } = await supabase
-          .from('note_engine')
-          .select('*');
+        const hour = new Date().getHours();
+        let col = 'morning_text';
+        if (hour >= 12 && hour < 17) col = 'afternoon_text';
+        else if (hour >= 17 && hour < 21) col = 'evening_text';
+        else if (hour >= 21 || hour < 5) col = 'night_text';
 
-        if (!engineError && engineData && engineData.length > 0) {
-          const hour = new Date().getHours();
-          let col = 'morning_text';
-          if (hour >= 12 && hour < 17) col = 'afternoon_text';
-          else if (hour >= 17 && hour < 21) col = 'evening_text';
-          else if (hour >= 21 || hour < 5) col = 'night_text';
+        let engineRows: any[] | null = null;
+        try {
+          const cachedRaw = sessionStorage.getItem('qkr_note_engine_v1');
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && Array.isArray(parsed.rows) && Date.now() - (parsed.ts || 0) < 30 * 60_000) {
+              engineRows = parsed.rows;
+            }
+          }
+        } catch {}
 
-          const texts = engineData.map((row: any) => row[col]).filter(Boolean);
+        if (!engineRows) {
+          const { data: engineData, error: engineError } = await supabase
+            .from('note_engine')
+            .select('morning_text, afternoon_text, evening_text, night_text')
+            .limit(10);
+
+          if (!engineError && Array.isArray(engineData)) {
+            engineRows = engineData;
+            try {
+              sessionStorage.setItem('qkr_note_engine_v1', JSON.stringify({ rows: engineData, ts: Date.now() }));
+            } catch {}
+          }
+        }
+
+        if (engineRows && engineRows.length > 0) {
+          const texts = engineRows.map((row: any) => row[col]).filter(Boolean);
           setNoteEngineTexts(texts);
 
           engineNotifs = texts.map((text: string, idx: number) => ({
@@ -121,29 +146,18 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     fetchNotifications();
   }, [fetchNotifications]);
 
-  // Realtime subscription for authenticated user's notifications
+  // Refresh notifications when user returns to tab (throttled to 2 min cooldown; avoids idle Realtime socket)
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || typeof document === 'undefined') return;
 
-    const channelId = Math.random().toString(36).substring(7);
-    const channel = supabase
-      .channel(`web-user-notifs-${user.id}-${channelId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          fetchNotifications();
-        }
-      )
-      .subscribe();
-
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchAtRef.current > 120_000) {
+        void fetchNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id, fetchNotifications]);
 

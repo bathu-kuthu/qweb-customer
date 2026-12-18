@@ -6,7 +6,9 @@ import {
   MapPin,
   LocateFixed,
   ArrowRight,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Mic,
   MicOff,
   RotateCcw,
@@ -26,10 +28,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { CatalogItem, Ride, Store } from '../../types';
 import { CatalogService } from '../../services/catalogService';
+import { GroceryCatalogService } from '../../services/groceryCatalogService';
 import { useLocalPois } from '../../services/poiService';
 import { RideService } from '../../services/rideService';
+import { prefetchLiveLocation } from '../../utils/liveLocationCache';
 import {
   AiDishMatch,
+  AiHotelMatchGroup,
   AiLang,
   AiMultiStoreFeeSummary,
   AiResolvedPlace,
@@ -40,6 +45,7 @@ import {
   detectGpsPickup,
   detectMessageLanguage,
   fetchLiveMultiStoreSummary,
+  getLiveGroupedCatalogForAi,
   getNearbyVillageSuggestions,
   normalizeVoiceAndTanglish,
   resolveNearbyPlaces,
@@ -57,6 +63,8 @@ interface ChatModalProps {
   onSelectStore?: (store: Store) => void;
   onTrackRide?: () => void;
   openAuthModal?: () => void;
+  initialPrompt?: string | null;
+  onConsumeInitialPrompt?: () => void;
 }
 
 interface AiChatMessage {
@@ -81,6 +89,8 @@ interface AiChatMessage {
   rideProposal?: AiRideProposal;
   bookedRide?: Ride;
   dishMatches?: AiDishMatch[];
+  hotelGroups?: AiHotelMatchGroup[];
+  groceryMatches?: AiDishMatch[];
   dishQuery?: string;
   suggestedDishChips?: string[];
   storesList?: Store[];
@@ -194,6 +204,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onSelectStore,
   onTrackRide,
   openAuthModal,
+  initialPrompt,
+  onConsumeInitialPrompt,
 }) => {
   const { user } = useAuth();
   const {
@@ -234,9 +246,28 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const [isLocatingGps, setIsLocatingGps] = useState(false);
   const [bookingMessageId, setBookingMessageId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [expandedHotels, setExpandedHotels] = useState<Set<string>>(() => new Set());
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const handleSendRef = useRef<(rawText: string) => void>(() => {});
+  const consumedPromptRef = useRef<string | null>(null);
+  const lastUserIdRef = useRef<string | undefined>(user?.id);
+
+  // Clean user session isolation: reset chat/ride draft whenever signed-in user changes
+  useEffect(() => {
+    if (lastUserIdRef.current !== user?.id) {
+      lastUserIdRef.current = user?.id;
+      consumedPromptRef.current = null;
+      setAwaitingField(null);
+      setRidePickup(null);
+      setRideDrop(null);
+      setPreferredVehicleId(null);
+      setMapPickerTarget(null);
+      setExpandedHotels(new Set());
+      setMessages([]);
+    }
+  }, [user?.id]);
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -265,13 +296,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
 
     if (!catalogLoaded) {
-      Promise.all([CatalogService.fetchLiveStores(), CatalogService.fetchLiveItems()])
+      Promise.all([
+        CatalogService.fetchLiveStores(),
+        CatalogService.fetchLiveItems(),
+        GroceryCatalogService.fetchUnifiedCatalog(false).catch(() => null),
+        prefetchLiveLocation(pois).catch(() => null),
+      ])
         .then(([storesData, itemsData]) => {
           setLiveStores(storesData);
           setLiveItems(itemsData);
           setCatalogLoaded(true);
         })
         .catch(() => setCatalogLoaded(true));
+    } else {
+      void prefetchLiveLocation(pois).catch(() => null);
     }
   }, [isOpen]);
 
@@ -288,6 +326,27 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       setIsListening(false);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      consumedPromptRef.current = null;
+      return;
+    }
+    const cleanPrompt = initialPrompt?.trim();
+    if (!cleanPrompt || consumedPromptRef.current === cleanPrompt) return;
+
+    consumedPromptRef.current = cleanPrompt;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      handleSendRef.current(cleanPrompt);
+      onConsumeInitialPrompt?.();
+    }, 50);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, initialPrompt, onConsumeInitialPrompt]);
 
   if (!isOpen) return null;
 
@@ -632,6 +691,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     try {
       const {
         matches,
+        hotelGroups,
+        groceryMatches,
         liveStores: freshStores,
         liveItems: freshItems,
         cleanedQuery,
@@ -646,34 +707,38 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
       const displayQuery = cleanedQuery || query;
 
-      if (matches.length > 0 && !isRelatedFallback) {
-        const uniqueHotels = new Set(matches.map((m) => m.store.name)).size;
+      if ((hotelGroups.length > 0 || groceryMatches.length > 0 || matches.length > 0) && !isRelatedFallback) {
+        const uniqueHotels = hotelGroups.length || new Set(matches.map((m) => m.store.name)).size;
         appendMessages({
           id: uid('dishes'),
           role: 'assistant',
           kind: 'dish_results',
           dishMatches: matches,
+          hotelGroups,
+          groceryMatches,
           dishQuery: displayQuery,
           text:
             customIntro ||
             pickCopy(lang, {
-              tanglish: `"${displayQuery}" ${uniqueHotels} open ${uniqueHotels === 1 ? 'store-la' : 'stores-la'} irukku:`,
-              ta: `"${displayQuery}" ${uniqueHotels} திறந்த கடையில் கிடைக்கிறது:`,
-              en: `Found "${displayQuery}" at ${uniqueHotels} open ${uniqueHotels === 1 ? 'store' : 'stores'}:`,
+              tanglish: `"${displayQuery}" — ${uniqueHotels > 0 ? `${uniqueHotels} open ${uniqueHotels === 1 ? 'hotel' : 'hotels'}` : 'matching items'} idho:`,
+              ta: `"${displayQuery}" — பொருந்தும் ${uniqueHotels > 0 ? 'ஹோட்டல்கள் & மளிகை' : 'பொருட்கள்'} இதோ:`,
+              en: `Results for "${displayQuery}" (hotels grouped + matching groceries below):`,
             }),
           timestamp: nowLabel(),
         });
-      } else if (matches.length > 0 && isRelatedFallback) {
+      } else if (hotelGroups.length > 0 || groceryMatches.length > 0 || matches.length > 0) {
         appendMessages({
           id: uid('dishes_related'),
           role: 'assistant',
           kind: 'dish_results',
           dishMatches: matches,
+          hotelGroups,
+          groceryMatches,
           dishQuery: displayQuery,
           text: pickCopy(lang, {
-            tanglish: `"${displayQuery}" ippo menu-la illa — aana open stores-la ippo ready-aa irukka top items idho:`,
-            ta: `"${displayQuery}" தற்போது மெனுவில் இல்லை — இப்போது உடனடியாகக் கிடைக்கும் உணவுகள் இதோ:`,
-            en: `"${displayQuery}" isn't on today's menu — here are top live items available right now:`,
+            tanglish: `"${displayQuery}" ippo menu-la illa — open hotels & matching groceries keela paaru:`,
+            ta: `"${displayQuery}" தற்போது இல்லை — திறந்த ஹோட்டல்கள் & மளிகை பொருட்கள் இதோ:`,
+            en: `"${displayQuery}" isn't on today's menu — browse open kitchens & groceries below:`,
           }),
           timestamp: nowLabel(),
         });
@@ -1273,13 +1338,15 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
         const {
           matches,
+          hotelGroups,
+          groceryMatches,
           liveStores: freshStores,
           liveItems: freshItems,
           isRelatedFallback,
         } = await searchLiveDishes(ai.dishQuery, liveStores, liveItems);
         if (freshStores.length > 0) setLiveStores(freshStores);
         if (freshItems.length > 0) setLiveItems(freshItems);
-        if (matches.length > 0 && !isRelatedFallback) {
+        if ((matches.length > 0 || hotelGroups.length > 0 || groceryMatches.length > 0) && !isRelatedFallback) {
           setIsThinking(false);
           if (!hasConfirmedAddress) {
             setIsLocationModalOpen(true);
@@ -1289,6 +1356,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             role: 'assistant',
             kind: 'dish_results',
             dishMatches: matches,
+            hotelGroups,
+            groceryMatches,
             dishQuery: ai.dishQuery,
             text: pickCopy(detectedLang, {
               tanglish: `"${ai.dishQuery}" live-aa irukku:`,
@@ -1334,6 +1403,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       });
     }
   };
+
+  handleSendRef.current = handleSend;
 
   const toggleVoiceInput = () => {
     if (!speechSupported) return;
@@ -1413,56 +1484,145 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       showLocationButtons: true,
       placeOptions: nearby,
       text: pickCopy(aiLang, {
-        tanglish: 'Enga poganum sollunga (Unga location automatic-aa detect aagi fare varum):',
-        ta: 'எங்கே போகணும் சொல்லுங்கள் (உங்கள் இடத்தை தானாக கண்டறிந்து கட்டணம் காட்டும்):',
-        en: 'Where would you like to go? (We auto-detect your pickup & calculate fare):',
+        tanglish: 'Enga poganum sollunga (Doorstep GPS Pickup · Bike/Auto/Cab/Parcel instant OSRM fare & Live OTP tracking):',
+        ta: 'எங்கே போகணும் சொல்லுங்கள் (GPS பிக்கப் · பைக்/ஆட்டோ/கேப்/பார்சல் நேரடி கட்டணம் & OTP டிராக்கிங்):',
+        en: 'Where would you like to go? (Auto-GPS pickup · Instant Bike/Auto/Cab/Parcel fare & Live OTP tracking):',
       }),
-      hint: voiceTypeHint(aiLang),
+      hint: pickCopy(aiLang, {
+        tanglish: 'Base ₹30 · Road distance based fare · Pay cash/UPI after ride',
+        ta: 'அடிப்படை ₹30 · சாலை தூரக் கட்டணம் · ரைடு முடிந்ததும் பணம்/UPI',
+        en: 'Live road distance fare · Cash or UPI at drop',
+      }),
       timestamp: nowLabel(),
     });
   };
 
   const handleStartFoodFlow = async () => {
-    // Gate food & grocery ordering on setting delivery address first!
-    if (!hasConfirmedAddress) {
-      setIsLocationModalOpen(true);
-    }
-
-    let itemsPool = liveItems;
-    if (!catalogLoaded || itemsPool.length === 0) {
-      setIsThinking(true);
-      const [storesData, itemsData] = await Promise.all([
-        CatalogService.fetchLiveStores(),
-        CatalogService.fetchLiveItems(),
-      ]);
-      setLiveStores(storesData);
-      setLiveItems(itemsData);
+    setIsThinking(true);
+    try {
+      const grouped = await getLiveGroupedCatalogForAi(
+        liveStores.length > 0 ? liveStores : undefined,
+        liveItems.length > 0 ? liveItems : undefined
+      );
+      if (grouped.liveStores.length > 0) setLiveStores(grouped.liveStores);
+      if (grouped.liveItems.length > 0) setLiveItems(grouped.liveItems);
       setCatalogLoaded(true);
-      itemsPool = itemsData;
+      const suggested = getSuggestedLiveDishNames(grouped.liveItems);
+      setAwaitingField(null);
+      appendMessages({
+        id: uid('start_food'),
+        role: 'assistant',
+        kind: 'dish_results',
+        dishMatches: [],
+        hotelGroups: grouped.hotelGroups,
+        groceryMatches: grouped.groceryMatches,
+        suggestedDishChips: suggested,
+        text: !hasConfirmedAddress
+          ? pickCopy(aiLang, {
+              tanglish: 'Hotel wise food items & keela matching groceries idho — Add panna munnadi mela Delivery Address set pannunga:',
+              ta: 'ஹோட்டல் வாரியான உணவுகள் & கீழே மளிகைப் பொருட்கள் இதோ — மேலே டெலிவரி முகவரியை அமைக்கவும்:',
+              en: 'Hotels grouped below with groceries underneath — set your Delivery Address above to add items:',
+            })
+          : pickCopy(aiLang, {
+              tanglish: 'Open hotels-oda menu & keela available groceries idho. Each hotel-la "Show all" tap panni full menu add pannalam:',
+              ta: 'திறந்த ஹோட்டல் உணவுகள் & கீழே மளிகைப் பொருட்கள் இதோ. "அனைத்தும் பார்" தட்டி முழு மெனுவும் சேர்க்கலாம்:',
+              en: 'Open restaurants grouped first (tap "Show all" for full hotel menu), with matching groceries below:',
+            }),
+        hint: voiceTypeHint(aiLang),
+        timestamp: nowLabel(),
+      });
+    } finally {
       setIsThinking(false);
     }
-    const suggested = getSuggestedLiveDishNames(itemsPool);
-    setAwaitingField(null);
-    appendMessages({
-      id: uid('start_food'),
-      role: 'assistant',
-      kind: 'dish_results',
-      dishMatches: [],
-      suggestedDishChips: suggested,
-      text: !hasConfirmedAddress
-        ? pickCopy(aiLang, {
-            tanglish: 'First Map / GPS-la delivery address set pannitu, enna food / grocery venum-nu sollunga:',
-            ta: 'முதலில் மேப் / GPS-ல் டெலிவரி முகவரியை அமைத்துவிட்டு, என்ன உணவு / மளிகை வேண்டும் என்று சொல்லுங்கள்:',
-            en: 'Set your delivery address on Map / GPS first, then tell me what food or grocery you want:',
-          })
-        : pickCopy(aiLang, {
-            tanglish: 'Enna food / grocery venum?',
-            ta: 'என்ன உணவு / மளிகை வேண்டும்?',
-            en: 'What would you like to order?',
-          }),
-      hint: voiceTypeHint(aiLang),
-      timestamp: nowLabel(),
+  };
+
+  const toggleHotelExpand = (msgId: string, storeId: string) => {
+    const key = `${msgId}::${storeId}`;
+    setExpandedHotels((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
     });
+  };
+
+  const renderDishMatchRow = ({ item, store }: AiDishMatch) => {
+    const qty = getCartQty(item.id);
+    const domainType: 'food' | 'grocery' = store.category === 'grocery' ? 'grocery' : 'food';
+    return (
+      <div key={`${store.id}_${item.id}`} className="qai-dish-row">
+        <img
+          src={item.imageUrl}
+          alt={item.name}
+          width={52}
+          height={52}
+          loading="lazy"
+          className="qai-dish-thumb"
+        />
+        <div className="qai-dish-info">
+          <div className="qai-dish-head">
+            <span
+              className={`qai-diet-dot ${item.isVeg ? 'veg' : 'nonveg'}`}
+              aria-label={item.isVeg ? 'Vegetarian' : 'Non-vegetarian'}
+            />
+            <span className="qai-dish-name">
+              {aiLang === 'ta' && item.nameTa ? item.nameTa : item.name}
+            </span>
+          </div>
+          <div className="qai-dish-store-meta-line">
+            <span>{domainType === 'grocery' ? store.name : `${store.deliveryTime || '15 mins'}`}</span>
+            {item.unit && <span>· {item.unit}</span>}
+          </div>
+          <div className="qai-dish-price-row">
+            <strong className="qai-dish-price">₹{item.price}</strong>
+            {item.originalPrice && item.originalPrice > item.price && (
+              <span className="qai-dish-mrp">₹{item.originalPrice}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="qai-dish-actions">
+          {qty > 0 ? (
+            <div className="qai-qty-stepper" aria-label={`Quantity for ${item.name}`}>
+              <button
+                type="button"
+                onClick={() => updateQuantity(item.id, -1)}
+                aria-label={`Decrease ${item.name}`}
+              >
+                <Minus size={13} aria-hidden="true" />
+              </button>
+              <span>{qty}</span>
+              <button
+                type="button"
+                onClick={() => updateQuantity(item.id, 1)}
+                aria-label={`Increase ${item.name}`}
+              >
+                <Plus size={13} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="qai-add-btn"
+              onClick={() =>
+                addItem(item, store.name, domainType, {
+                  id: store.id,
+                  name: store.name,
+                  latitude: store.latitude,
+                  longitude: store.longitude,
+                  domain: domainType,
+                  address: store.address,
+                  minOrder: store.minOrder,
+                })
+              }
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>{aiLang === 'ta' ? 'சேர்' : 'Add'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
   };
 
   const getCartQty = (itemId: string): number => {
@@ -1531,6 +1691,18 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           <div className="qai-header-actions">
             <button
               type="button"
+              className="qai-manual-exit-btn"
+              onClick={onClose}
+              title="Browse hotels & products manually"
+            >
+              {pickCopy(aiLang, {
+                tanglish: 'Manual Order',
+                ta: 'மேனுவல்',
+                en: 'Manual',
+              })}
+            </button>
+            <button
+              type="button"
               className="qai-icon-btn"
               onClick={handleReset}
               aria-label="Start new conversation"
@@ -1548,6 +1720,31 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             </button>
           </div>
         </header>
+
+        {/* ── Persistent Live Delivery Address Strip (Covers complete address -> items -> cart in AI) ── */}
+        <div className={`qai-address-strip ${hasConfirmedAddress ? 'confirmed' : 'missing'}`}>
+          <div className="qai-address-strip-info">
+            <MapPin size={14} aria-hidden="true" />
+            <span className="qai-address-strip-text">
+              {hasConfirmedAddress
+                ? `${deliveryLocation.label ? `${deliveryLocation.label} · ` : ''}${deliveryLocation.address}`
+                : pickCopy(aiLang, {
+                    tanglish: 'Delivery address set pannunga (Map / GPS)',
+                    ta: 'டெலிவரி முகவரியை (Map/GPS) அமைக்கவும்',
+                    en: 'Set delivery address (Map / GPS) to order',
+                  })}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="qai-address-strip-btn"
+            onClick={() => setIsLocationModalOpen(true)}
+          >
+            {hasConfirmedAddress
+              ? pickCopy(aiLang, { tanglish: 'Change', ta: 'மாற்று', en: 'Change' })
+              : pickCopy(aiLang, { tanglish: 'Set Address', ta: 'முகவரி சேர்', en: 'Set Address' })}
+          </button>
+        </div>
 
         {/* ── Contextual Ride Route Stepper ── */}
         {showRideStepBar && (
@@ -1611,9 +1808,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                         </strong>
                         <span>
                           {pickCopy(aiLang, {
-                            tanglish: 'Bike · Auto · Cab',
-                            ta: 'பைக் · ஆட்டோ · கேப்',
-                            en: 'Bike · Auto · Cab',
+                            tanglish: 'Bike (10km) · Auto (3) · Cab AC · Parcel',
+                            ta: 'பைக் (10கிமீ) · ஆட்டோ (3) · கேப் AC · பார்சல்',
+                            en: 'Bike (10km) · Auto (3) · Cab AC · Parcel',
                           })}
                         </span>
                       </span>
@@ -1814,6 +2011,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                             <span className="qai-vehicle-name">
                               {aiLang === 'ta' ? q.vehicle.nameTa : q.vehicle.name}
                             </span>
+                            <span className="qai-vehicle-cap">{q.vehicle.capacity}</span>
                             {q.allowed ? (
                               <span className="qai-vehicle-fare">₹{q.fare}</span>
                             ) : (
@@ -1934,147 +2132,160 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 );
               })()}
 
-              {/* 6. Live Dish Results Card */}
-              {m.kind === 'dish_results' && (
-                <div className="qai-card qai-dishes-card">
-                  {!hasConfirmedAddress && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '10px',
-                        padding: '10px 12px',
-                        marginBottom: '10px',
-                        borderRadius: '12px',
-                        background: '#FFFBEB',
-                        border: '1px dashed #F59E0B',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                        <MapPin size={15} color="#D97706" style={{ flexShrink: 0 }} />
-                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#92400E', lineHeight: 1.35 }}>
-                          {pickCopy(aiLang, {
-                            tanglish: 'Food add panna first Delivery Address (Map/GPS) set pannunga',
-                            ta: 'உணவு சேர்க்க முதலில் டெலிவரி முகவரியை (Map/GPS) அமைக்கவும்',
-                            en: 'Set your Delivery Address (Map/GPS) first to add items',
-                          })}
-                        </span>
+              {/* 6. Live Dish Results Card (Hotel-wise Food + Bottom Matching Grocery Items) */}
+              {m.kind === 'dish_results' && (() => {
+                const hasHotelGroups = Boolean(m.hotelGroups && m.hotelGroups.length > 0);
+                const hasGroceries = Boolean(m.groceryMatches && m.groceryMatches.length > 0);
+                const hasFlatMatches = Boolean(m.dishMatches && m.dishMatches.length > 0);
+
+                return (
+                  <div className="qai-card qai-dishes-card">
+                    {!hasConfirmedAddress && (
+                      <div className="qai-inline-addr-warn">
+                        <div className="qai-inline-addr-warn-copy">
+                          <MapPin size={15} color="#D97706" style={{ flexShrink: 0 }} />
+                          <span>
+                            {pickCopy(aiLang, {
+                              tanglish: 'Food add panna first Delivery Address (Map/GPS) set pannunga',
+                              ta: 'உணவு சேர்க்க முதலில் டெலிவரி முகவரியை (Map/GPS) அமைக்கவும்',
+                              en: 'Set your Delivery Address (Map/GPS) first to add food items',
+                            })}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="qai-inline-addr-warn-btn"
+                          onClick={() => setIsLocationModalOpen(true)}
+                        >
+                          {pickCopy(aiLang, { tanglish: 'Set Address', ta: 'முகவரி சேர்', en: 'Set Address' })}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsLocationModalOpen(true)}
-                        style={{
-                          padding: '6px 11px',
-                          borderRadius: '8px',
-                          border: 'none',
-                          background: '#9E00B5',
-                          color: '#FFFFFF',
-                          fontSize: '11.5px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {pickCopy(aiLang, {
-                          tanglish: 'Set Address',
-                          ta: 'முகவரி சேர்',
-                          en: 'Set Address',
-                        })}
-                      </button>
-                    </div>
-                  )}
-                  {m.dishMatches && m.dishMatches.length > 0 ? (
-                    <div className="qai-dish-list">
-                      {m.dishMatches.map(({ item, store }) => {
-                        const qty = getCartQty(item.id);
-                        return (
-                          <div key={item.id} className="qai-dish-row">
-                            <img
-                              src={item.imageUrl}
-                              alt={item.name}
-                              width={52}
-                              height={52}
-                              loading="lazy"
-                              className="qai-dish-thumb"
-                            />
-                            <div className="qai-dish-info">
-                              <div className="qai-dish-head">
-                                <span
-                                  className={`qai-diet-dot ${item.isVeg ? 'veg' : 'nonveg'}`}
-                                  aria-label={item.isVeg ? 'Vegetarian' : 'Non-vegetarian'}
-                                />
-                                <span className="qai-dish-name">
-                                  {aiLang === 'ta' && item.nameTa ? item.nameTa : item.name}
-                                </span>
+                    )}
+
+                    {/* Section A: Restaurant / Hotel-wise Food Items First */}
+                    {hasHotelGroups && m.hotelGroups && (
+                      <div className="qai-hotel-groups-list">
+                        {m.hotelGroups.map((group) => {
+                          const expandKey = `${m.id}::${group.store.id}`;
+                          const isExpanded = expandedHotels.has(expandKey);
+                          const visibleItems = isExpanded ? group.allStoreItems : group.matchedItems;
+                          const hiddenCount = Math.max(0, group.allStoreItems.length - group.matchedItems.length);
+
+                          return (
+                            <div key={group.store.id} className="qai-hotel-group-card">
+                              <div className="qai-hotel-group-head">
+                                <button
+                                  type="button"
+                                  className="qai-hotel-head-btn"
+                                  onClick={() => {
+                                    onClose();
+                                    onSelectStore?.(group.store);
+                                  }}
+                                >
+                                  {group.store.imageUrl && (
+                                    <img
+                                      src={group.store.imageUrl}
+                                      alt={group.store.name}
+                                      width={38}
+                                      height={38}
+                                      className="qai-hotel-thumb"
+                                    />
+                                  )}
+                                  <div className="qai-hotel-head-meta">
+                                    <strong>
+                                      {aiLang === 'ta' && group.store.nameTa ? group.store.nameTa : group.store.name}
+                                    </strong>
+                                    <span>
+                                      <Star size={11} fill="#F59E0B" color="#F59E0B" aria-hidden="true" />{' '}
+                                      {Number(group.store.rating || 4.8).toFixed(1)} · {group.store.deliveryTime || '15 mins'}
+                                      {group.store.minOrder ? ` · Min ₹${group.store.minOrder}` : ''}
+                                    </span>
+                                  </div>
+                                  <ChevronRight size={16} className="qai-hotel-nav-arrow" aria-hidden="true" />
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                className="qai-dish-store-link"
-                                onClick={() => {
-                                  onClose();
-                                  onSelectStore?.(store);
-                                }}
-                              >
-                                <StoreIcon size={11} aria-hidden="true" />
-                                <span>{store.name}</span>
-                                <span className="qai-dish-eta">· {store.deliveryTime}</span>
-                              </button>
-                              <div className="qai-dish-price-row">
-                                <strong className="qai-dish-price">₹{item.price}</strong>
-                                {item.originalPrice && item.originalPrice > item.price && (
-                                  <span className="qai-dish-mrp">₹{item.originalPrice}</span>
+
+                              <div className="qai-dish-list qai-dish-list--grouped">
+                                {visibleItems.map((match) => renderDishMatchRow(match))}
+                              </div>
+
+                              <div className="qai-hotel-group-foot">
+                                {hiddenCount > 0 ? (
+                                  <button
+                                    type="button"
+                                    className="qai-hotel-show-all-btn"
+                                    onClick={() => toggleHotelExpand(m.id, group.store.id)}
+                                  >
+                                    <UtensilsCrossed size={13} aria-hidden="true" />
+                                    <span>
+                                      {isExpanded
+                                        ? pickCopy(aiLang, {
+                                            tanglish: 'Show fewer items',
+                                            ta: 'குறைவாக காட்டு',
+                                            en: 'Show fewer dishes',
+                                          })
+                                        : pickCopy(aiLang, {
+                                            tanglish: `Show all dishes (${group.allStoreItems.length})`,
+                                            ta: `அனைத்து உணவுகளும் பார் (${group.allStoreItems.length})`,
+                                            en: `Show all dishes (${group.allStoreItems.length})`,
+                                          })}
+                                    </span>
+                                    {isExpanded ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="qai-hotel-show-all-btn"
+                                    onClick={() => {
+                                      onClose();
+                                      onSelectStore?.(group.store);
+                                    }}
+                                  >
+                                    <StoreIcon size={13} aria-hidden="true" />
+                                    <span>
+                                      {pickCopy(aiLang, {
+                                        tanglish: `Full ${group.store.name} menu`,
+                                        ta: `${group.store.name} முழு மெனு`,
+                                        en: `Open ${group.store.name}`,
+                                      })}
+                                    </span>
+                                    <ChevronRight size={15} aria-hidden="true" />
+                                  </button>
                                 )}
                               </div>
                             </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                            <div className="qai-dish-actions">
-                              {qty > 0 ? (
-                                <div className="qai-qty-stepper" aria-label={`Quantity for ${item.name}`}>
-                                  <button
-                                    type="button"
-                                    onClick={() => updateQuantity(item.id, -1)}
-                                    aria-label={`Decrease ${item.name}`}
-                                  >
-                                    <Minus size={13} aria-hidden="true" />
-                                  </button>
-                                  <span>{qty}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => updateQuantity(item.id, 1)}
-                                    aria-label={`Increase ${item.name}`}
-                                  >
-                                    <Plus size={13} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="qai-add-btn"
-                                  onClick={() =>
-                                    addItem(item, store.name, store.category === 'grocery' ? 'grocery' : 'food', {
-                                      id: store.id,
-                                      name: store.name,
-                                      latitude: store.latitude,
-                                      longitude: store.longitude,
-                                      domain: store.category === 'grocery' ? 'grocery' : 'food',
-                                      address: store.address,
-                                      minOrder: store.minOrder,
-                                    })
-                                  }
-                                >
-                                  <Plus size={14} aria-hidden="true" />
-                                  <span>{aiLang === 'ta' ? 'சேர்' : 'Add'}</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    m.suggestedDishChips &&
-                    m.suggestedDishChips.length > 0 && (
+                    {/* Section B: Backward-compatible flat dish list when ungrouped */}
+                    {!hasHotelGroups && hasFlatMatches && m.dishMatches && (
+                      <div className="qai-dish-list">
+                        {m.dishMatches.map((match) => renderDishMatchRow(match))}
+                      </div>
+                    )}
+
+                    {/* Section C: Bottom of Food Results -> Matching Grocery Items */}
+                    {hasGroceries && m.groceryMatches && (
+                      <div className="qai-grocery-bottom-section">
+                        <div className="qai-grocery-section-head">
+                          <ShoppingBag size={14} aria-hidden="true" />
+                          <span>
+                            {pickCopy(aiLang, {
+                              tanglish: 'Matching Grocery Items',
+                              ta: 'பொருந்தும் மளிகைப் பொருட்கள்',
+                              en: 'Matching Grocery Items',
+                            })}
+                          </span>
+                        </div>
+                        <div className="qai-dish-list">
+                          {m.groceryMatches.map((match) => renderDishMatchRow(match))}
+                        </div>
+                      </div>
+                    )}
+
+                    {!hasHotelGroups && !hasGroceries && !hasFlatMatches && m.suggestedDishChips && m.suggestedDishChips.length > 0 && (
                       <div className="qai-village-grid">
                         {m.suggestedDishChips.map((dishName) => (
                           <button
@@ -2088,10 +2299,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                           </button>
                         ))}
                       </div>
-                    )
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 7. Open Hotels / Stores List */}
               {m.kind === 'store_list' && m.storesList && m.storesList.length > 0 && (

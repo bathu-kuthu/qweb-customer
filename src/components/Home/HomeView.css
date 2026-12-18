@@ -80,6 +80,9 @@
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* ── 3. Search & Filter Bar ── */
@@ -611,6 +614,9 @@
 .home-section-container {
   margin-top: 32px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .section-headline-row {
@@ -1528,5 +1534,82 @@
   }
   .home-seo-faq-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   TOP RESTAURANTS HORIZONTAL CAROUSEL (Matches Daily Grocery Swipe)
+   ═══════════════════════════════════════════════════════════════════════ */
+.home-section-actions-cluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.home-hscroll-nav-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-hscroll-arrow-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #0F172A;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-hscroll-arrow-btn:hover {
+    border-color: #9E00B5;
+    color: #9E00B5;
+    transform: translateY(-1px);
+  }
+}
+
+.home-restaurants-hscroll {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 4px 2px 10px;
+}
+
+.home-restaurants-hscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.home-restaurants-hscroll > .store-modern-card,
+.home-restaurants-hscroll > .home-store-skeleton-card {
+  flex: 0 0 282px;
+  width: 282px;
+  max-width: 282px;
+  margin-inline: 0;
+  scroll-snap-align: start;
+}
+
+@media (min-width: 640px) {
+  .home-restaurants-hscroll > .store-modern-card,
+  .home-restaurants-hscroll > .home-store-skeleton-card {
+    flex: 0 0 318px;
+    width: 318px;
+    max-width: 318px;
+  }
+}
+
+@media (max-width: 639px) {
+  .home-hscroll-nav-btns {
+    display: none;
   }
 }

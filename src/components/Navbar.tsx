@@ -41,7 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   openOffers,
 }) => {
   const { lang, setLang } = useLanguage();
-  const { user } = useAuth();
+  const { user, authChecked } = useAuth();
   const { totalItems, setIsOpen, deliveryLocation, setIsLocationModalOpen } = useCart();
   const { unreadCount } = useNotifications();
 
@@ -233,7 +233,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           {/* User Profile / Login */}
-          {user ? (
+          {!authChecked ? null : user ? (
             <button
               type="button"
               className="unified-profile-menu-btn"

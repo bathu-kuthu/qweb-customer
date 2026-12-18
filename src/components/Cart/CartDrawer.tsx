@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useCart, formatFoodAddress } from '../../context/CartContext';
+import { formatSurgeLabel } from '../../services/feeEngine';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { CatalogService } from '../../services/catalogService';
@@ -1180,6 +1181,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
                     )}
 
+                    {feeBreakdown.customerSurgeFee > 0 && (
+                      <div className="cart-receipt-row">
+                        <span className="cart-receipt-label" style={{ color: '#B45309', fontWeight: 600 }}>
+                          {formatSurgeLabel(feeBreakdown.surgeType)}
+                        </span>
+                        <span className="cart-receipt-val" style={{ color: '#B45309', fontWeight: 600 }}>
+                          +₹{feeBreakdown.customerSurgeFee.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+
                     {gstAmount > 0 && (
                       <div className="cart-receipt-row">
                         <span className="cart-receipt-label muted">GST on Delivery ({feeBreakdown.gstPercentage}%)</span>
@@ -1499,20 +1511,37 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                   <div className="cart-receipt-row">
                     <span className="cart-receipt-label">
-                      {isMultiStore
+                      {!feeBreakdown.isPricingReady
+                        ? 'Delivery Fee (Fetching live rate...)'
+                        : isMultiStore
                         ? `Multi-Store Delivery (${storeGroups.length} stops · ~${distanceKm.toFixed(1)} km)`
-                        : feeBreakdown.primaryIncludedKm === 0
-                        ? `Grocery Delivery (₹${feeBreakdown.primaryBaseFee} + ${distanceKm.toFixed(1)} km road × ₹${feeBreakdown.perKmRate})`
+                        : feeBreakdown.extraKm > 0
+                        ? `Delivery Fee (₹${feeBreakdown.primaryBaseFee} for ${feeBreakdown.primaryIncludedKm} km + ${feeBreakdown.extraKm.toFixed(1)} km × ₹${feeBreakdown.perKmRate})`
                         : `Delivery Fee (~${distanceKm.toFixed(1)} km)`}
                     </span>
                     <span className="cart-receipt-val">
-                      {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee.toFixed(2)}`}
+                      {!feeBreakdown.isPricingReady
+                        ? '...'
+                        : feeBreakdown.feeSubtotal === 0
+                        ? 'FREE'
+                        : `₹${feeBreakdown.feeSubtotal.toFixed(2)}`}
                     </span>
                   </div>
 
+                  {feeBreakdown.customerSurgeFee > 0 && (
+                    <div className="cart-receipt-row">
+                      <span className="cart-receipt-label" style={{ color: '#B45309', fontWeight: 600 }}>
+                        {formatSurgeLabel(feeBreakdown.surgeType)}
+                      </span>
+                      <span className="cart-receipt-val" style={{ color: '#B45309', fontWeight: 600 }}>
+                        +₹{feeBreakdown.customerSurgeFee.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
                   {gstAmount > 0 && (
                     <div className="cart-receipt-row">
-                      <span className="cart-receipt-label muted">GST (18%)</span>
+                      <span className="cart-receipt-label muted">GST ({feeBreakdown.gstPercentage}%)</span>
                       <span className="cart-receipt-val muted">₹{gstAmount.toFixed(2)}</span>
                     </div>
                   )}

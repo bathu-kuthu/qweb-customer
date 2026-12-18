@@ -2818,8 +2818,9 @@
 }
 
 .qride-tile-thumb {
-  width: 34px;
-  height: 24px;
+  width: 42px;
+  aspect-ratio: 4 / 3;
+  height: auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2828,9 +2829,144 @@
 }
 
 .qride-tile-thumb img {
-  width: 34px;
-  height: 24px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+  display: block;
+}
+
+.qride-tile-estimate-badge {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #FEF3C7;
+  color: #92400E;
+  font-size: 9.5px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+/* Loading Gate before booking UI or active ride resolves */
+.qride-loading-gate {
+  align-items: center;
+  justify-content: center;
+  background: #F8FAFC;
+  padding: 24px;
+}
+
+.qride-loading-gate-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 28px;
+  border-radius: 20px;
+  background: #FFFFFF;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  border: 1px solid #E2E8F0;
+  text-align: center;
+  max-width: 320px;
+}
+
+.qride-loading-gate-card span {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+/* Location Accuracy & Permission Status Badges */
+.qride-gps-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.qride-gps-status-pill.locating {
+  background: #F3E8FF;
+  color: #7C008E;
+  border-color: rgba(124, 0, 142, 0.2);
+}
+
+.qride-gps-status-pill.accurate {
+  background: #DCFCE7;
+  color: #166534;
+  border-color: rgba(22, 101, 52, 0.2);
+}
+
+.qride-gps-status-pill.weak {
+  background: #FEF3C7;
+  color: #92400E;
+  border-color: rgba(146, 64, 14, 0.25);
+}
+
+.qride-gps-status-pill.denied,
+.qride-gps-status-pill.unavailable {
+  background: #FEE2E2;
+  color: #991B1B;
+  border-color: rgba(153, 27, 27, 0.22);
+}
+
+.qride-retry-gps-btn {
+  border: 1px solid currentColor;
+  background: #FFFFFF;
+  color: inherit;
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.qride-fare-updated-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #78350F;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.qride-fare-updated-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.qride-fare-confirm-btn {
+  background: #9E00B5;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.qride-fare-cancel-btn {
+  background: #FFFFFF;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .qride-tile-name {

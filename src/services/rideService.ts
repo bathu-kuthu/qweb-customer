@@ -1,5 +1,12 @@
 import { supabase } from '../config/supabase';
-import { Ride, Vehicle, LocationPoint, Poi, TransportFeeConfig, FareBreakdown, FareState } from '../types';
+import { Ride, Vehicle, LocationPoint, TransportFeeConfig, FareBreakdown } from '../types';
+import {
+  computeFare as computeUnifiedFare,
+  fetchLiveFeeRules,
+  FeeConfigUnavailableError,
+  getServiceAliasCandidates,
+  roundMoney,
+} from './feeEngine';
 
 import { FALLBACK_POIS, DEFAULT_PUNJAI_PULIYAMPATTI, fetchLocalPois, useLocalPois, filterPois, getClosestPoi } from './poiService';
 
@@ -9,157 +16,103 @@ export { DEFAULT_PUNJAI_PULIYAMPATTI };
 export const fetchPoisFromSupabase = fetchLocalPois;
 export { useLocalPois, filterPois, getClosestPoi };
 
-// ── Default Canonical Fallback Rates (constants/colors & feeConfig.service.ts) ──
-export const TRANSPORT_DEFAULTS: Record<string, TransportFeeConfig> = {
-  taxi_bike: {
-    id: 'default_taxi_bike',
-    vehicle_type: 'taxi_bike',
-    base_fee: 25,
-    included_km: 2,
-    fee_per_km: 10,
-    minimum_fare: 25,
-    long_pickup_charge_per_km: 0,
-    waiting_charge_per_minute: 0,
-    cancellation_fee: 0,
-    gst_percentage: 0,
-    is_active: true,
-  },
-  taxi_auto: {
-    id: 'default_taxi_auto',
-    vehicle_type: 'taxi_auto',
-    base_fee: 35,
-    included_km: 2,
-    fee_per_km: 15,
-    minimum_fare: 35,
-    long_pickup_charge_per_km: 0,
-    waiting_charge_per_minute: 0,
-    cancellation_fee: 0,
-    gst_percentage: 0,
-    is_active: true,
-  },
-  taxi_car: {
-    id: 'default_taxi_car',
-    vehicle_type: 'taxi_car',
-    base_fee: 80,
-    included_km: 2,
-    fee_per_km: 30,
-    minimum_fare: 80,
-    long_pickup_charge_per_km: 0,
-    waiting_charge_per_minute: 0,
-    cancellation_fee: 0,
-    gst_percentage: 0,
-    is_active: true,
-  },
-  log_mini_auto: {
-    id: 'default_log_mini_auto',
-    vehicle_type: 'log_mini_auto',
-    base_fee: 100,
-    included_km: 2,
-    fee_per_km: 22,
-    minimum_fare: 100,
-    long_pickup_charge_per_km: 0,
-    waiting_charge_per_minute: 0,
-    cancellation_fee: 0,
-    gst_percentage: 0,
-    is_active: true,
-  },
-  log_truck: {
-    id: 'default_log_truck',
-    vehicle_type: 'log_truck',
-    base_fee: 100,
-    included_km: 2,
-    fee_per_km: 30,
-    minimum_fare: 100,
-    long_pickup_charge_per_km: 0,
-    waiting_charge_per_minute: 0,
-    cancellation_fee: 0,
-    gst_percentage: 0,
-    is_active: true,
-  },
-};
+// Pricing rates are fetched strictly from live Supabase `fee_config` (via feeEngine) — zero mock fallback rates.
 
-// ── Vehicles Specification — 1:1 Matched to Android app/(tabs)/transport.tsx ──
-export const ALL_VEHICLES: Vehicle[] = [
-  {
+export type VehicleId = 'taxi_bike' | 'taxi_auto' | 'taxi_car' | 'log_mini_auto' | 'log_truck';
+
+export const VEHICLE_FALLBACK_IMAGE =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='68' height='48' viewBox='0 0 68 48' fill='none'><rect x='2' y='2' width='64' height='44' rx='12' fill='%23FBF0FD' stroke='%23E9D5FF' stroke-width='2'/><path d='M16 30h36M22 24l6-8h13l6 8M23 32a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm22 0a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z' stroke='%239E00B5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+
+// Single source of truth vehicle config map (exact public/assets/3d/ filenames)
+export const VEHICLE_CONFIG_MAP: Record<VehicleId, Vehicle> = {
+  taxi_bike: {
     id: 'taxi_bike',
     name: 'Bike',
     nameTa: 'பைக்',
     category: 'taxi',
     capacity: '1 Person',
     etaMins: 3,
-    baseFee: 25,
-    includedKm: 2,
-    perKmRate: 10,
+    baseFee: 0,
+    includedKm: 0,
+    perKmRate: 0,
     icon: '🏍️',
     image: '/assets/3d/Bike.png',
     badge: 'FASTEST',
     description: 'Quick single passenger ride for everyday trips',
     descriptionTa: 'அதிவேக தனிநபர் பயணம்',
   },
-  {
+  taxi_auto: {
     id: 'taxi_auto',
     name: 'Auto',
     nameTa: 'ஆட்டோ',
     category: 'taxi',
     capacity: '3 Persons',
     etaMins: 5,
-    baseFee: 35,
-    includedKm: 2,
-    perKmRate: 15,
+    baseFee: 0,
+    includedKm: 0,
+    perKmRate: 0,
     icon: '🛺',
     image: '/assets/3d/Auto.png',
     badge: 'POPULAR',
     description: 'Comfortable & economical 3-seater auto ride',
     descriptionTa: 'வசதியான 3 நபர் ஆட்டோ பயணம்',
   },
-  {
+  taxi_car: {
     id: 'taxi_car',
     name: 'Cab',
     nameTa: 'கேப்',
     category: 'taxi',
     capacity: '4 Persons (AC)',
     etaMins: 8,
-    baseFee: 80,
-    includedKm: 2,
-    perKmRate: 30,
+    baseFee: 0,
+    includedKm: 0,
+    perKmRate: 0,
     icon: '🚕',
     image: '/assets/3d/Cab.png',
     badge: 'AC',
     description: 'Air-conditioned sedan / hatchback ride with full comfort',
     descriptionTa: 'குளிர்சாதன வசதியுடன் சொகுசு கார் பயணம்',
   },
-  {
+  log_mini_auto: {
     id: 'log_mini_auto',
     name: 'Tata Ace',
     nameTa: 'டாடா ஏஸ்',
     category: 'logistics',
     capacity: 'Up to 750 kg',
     etaMins: 12,
-    baseFee: 100,
-    includedKm: 2,
-    perKmRate: 22,
+    baseFee: 0,
+    includedKm: 0,
+    perKmRate: 0,
     icon: '🛻',
     image: '/assets/3d/Mini_truck.png',
     badge: 'CARGO',
     description: 'Ideal for medium cargo, home shifting & agricultural goods',
     descriptionTa: '750 கிலோ வரை சரக்கு மற்றும் பொருட்கள் கொண்டுசெல்ல',
   },
-  {
+  log_truck: {
     id: 'log_truck',
     name: 'Pickup',
     nameTa: 'பிக்-அப்',
     category: 'logistics',
     capacity: 'Up to 1500 kg',
     etaMins: 15,
-    baseFee: 100,
-    includedKm: 2,
-    perKmRate: 30,
+    baseFee: 0,
+    includedKm: 0,
+    perKmRate: 0,
     icon: '🚛',
     image: '/assets/3d/Truck.png',
     badge: 'CARGO',
     description: 'Heavy logistics vehicle for large commercial and industrial haulage',
     descriptionTa: '1500 கிலோ வரை கனரக சரக்கு வாகனம்',
   },
+};
+
+export const ALL_VEHICLES: Vehicle[] = [
+  VEHICLE_CONFIG_MAP.taxi_bike,
+  VEHICLE_CONFIG_MAP.taxi_auto,
+  VEHICLE_CONFIG_MAP.taxi_car,
+  VEHICLE_CONFIG_MAP.log_mini_auto,
+  VEHICLE_CONFIG_MAP.log_truck,
 ];
 
 // Alias for backwards compatibility
@@ -175,71 +128,118 @@ export const FeeConfigService = {
     if (!forceRefresh && !strict && _cachedTransportConfigs && now - _lastTransportFetch < 30000) {
       return _cachedTransportConfigs;
     }
-    try {
-      const { data, error } = await supabase
-        .from('transport_fee_config')
-        .select('*')
-        .eq('is_active', true);
-      if (error) throw error;
-      if (data && data.length > 0) {
-        _cachedTransportConfigs = data as TransportFeeConfig[];
-        _lastTransportFetch = Date.now();
-        return _cachedTransportConfigs;
+    const rules = await fetchLiveFeeRules(forceRefresh || strict);
+    const vehicleIds = ALL_VEHICLES.map((v) => v.id);
+    const mapped: TransportFeeConfig[] = [];
+
+    for (const vid of vehicleIds) {
+      const candidates = getServiceAliasCandidates(vid);
+      const matched =
+        candidates
+          .map((c) => rules.find((r) => r.sourceTable === 'fee_config' && r.serviceType === c))
+          .find(Boolean) ||
+        candidates
+          .map((c) => rules.find((r) => r.serviceType === c))
+          .find(Boolean);
+
+      if (matched) {
+        mapped.push({
+          id: `${matched.sourceTable}:${vid}`,
+          vehicle_type: vid,
+          base_fee: matched.baseFee,
+          included_km: matched.includedKm,
+          fee_per_km: matched.feePerKm,
+          minimum_fare: matched.minimumFee ?? matched.baseFee,
+          long_pickup_charge_per_km: matched.longPickupChargePerKm ?? 0,
+          waiting_charge_per_minute: 0,
+          cancellation_fee: matched.cancellationFee ?? 0,
+          gst_percentage: matched.gstPercentage,
+          commission_percentage: matched.commissionPercentage,
+          surge_type: matched.surgeType,
+          surge_amount: matched.surgeAmount,
+          is_surge_active: matched.isSurgeActive,
+          surge_deduction: matched.surgeDeduction,
+          is_active: matched.isActive,
+        });
       }
-      // Resilient fallback matching Android FeeConfigService.getFreshTransportForBilling
-      return _cachedTransportConfigs || Object.values(TRANSPORT_DEFAULTS);
-    } catch (err: any) {
-      console.warn('[FeeConfigService] Live transport fee config notice, using canonical fallback:', err?.message || err);
-      return _cachedTransportConfigs || Object.values(TRANSPORT_DEFAULTS);
     }
+
+    if (mapped.length > 0) {
+      _cachedTransportConfigs = mapped;
+      _lastTransportFetch = Date.now();
+      return mapped;
+    }
+
+    if (_cachedTransportConfigs && _cachedTransportConfigs.length > 0) {
+      return _cachedTransportConfigs;
+    }
+    throw new FeeConfigUnavailableError('transport');
   },
 
   async getTransportConfig(vehicleType: string, strict = false): Promise<TransportFeeConfig> {
     const configs = await this.getAllTransportConfigs(strict, strict);
-    const match = configs.find(c => c.vehicle_type === vehicleType);
+    const candidates = getServiceAliasCandidates(vehicleType);
+    const match = configs.find((c) => c.vehicle_type === vehicleType || candidates.includes(c.vehicle_type));
     if (match) return match;
-    return TRANSPORT_DEFAULTS[vehicleType] || Object.values(TRANSPORT_DEFAULTS)[0];
+    throw new FeeConfigUnavailableError(vehicleType);
   },
 
-  getSyncConfig(vehicleType: string): TransportFeeConfig {
+  getSyncConfig(vehicleType: string): TransportFeeConfig | undefined {
     if (_cachedTransportConfigs) {
-      const found = _cachedTransportConfigs.find(c => c.vehicle_type === vehicleType);
-      if (found) return found;
+      const candidates = getServiceAliasCandidates(vehicleType);
+      return _cachedTransportConfigs.find(
+        (c) => c.vehicle_type === vehicleType || candidates.includes(c.vehicle_type)
+      );
     }
-    return TRANSPORT_DEFAULTS[vehicleType] || Object.values(TRANSPORT_DEFAULTS)[0];
+    return undefined;
   },
 
   computeFare(config: TransportFeeConfig, distanceKm: number, pickupDistanceKm = 0): FareBreakdown & { total: number; dur: number } {
-    const base = Number(config.base_fee) || 0;
-    const rate = Number(config.fee_per_km) || 0;
-    const includedKm = Number(config.included_km) || 0;
-    const minFare = Number(config.minimum_fare ?? base);
-
-    const safeDist = Math.max(0, Number(distanceKm) || 0);
-    const extraKm = Number(Math.max(0, safeDist - includedKm).toFixed(2));
-    const extraKmCharge = Number((extraKm * rate).toFixed(2));
-
-    const longPickupCharge = Number((pickupDistanceKm * (Number(config.long_pickup_charge_per_km) || 0)).toFixed(2));
-    const distanceSubtotal = Number((base + extraKmCharge + longPickupCharge).toFixed(2));
-    const baseAndDistance = Math.max(minFare, distanceSubtotal);
-
-    // Transport GST is 0% in current version
-    const total = Number(baseAndDistance.toFixed(2));
+    const calc = computeUnifiedFare(
+      {
+        serviceType: config.vehicle_type,
+        baseFee: Number(config.base_fee) || 0,
+        includedKm: Number(config.included_km) || 0,
+        feePerKm: Number(config.fee_per_km) || 0,
+        longPickupChargePerKm: Number(config.long_pickup_charge_per_km) || 0,
+        gstPercentage: Number(config.gst_percentage) || 0,
+        commissionPercentage: Number(config.commission_percentage) || 0,
+        surgeType: config.surge_type ?? null,
+        surgeAmount: Number(config.surge_amount) || 0,
+        isSurgeActive: Boolean(config.is_surge_active),
+        surgeDeduction:
+          config.surge_deduction === undefined || config.surge_deduction === null
+            ? true
+            : Boolean(config.surge_deduction),
+        isActive: config.is_active !== false,
+        sourceTable: 'fee_config',
+      },
+      distanceKm,
+      pickupDistanceKm
+    );
 
     return {
-      total,
-      base,
-      extra: extraKmCharge,
-      rate,
-      dur: Math.max(2, Math.round(distanceKm * 2.5)),
-      included_km: includedKm,
-      extra_km_charge: extraKmCharge,
-      long_pickup_charge: longPickupCharge,
-      subtotal: baseAndDistance,
-      gst_percentage: 0,
-      gst_amount: 0,
-      cancellation_fee: Number(config.cancellation_fee) || 0,
-      surge_charges: 0,
+      total: calc.customerTotalFee,
+      base: calc.baseFee,
+      extra: calc.extraKmFee,
+      rate: roundMoney(Number(config.fee_per_km) || 0),
+      dur: Math.max(2, Math.round(calc.distanceKm * 2.5)),
+      included_km: calc.includedKm,
+      extra_km_charge: calc.extraKmFee,
+      long_pickup_charge: calc.longPickupCharge,
+      subtotal: calc.feeSubtotal,
+      gst_percentage: calc.gstPercentage,
+      gst_amount: calc.gstAmount,
+      cancellation_fee: roundMoney(Number(config.cancellation_fee) || 0),
+      surge_charges: calc.customerSurgeFee,
+      surge_type: calc.surgeType,
+      surge_amount: calc.surgeAmount,
+      is_surge_active: calc.isSurgeActive,
+      surge_deduction: calc.surgeDeduction,
+      customer_surge_fee: calc.customerSurgeFee,
+      partner_surge_bonus: calc.partnerSurgeBonus,
+      commission_percentage: calc.commissionPercentage,
+      commission_amount: calc.commissionAmount,
     };
   }
 };
@@ -341,6 +341,9 @@ export function calculateFare(vehicle: Vehicle, distKm: number): {
   total: number;
 } {
   const cfg = FeeConfigService.getSyncConfig(vehicle.id);
+  if (!cfg) {
+    throw new FeeConfigUnavailableError(vehicle.id);
+  }
   const details = FeeConfigService.computeFare(cfg, distKm, 0);
   return {
     base: details.base,
@@ -392,6 +395,50 @@ function isValidCoord(lat: unknown, lng: unknown): boolean {
   );
 }
 
+const ACTIVE_RIDE_CACHE_PREFIX = '@quickora_active_ride_';
+const ACTIVE_RIDE_STATUSES = ['pending', 'accepted', 'picked_up', 'on_ride', 'payment_pending'] as const;
+
+export function getCachedActiveRide(userId?: string | null): Ride | null {
+  if (!userId || typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${ACTIVE_RIDE_CACHE_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Ride;
+    if (!parsed?.id || parsed.user_id !== userId) return null;
+    if (!ACTIVE_RIDE_STATUSES.includes(parsed.status as any)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedActiveRide(userId: string, ride: Ride): void {
+  if (!userId || !ride?.id || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(`${ACTIVE_RIDE_CACHE_PREFIX}${userId}`, JSON.stringify(ride));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearCachedActiveRide(userId?: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (userId) {
+      window.localStorage.removeItem(`${ACTIVE_RIDE_CACHE_PREFIX}${userId}`);
+    } else {
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith(ACTIVE_RIDE_CACHE_PREFIX)) {
+          window.localStorage.removeItem(key);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export const RideService = {
   /**
    * Generates a 4-digit OTP strictly using CSPRNG with rejection sampling (no Math.random fallback).
@@ -416,6 +463,33 @@ export const RideService = {
     try {
       window.localStorage.removeItem(`@ride_otp_${rideId}`);
     } catch { }
+  },
+
+  async computeAuthoritativeFare(
+    vehicleId: string,
+    pickup: LocationPoint,
+    drop: LocationPoint,
+    strictConfig = true
+  ) {
+    const cfg = await FeeConfigService.getTransportConfig(vehicleId, strictConfig);
+    const routeInfo = await getRoute(
+      pickup.latitude,
+      pickup.longitude,
+      drop.latitude,
+      drop.longitude
+    );
+    const isRouteVerified = Boolean(routeInfo && Number.isFinite(routeInfo.distanceKm) && routeInfo.distanceKm >= 0);
+    const distanceKm = isRouteVerified
+      ? routeInfo!.distanceKm
+      : calculateDistanceKm(pickup.latitude, pickup.longitude, drop.latitude, drop.longitude);
+    const fareCalc = FeeConfigService.computeFare(cfg, distanceKm, 0);
+    return {
+      cfg,
+      routeInfo,
+      isRouteVerified,
+      distanceKm,
+      fareCalc,
+    };
   },
 
   async createRide(payload: {
@@ -491,24 +565,16 @@ export const RideService = {
         }
       }
 
-      // 2. Authoritative fee calculation from verified config & coordinate-derived distance
-      const cfg = await FeeConfigService.getTransportConfig(payload.vehicleId, true);
-      const routeInfo = await getRoute(
-        payload.pickup.latitude,
-        payload.pickup.longitude,
-        payload.drop.latitude,
-        payload.drop.longitude
+      // 2. Authoritative fee calculation using shared computeFare & exact coordinates
+      const {
+        distanceKm: verifiedDistanceKm,
+        fareCalc,
+      } = await this.computeAuthoritativeFare(
+        payload.vehicleId,
+        payload.pickup,
+        payload.drop,
+        true
       );
-      const verifiedDistanceKm =
-        routeInfo && Number.isFinite(routeInfo.distanceKm) && routeInfo.distanceKm >= 0
-          ? routeInfo.distanceKm
-          : calculateDistanceKm(
-            payload.pickup.latitude,
-            payload.pickup.longitude,
-            payload.drop.latitude,
-            payload.drop.longitude
-          );
-      const fareCalc = FeeConfigService.computeFare(cfg, verifiedDistanceKm);
 
       const randomHex =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -526,7 +592,7 @@ export const RideService = {
         return digits.length === 10 ? digits : null;
       };
 
-      const insertRecord = {
+      const coreInsertRecord = {
         user_id: payload.userId,
         service_type: payload.vehicleId,
         pickup_location: payload.pickup,
@@ -544,11 +610,30 @@ export const RideService = {
         receiver_phone: isTaxi ? null : sanitize10(payload.receiverPhone),
       };
 
-      const { data, error } = await supabase
+      const insertWithSnapshot = {
+        ...coreInsertRecord,
+        gst: fareCalc.gst_amount,
+        surge_type: fareCalc.surge_type ?? null,
+        surge_amount: fareCalc.surge_amount ?? 0,
+        surge_deducted: Boolean(fareCalc.is_surge_active && fareCalc.surge_deduction),
+        partner_surge_bonus: fareCalc.partner_surge_bonus ?? 0,
+        commission_percentage: fareCalc.commission_percentage ?? 0,
+        commission_amount: fareCalc.commission_amount ?? 0,
+      };
+
+      let { data, error } = await supabase
         .from('rides')
-        .insert([insertRecord])
+        .insert([insertWithSnapshot])
         .select('*')
         .single();
+
+      if (error && (((error as any).code === '42703') || ((error as any).code === 'PGRST204') || String(error.message || '').includes('column'))) {
+        ({ data, error } = await supabase
+          .from('rides')
+          .insert([coreInsertRecord])
+          .select('*')
+          .single());
+      }
 
       if (error) {
         if (import.meta.env.DEV) {
@@ -566,7 +651,8 @@ export const RideService = {
         })
         .catch(() => {});
 
-      // Cache OTP locally in case RLS masks it on subsequent reads (cleared on cancel/complete)
+      // Cache OTP & active ride snapshot locally in case RLS masks it or tab reloads
+      setCachedActiveRide(payload.userId, ride);
       try {
         if (typeof window !== 'undefined' && window.localStorage && otp) {
           window.localStorage.setItem(`@ride_otp_${ride.id}`, otp);
@@ -596,7 +682,10 @@ export const RideService = {
       .limit(1)
       .maybeSingle();
 
-    if (error || !data) return null;
+    if (error || !data) {
+      clearCachedActiveRide(userId);
+      return null;
+    }
     const ride = data as Ride;
 
     // If driver is assigned, fetch driver profile from users table
@@ -622,6 +711,7 @@ export const RideService = {
       } catch { }
     }
 
+    setCachedActiveRide(userId, ride);
     return ride;
   },
 
@@ -695,6 +785,7 @@ export const RideService = {
     }
 
     this.clearCachedOtp(rideId);
+    clearCachedActiveRide(resolvedUserId);
     return { success: true };
   },
 

@@ -1,6 +1,12 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Ride } from '../../types';
-import { RideService, CANCEL_REASONS, getRoute } from '../../services/rideService';
+import {
+  RideService,
+  CANCEL_REASONS,
+  getRoute,
+  setCachedActiveRide,
+  clearCachedActiveRide,
+} from '../../services/rideService';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -78,19 +84,23 @@ export const ActiveRideTracker: React.FC<ActiveRideTrackerProps> = ({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [revealingOtp, setRevealingOtp] = useState(false);
 
-  // Persist OTP locally while ride is active; purge once completed or cancelled
+  // Persist OTP & active ride snapshot locally while ride is active; purge once completed or cancelled
   useEffect(() => {
     if (!currentRide?.id || typeof window === 'undefined') return;
     if (currentRide.status === 'completed' || currentRide.status === 'cancelled') {
       RideService.clearCachedOtp(currentRide.id);
+      clearCachedActiveRide(user?.id || currentRide.user_id);
       return;
+    }
+    if (user?.id || currentRide.user_id) {
+      setCachedActiveRide(user?.id || currentRide.user_id, currentRide);
     }
     if (currentRide.otp_code) {
       try {
         localStorage.setItem(`@ride_otp_${currentRide.id}`, String(currentRide.otp_code));
       } catch {}
     }
-  }, [currentRide?.id, currentRide?.otp_code, currentRide?.status]);
+  }, [currentRide, user?.id]);
 
   // 1. Initial full fetch & Real-time Supabase Subscription
   useEffect(() => {

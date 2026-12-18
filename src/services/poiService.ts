@@ -188,9 +188,29 @@ function getInitialCachedPois(): Poi[] {
  * 2) Legacy schema `id, name, name_ta, lat, lng, is_active` on column-missing 400/PGRST error
  * Always merges with bundled `localPoisFallback.json` so 200+ POIs & zoom-out villages always render.
  */
+const LOCAL_STORAGE_TS_KEY = 'qkr_local_pois_ts_v1';
+const POI_LOCAL_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours — local landmarks rarely change
+
+function isLocalPoiCacheFresh(): boolean {
+  try {
+    const ts = Number(localStorage.getItem(LOCAL_STORAGE_TS_KEY) || '0');
+    return ts > 0 && Date.now() - ts < POI_LOCAL_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchLocalPois(forceRefresh = false): Promise<Poi[]> {
-  if (!forceRefresh && _memoryCachedPois && _memoryCachedPois.length > 0) {
+  if (!forceRefresh && _memoryCachedPois && _memoryCachedPois.length > 0 && isLocalPoiCacheFresh()) {
     return _memoryCachedPois;
+  }
+
+  // Zero-egress path: if localStorage already has a fresh (<24h) synced copy, skip Supabase query
+  if (!forceRefresh && isLocalPoiCacheFresh()) {
+    const cached = getInitialCachedPois();
+    if (cached.length > 0) {
+      return cached;
+    }
   }
 
   if (!forceRefresh && _inFlightPoisPromise) {
@@ -263,6 +283,7 @@ function processAndCache(rawList: any[]): Poi[] {
     _memoryCachedPois = merged;
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
+      localStorage.setItem(LOCAL_STORAGE_TS_KEY, String(Date.now()));
     } catch {}
     return merged;
   }
@@ -272,8 +293,7 @@ function processAndCache(rawList: any[]): Poi[] {
 
 /**
  * React hook to access live Supabase `local_pois` list merged with bundled 200+ local fallback POIs.
- * Provides instant cached values on mount, then updates gracefully.
- * Automatically listens to live Supabase inserts/updates via Postgres Changes.
+ * Provides instant cached values on mount and refreshes at most once every 24h (no idle Realtime socket).
  */
 export function useLocalPois(): Poi[] {
   const [pois, setPois] = useState<Poi[]>(getInitialCachedPois);
@@ -287,26 +307,8 @@ export function useLocalPois(): Poi[] {
       }
     });
 
-    const channelId = `local_pois_${Date.now().toString(36)}`;
-    const channel = supabase
-      .channel(channelId)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'local_pois' },
-        async () => {
-          const fresh = await fetchLocalPois(true);
-          if (!isCancelled && fresh && fresh.length > 0) {
-            setPois([...fresh]);
-          }
-        }
-      )
-      .subscribe();
-
     return () => {
       isCancelled = true;
-      try {
-        supabase.removeChannel(channel);
-      } catch {}
     };
   }, []);
 

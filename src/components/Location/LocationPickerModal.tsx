@@ -27,6 +27,7 @@ import {
   ZONE_CENTER,
   isInsideServiceZone,
   distanceFromZoneCenter,
+  distanceKm as haversineDistanceKm,
 } from '../../utils/serviceZone';
 import { olaMapsService, PlacePrediction, OLA_API_KEY, getOlaMapStyleConfig } from '../../services/olaMapsService';
 import {
@@ -34,7 +35,7 @@ import {
   mountQuickoraEnrichedLayersDeferred,
   syncQuickoraPoiLabelsOnMap,
 } from '../../utils/quickoraMapStyle';
-import { useLocalPois, filterPois } from '../../services/poiService';
+import { useLocalPois, filterPois, getClosestPoi } from '../../services/poiService';
 import { Poi } from '../../types';
 import './LocationPickerModal.css';
 
@@ -293,9 +294,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           }
         });
 
-        // Map pan & drag listeners
+        let lastRevLat = NaN;
+        let lastRevLng = NaN;
+
+        // Map pan & drag listeners (700ms debounce, 35m move threshold & <250m local POI short-circuit)
         map.on('movestart', () => {
           if (isMounted) setIsMapMoving(true);
+          if (reverseTimerRef.current) clearTimeout(reverseTimerRef.current);
         });
 
         map.on('moveend', () => {
@@ -307,15 +312,36 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           setMapLat(center.lat);
           setMapLng(center.lng);
 
-          // Reverse geocode new position
+          if (
+            !isNaN(lastRevLat) &&
+            !isNaN(lastRevLng) &&
+            haversineDistanceKm(lastRevLat, lastRevLng, center.lat, center.lng) < 0.035
+          ) {
+            return;
+          }
+
           if (reverseTimerRef.current) clearTimeout(reverseTimerRef.current);
           reverseTimerRef.current = setTimeout(async () => {
+            if (!isMounted) return;
+            const closest = getClosestPoi(localPoisRef.current, center.lat, center.lng);
+            if (closest && haversineDistanceKm(center.lat, center.lng, closest.lat, closest.lng) < 0.25) {
+              lastRevLat = center.lat;
+              lastRevLng = center.lng;
+              olaMapsService.recordLocalShortCircuit();
+              const label = `${closest.name}, Punjai Puliyampatti`;
+              setPreviewAddress(label);
+              setFormStreet(closest.name);
+              setIsReverseGeocoding(false);
+              return;
+            }
+
             setIsReverseGeocoding(true);
             try {
               const addr = await olaMapsService.reverseGeocode(center.lat, center.lng);
               if (isMounted && addr && addr.length > 3) {
+                lastRevLat = center.lat;
+                lastRevLng = center.lng;
                 setPreviewAddress(addr);
-                // Pre-populate street in details form
                 setFormStreet(addr.split(',')[0]?.trim() || addr);
               }
             } catch {
@@ -323,7 +349,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
             } finally {
               if (isMounted) setIsReverseGeocoding(false);
             }
-          }, 350);
+          }, 700);
         });
 
         // Ensure canvas matches modal dimensions
@@ -348,9 +374,18 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
     };
   }, [mode, isOpen, editAddressId]);
 
-  // 3. Handle Autocomplete Search (debounced 300ms)
+  // 3. Handle Autocomplete Search (local POIs first; >=3 chars + 450ms debounce)
   useEffect(() => {
-    if (!searchQuery.trim() || searchQuery.trim().length < 2) {
+    const trimmed = searchQuery.trim();
+    if (!trimmed || trimmed.length < 3) {
+      setPredictions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const localHits = filterPois(localPoisRef.current, trimmed);
+    if (localHits.length >= 2) {
+      olaMapsService.recordLocalShortCircuit();
       setPredictions([]);
       setIsSearching(false);
       return;
@@ -365,7 +400,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       abortControllerRef.current = controller;
 
       try {
-        const results = await olaMapsService.autocomplete(searchQuery, controller.signal);
+        const results = await olaMapsService.autocomplete(trimmed, controller.signal);
         setPredictions(results);
       } catch (e: any) {
         if (e.name !== 'AbortError') {
@@ -374,7 +409,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       } finally {
         setIsSearching(false);
       }
-    }, 300);
+    }, 450);
 
     return () => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);

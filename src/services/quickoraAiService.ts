@@ -3,9 +3,10 @@ import { CatalogItem, DeliveryFeeConfig, LocationPoint, Poi, Store, Vehicle } fr
 import { CatalogService } from './catalogService';
 import { GroceryCatalogService, toCartCatalogItem } from './groceryCatalogService';
 import { olaMapsService } from './olaMapsService';
+import { getCachedLiveLocation, saveCachedLiveLocation } from '../utils/liveLocationCache';
 import { fetchLocalPois, getClosestPoi, DEFAULT_PUNJAI_PULIYAMPATTI, FALLBACK_POIS } from './poiService';
 import { ALL_VEHICLES, FeeConfigService, calculateDistanceKm, getRoute } from './rideService';
-import { DEFAULT_MULTI_STORE_CONFIG } from '../utils/multiStoreFee';
+import { MULTI_STORE_RULE_DEFAULTS } from '../utils/multiStoreFee';
 import aiNluCalibration from '../data/ai_nlu_calibration.json';
 import {
   ZONE_CENTER,
@@ -100,6 +101,12 @@ export interface AiDishMatch {
   score: number;
 }
 
+export interface AiHotelMatchGroup {
+  store: Store;
+  matchedItems: AiDishMatch[];
+  allStoreItems: AiDishMatch[];
+}
+
 export interface AiMultiStoreFeeSummary {
   baseFee: number;
   includedKm: number;
@@ -120,6 +127,7 @@ export interface AiIntentOutput {
   vehicleHint: string | null;
   useGpsPickup: boolean;
   provider: 'groq' | 'gemini' | 'openrouter' | 'local';
+  confidence?: 'high' | 'low';
   orderItems?: AiParsedOrderItem[];
   checkoutReady?: boolean;
   domainHint?: 'food' | 'grocery' | 'transport';
@@ -323,8 +331,8 @@ const CALIBRATION_DATA = aiNluCalibration as {
 
 const CALIBRATED_GROCERY_TERMS: string[] = Array.isArray(CALIBRATION_DATA.grocery_keywords)
   ? CALIBRATION_DATA.grocery_keywords
-      .map((s) => String(s).toLowerCase().trim())
-      .filter((s) => s.length >= 3)
+    .map((s) => String(s).toLowerCase().trim())
+    .filter((s) => s.length >= 3)
   : [];
 
 const PLACE_ALIASES: Record<string, string> = {
@@ -369,7 +377,39 @@ export const LOCAL_LANDMARK_RE =
 const EXTERNAL_TOWN_RE =
   /\b(sathyamangalam|sathy|annur|avinashi|gobichettipalayam|gobi|mettupalayam|bhavanisagar|bannari|sirumugai|karumathampatti|coimbatore|kovai|erode|tiruppur|tirupur|pollachi|salem|ooty|kotagiri|coonoor|gandhipuram|saravanampatti|sulur|palladam|perundurai|nambiyur|anthiyur|tamil\s*nadu)\b/i;
 
-let _edgeFunctionDisabled = import.meta.env.VITE_ENABLE_AI_EDGE_FUNCTION !== 'true';
+const EDGE_FUNCTION_ENABLED = import.meta.env.VITE_ENABLE_AI_EDGE_FUNCTION === 'true';
+const EDGE_COOLDOWN_MS = 60_000; // 60s backoff on transient Edge Function errors (never latches permanently)
+const DAILY_LLM_QUOTA_KEY = 'qkr_ai_llm_daily_v1';
+const DAILY_LLM_MAX_CALLS = 25;
+
+let _edgeFunctionCooldownUntilMs = 0;
+let _aiRouterTelemetry = { localHandled: 0, llmEscalated: 0, quotaFallback: 0 };
+
+export function getAiRouterStats() {
+  return { ..._aiRouterTelemetry };
+}
+
+function consumeDailyLlmQuota(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const raw = localStorage.getItem(DAILY_LLM_QUOTA_KEY);
+    let count = 0;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { date?: string; count?: number };
+      if (parsed?.date === today && typeof parsed.count === 'number') {
+        count = parsed.count;
+      }
+    }
+    if (count >= DAILY_LLM_MAX_CALLS) {
+      return false;
+    }
+    localStorage.setItem(DAILY_LLM_QUOTA_KEY, JSON.stringify({ date: today, count: count + 1 }));
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function normalizeText(s: string): string {
   return s
@@ -623,6 +663,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
       domainHint: 'transport',
     };
   }
@@ -641,6 +682,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
       checkoutReady: true,
     };
   }
@@ -659,6 +701,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -675,6 +718,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -696,6 +740,7 @@ export function parseIntentLocally(
       vehicleHint,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -715,6 +760,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -730,14 +776,15 @@ export function parseIntentLocally(
         lang === 'ta'
           ? 'உங்கள் தற்போதைய GPS இடத்தைக் கண்டறிகிறேன்...'
           : lang === 'en'
-          ? 'Detecting your live GPS location for pickup...'
-          : 'Unga live GPS location detect pandren...',
+            ? 'Detecting your live GPS location for pickup...'
+            : 'Unga live GPS location detect pandren...',
       pickupQuery: null,
       dropQuery: null,
       dishQuery: null,
       vehicleHint,
       useGpsPickup: true,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -762,6 +809,7 @@ export function parseIntentLocally(
         vehicleHint,
         useGpsPickup: false,
         provider: 'local',
+        confidence: 'high',
       };
     }
   }
@@ -782,6 +830,7 @@ export function parseIntentLocally(
         vehicleHint,
         useGpsPickup: false,
         provider: 'local',
+        confidence: 'high',
       };
     }
   }
@@ -799,6 +848,7 @@ export function parseIntentLocally(
         vehicleHint,
         useGpsPickup: false,
         provider: 'local',
+        confidence: 'high',
       };
     }
   }
@@ -852,6 +902,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
       domainHint: 'transport',
     };
   }
@@ -872,6 +923,7 @@ export function parseIntentLocally(
       vehicleHint,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -886,6 +938,7 @@ export function parseIntentLocally(
       vehicleHint,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -900,6 +953,7 @@ export function parseIntentLocally(
       vehicleHint,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -919,6 +973,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -933,6 +988,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -947,6 +1003,7 @@ export function parseIntentLocally(
       vehicleHint,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
     };
   }
 
@@ -977,12 +1034,13 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: 'high',
       orderItems:
         extractedOrderItems.length > 0
           ? extractedOrderItems
           : primaryDish
-          ? [{ query: primaryDish, quantity: 1 }]
-          : [],
+            ? [{ query: primaryDish, quantity: 1 }]
+            : [],
       domainHint: isGroceryContext ? 'grocery' : 'food',
     };
   }
@@ -991,6 +1049,7 @@ export function parseIntentLocally(
     const resolvedIntent: AiIntent = isGroceryContext || (!isFoodDishGuard && calibration.bestIntent === 'grocery_search')
       ? 'grocery_search'
       : 'food_search';
+    const isHighConfFood = Boolean(looksLikeFoodKeyword || matchesLiveDishOrStore || calibration.bestScore >= 1.2);
 
     if (!cleanedDishCandidate && /\b(food|dish|hungry|eat|order\s+food|sapadu|saapda|saapadu|grocery|groceries|maligai)\b/i.test(lower)) {
       return {
@@ -1002,6 +1061,7 @@ export function parseIntentLocally(
         vehicleHint: null,
         useGpsPickup: false,
         provider: 'local',
+        confidence: 'high',
         domainHint: resolvedIntent === 'grocery_search' ? 'grocery' : 'food',
       };
     }
@@ -1015,6 +1075,7 @@ export function parseIntentLocally(
       vehicleHint: null,
       useGpsPickup: false,
       provider: 'local',
+      confidence: isHighConfFood ? 'high' : 'low',
       domainHint: resolvedIntent === 'grocery_search' ? 'grocery' : 'food',
     };
   }
@@ -1028,6 +1089,7 @@ export function parseIntentLocally(
     vehicleHint,
     useGpsPickup: false,
     provider: 'local',
+    confidence: 'low',
     domainHint: calibration.domainHint,
   };
 }
@@ -1177,8 +1239,9 @@ export async function resolveNearbyPlaces(
   if (
     !isExternalTownQuery &&
     localHits.length > 0 &&
-    (localHits[0].score >= 0.98 || (!isLocalLandmarkQuery && localHits[0].score >= 0.92))
+    (localHits[0].score >= 0.92 || (!isLocalLandmarkQuery && localHits[0].score >= 0.85))
   ) {
+    olaMapsService.recordLocalShortCircuit();
     return results;
   }
 
@@ -1190,53 +1253,40 @@ export async function resolveNearbyPlaces(
       ),
     ]);
 
-  // External / Map Search via Ola Maps + Komoot Photon + OSM Nominatim (parallel local & regional queries)
+  // Single cost-controlled Ola Maps / Photon Autocomplete call (no multi-query fan-out!)
   try {
-    const queriesToRun: string[] = [];
-    if (isExternalTownQuery) {
-      // Run both raw (best for Photon + landmark names like "Bhavanisagar Dam") and Tamil Nadu scoped
-      queriesToRun.push(canonicalQuery);
-      if (!/tamil\s*nadu/i.test(canonicalQuery)) {
-        queriesToRun.push(`${canonicalQuery}, Tamil Nadu`);
-      }
-    } else if (isLocalLandmarkQuery) {
-      // Query local Puliyampatti, raw proximity-biased (Photon), and Erode district so nearest landmark ranks #1
-      queriesToRun.push(`${canonicalQuery}, Punjai Puliyampatti`);
-      queriesToRun.push(canonicalQuery);
-      queriesToRun.push(`${canonicalQuery}, Erode, Tamil Nadu`);
-    } else {
-      queriesToRun.push(`${canonicalQuery}, Punjai Puliyampatti`);
-      queriesToRun.push(canonicalQuery);
-    }
+    const primaryQuery = isExternalTownQuery
+      ? /tamil\s*nadu/i.test(canonicalQuery)
+        ? canonicalQuery
+        : `${canonicalQuery}, Tamil Nadu`
+      : `${canonicalQuery}, Punjai Puliyampatti`;
 
-    const predictionSets = await Promise.all(
-      queriesToRun.map((q) => autocompleteBounded(q))
-    );
+    let flatPredictions = await autocompleteBounded(primaryQuery);
 
-    let flatPredictions = predictionSets.flat();
-
-    // Graceful retry for multi-word landmarks (e.g. "Bhavanisagar Dam" -> "Bhavanisagar Reservoir" / "Bhavanisagar")
-    if (flatPredictions.length === 0 && canonicalQuery.includes(' ')) {
+    // At most 1 fallback query if primary returned 0 matches
+    if (flatPredictions.length === 0) {
       const stripped = canonicalQuery
         .replace(/\b(dam|reservoir|bus\s*stand|stop|junction|nagar|colony|road|street)\b/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      if (stripped.length >= 3 && stripped.toLowerCase() !== canonicalQuery.toLowerCase()) {
-        const retrySets = await Promise.all([
-          autocompleteBounded(stripped),
-          autocompleteBounded(`${stripped}, Erode, Tamil Nadu`),
-        ]);
-        flatPredictions = retrySets.flat();
+      const fallbackQuery =
+        stripped.length >= 3 && stripped.toLowerCase() !== canonicalQuery.toLowerCase()
+          ? stripped
+          : canonicalQuery;
+      if (fallbackQuery.toLowerCase() !== primaryQuery.toLowerCase()) {
+        flatPredictions = await autocompleteBounded(fallbackQuery);
       }
     }
 
-    // Process up to 24 predictions BEFORE distance sorting so nearby matches aren't truncated early!
-    for (const pred of flatPredictions.slice(0, 24)) {
+    // Cap getPlaceDetails lookups to at most 3 predictions that lack coordinates
+    let detailsLookups = 0;
+    for (const pred of flatPredictions.slice(0, 12)) {
       let lat = pred.lat;
       let lng = pred.lng;
       let address = pred.description || pred.mainText;
 
-      if ((lat == null || lng == null) && pred.placeId) {
+      if ((lat == null || lng == null) && pred.placeId && detailsLookups < 3) {
+        detailsLookups++;
         const details = await olaMapsService.getPlaceDetails(pred.placeId).catch(() => null);
         if (details) {
           lat = details.lat;
@@ -1356,6 +1406,28 @@ export function shouldShowPlacePicker(query: string, candidates: AiResolvedPlace
  * Resolve current browser GPS coordinates into an AiResolvedPlace
  */
 export async function detectGpsPickup(pois: Poi[]): Promise<AiResolvedPlace> {
+  const cachedGps = getCachedLiveLocation();
+  if (cachedGps) {
+    const distFromZoneKm = Number(
+      haversineKm(cachedGps.lat, cachedGps.lng, ZONE_CENTER.lat, ZONE_CENTER.lng).toFixed(1)
+    );
+    const closest = getClosestPoi([...FALLBACK_POIS, ...pois], cachedGps.lat, cachedGps.lng);
+    const shortName =
+      closest && haversineKm(cachedGps.lat, cachedGps.lng, closest.lat, closest.lng) <= 2.5
+        ? `${closest.name} (GPS)`
+        : cachedGps.shortName || 'Current Location';
+    return {
+      name: shortName,
+      subtitle: 'Live GPS Location',
+      address: closest ? `Near ${closest.name}, Punjai Puliyampatti` : cachedGps.shortName,
+      lat: cachedGps.lat,
+      lng: cachedGps.lng,
+      distanceFromZoneKm: distFromZoneKm,
+      inZone: cachedGps.inZone,
+      source: 'gps',
+    };
+  }
+
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     throw new Error('GPS is not supported on this browser.');
   }
@@ -1370,6 +1442,7 @@ export async function detectGpsPickup(pois: Poi[]): Promise<AiResolvedPlace> {
 
   const lat = pos.coords.latitude;
   const lng = pos.coords.longitude;
+  const accuracy = Math.round(pos.coords.accuracy ?? 999);
   const distFromZoneKm = Number(haversineKm(lat, lng, ZONE_CENTER.lat, ZONE_CENTER.lng).toFixed(1));
   const closest = getClosestPoi([...FALLBACK_POIS, ...pois], lat, lng);
 
@@ -1379,12 +1452,24 @@ export async function detectGpsPickup(pois: Poi[]): Promise<AiResolvedPlace> {
     if (rev && rev.trim()) {
       address = rev.trim();
     }
-  } catch {}
+  } catch { }
 
+  const inZone = isInsideServiceZone(lat, lng);
   const shortName =
     closest && haversineKm(lat, lng, closest.lat, closest.lng) <= 2.5
       ? `${closest.name} (GPS)`
       : address.split(',')[0].trim() || 'Current Location';
+
+  if (accuracy <= 60) {
+    saveCachedLiveLocation({
+      lat,
+      lng,
+      accuracy,
+      inZone,
+      shortName: address.split(',')[0].trim() || shortName,
+      ts: Date.now(),
+    });
+  }
 
   return {
     name: shortName,
@@ -1393,7 +1478,7 @@ export async function detectGpsPickup(pois: Poi[]): Promise<AiResolvedPlace> {
     lat,
     lng,
     distanceFromZoneKm: distFromZoneKm,
-    inZone: isInsideServiceZone(lat, lng),
+    inZone,
     source: 'gps',
   };
 }
@@ -1421,17 +1506,18 @@ export async function buildRideProposal(
 
   const dropInsideZone = isInsideServiceZone(drop.lat, drop.lng);
 
-  const quotes: AiVehicleQuote[] = ALL_VEHICLES.map((vehicle) => {
+  const quotes: AiVehicleQuote[] = ALL_VEHICLES.flatMap((vehicle) => {
     const cfg = configs.find((c) => c.vehicle_type === vehicle.id) || FeeConfigService.getSyncConfig(vehicle.id);
+    if (!cfg) return [];
     const calc = FeeConfigService.computeFare(cfg, distanceKm, 0);
     const allowed = dropInsideZone || isLongDistanceDropAllowed(vehicle.id);
-    return {
+    return [{
       vehicle,
       fare: Math.round(calc.total),
       etaMins: vehicle.etaMins,
       allowed,
       disabledReason: !allowed && isBikeVehicle(vehicle.id) ? `> ${ZONE_RADIUS_KM} km` : undefined,
-    };
+    }];
   });
 
   const preferredQuote = preferredVehicleId
@@ -1459,14 +1545,14 @@ export async function buildRideProposal(
 export async function fetchLiveMultiStoreSummary(): Promise<AiMultiStoreFeeSummary> {
   const cfg: Partial<DeliveryFeeConfig> = await CatalogService.fetchDeliveryFeeConfig('food', false);
   return {
-    baseFee: Number(cfg.base_fee ?? DEFAULT_MULTI_STORE_CONFIG.base_fee),
-    includedKm: Number(cfg.included_km ?? DEFAULT_MULTI_STORE_CONFIG.included_km),
-    extraStopFee: Number(cfg.extra_stop_fee ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee),
-    extraStopIncludedKm: Number(cfg.extra_stop_included_km ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km),
-    perKmRate: Number(cfg.extra_stop_per_km ?? cfg.fee_per_km ?? DEFAULT_MULTI_STORE_CONFIG.fee_per_km),
-    maxStores: Number(cfg.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order),
-    maxInterStoreKm: Number(cfg.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km),
-    minExtraStoreSubtotal: Number(cfg.min_extra_store_subtotal ?? DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal),
+    baseFee: Number(cfg.base_fee ?? 0),
+    includedKm: Number(cfg.included_km ?? 0),
+    extraStopFee: Number(cfg.extra_stop_fee ?? MULTI_STORE_RULE_DEFAULTS.extra_stop_fee),
+    extraStopIncludedKm: Number(cfg.extra_stop_included_km ?? MULTI_STORE_RULE_DEFAULTS.extra_stop_included_km),
+    perKmRate: Number(cfg.extra_stop_per_km ?? cfg.fee_per_km ?? 0),
+    maxStores: Number(cfg.max_stores_per_order ?? MULTI_STORE_RULE_DEFAULTS.max_stores_per_order),
+    maxInterStoreKm: Number(cfg.max_inter_store_km ?? MULTI_STORE_RULE_DEFAULTS.max_inter_store_km),
+    minExtraStoreSubtotal: Number(cfg.min_extra_store_subtotal ?? MULTI_STORE_RULE_DEFAULTS.min_extra_store_subtotal),
   };
 }
 
@@ -1536,6 +1622,150 @@ export async function autoResolveCurrentPickup(
 }
 
 /**
+ * Build canonical hotel-wise food groups + strictly separated bottom grocery items
+ * from live stores & catalog items (never mixes stores or categories).
+ */
+function buildGroupedCatalogResults(
+  foodMatches: AiDishMatch[],
+  groceryMatchesList: AiDishMatch[],
+  combinedItems: CatalogItem[],
+  storeMap: Map<string, Store>
+): { hotelGroups: AiHotelMatchGroup[]; groceryMatches: AiDishMatch[] } {
+  const allFoodByStore = new Map<string, AiDishMatch[]>();
+  for (const it of combinedItems) {
+    const st = storeMap.get(it.storeId);
+    if (!st || st.category === 'grocery') continue;
+    const arr = allFoodByStore.get(st.id) || [];
+    arr.push({ item: it, store: st, score: it.orderCount || 1 });
+    allFoodByStore.set(st.id, arr);
+  }
+  for (const arr of allFoodByStore.values()) {
+    arr.sort((a, b) => (b.item.orderCount || 0) - (a.item.orderCount || 0) || a.item.name.localeCompare(b.item.name));
+  }
+
+  const groupMap = new Map<
+    string,
+    { store: Store; matchedItems: AiDishMatch[]; topScore: number }
+  >();
+
+  for (const m of foodMatches) {
+    if (m.store.category === 'grocery') continue;
+    let grp = groupMap.get(m.store.id);
+    if (!grp) {
+      grp = { store: m.store, matchedItems: [], topScore: m.score };
+      groupMap.set(m.store.id, grp);
+    } else if (m.score > grp.topScore) {
+      grp.topScore = m.score;
+    }
+    if (!grp.matchedItems.some((x) => x.item.id === m.item.id)) {
+      grp.matchedItems.push(m);
+    }
+  }
+
+  const hotelGroups: AiHotelMatchGroup[] = Array.from(groupMap.values())
+    .sort((a, b) => b.topScore - a.topScore || (b.store.rating || 0) - (a.store.rating || 0))
+    .map((grp) => {
+      const matchedIds = new Set(grp.matchedItems.map((m) => m.item.id));
+      const fullMenu = allFoodByStore.get(grp.store.id) || grp.matchedItems;
+      const mergedFull: AiDishMatch[] = [
+        ...grp.matchedItems,
+        ...fullMenu.filter((m) => !matchedIds.has(m.item.id)),
+      ];
+      return {
+        store: grp.store,
+        matchedItems: grp.matchedItems.slice(0, 4),
+        allStoreItems: mergedFull,
+      };
+    });
+
+  const seenGroceryIds = new Set<string>();
+  const dedupedGroceries: AiDishMatch[] = [];
+  for (const g of groceryMatchesList) {
+    if (g.store.category !== 'grocery' || seenGroceryIds.has(g.item.id)) continue;
+    seenGroceryIds.add(g.item.id);
+    dedupedGroceries.push(g);
+    if (dedupedGroceries.length >= 6) break;
+  }
+
+  return {
+    hotelGroups,
+    groceryMatches: dedupedGroceries,
+  };
+}
+
+/**
+ * Fetch all live restaurants (with initial top dishes + full expandable menu)
+ * followed strictly by live available grocery items at the bottom.
+ */
+export async function getLiveGroupedCatalogForAi(
+  preloadedStores?: Store[],
+  preloadedItems?: CatalogItem[]
+): Promise<{
+  hotelGroups: AiHotelMatchGroup[];
+  groceryMatches: AiDishMatch[];
+  liveStores: Store[];
+  liveItems: CatalogItem[];
+}> {
+  const [liveStores, liveItems, grocerySnapshot] = await Promise.all([
+    preloadedStores && preloadedStores.length > 0 ? Promise.resolve(preloadedStores) : CatalogService.fetchLiveStores(),
+    preloadedItems && preloadedItems.length > 0 ? Promise.resolve(preloadedItems) : CatalogService.fetchLiveItems(),
+    GroceryCatalogService.fetchUnifiedCatalog(false).catch(() => null),
+  ]);
+
+  const storeMap = new Map<string, Store>();
+  for (const s of liveStores) {
+    storeMap.set(s.id, s);
+  }
+
+  const combinedItems: CatalogItem[] = [...liveItems];
+  const seenItemIds = new Set(liveItems.map((it) => it.id));
+  if (grocerySnapshot?.products) {
+    for (const gp of grocerySnapshot.products) {
+      if (!gp.inStock || seenItemIds.has(gp.id)) continue;
+      if (gp.fulfillingStoreDetails && !storeMap.has(gp.fulfillingStoreDetails.id)) {
+        storeMap.set(gp.fulfillingStoreDetails.id, gp.fulfillingStoreDetails);
+      }
+      const cartItem = toCartCatalogItem(gp);
+      if (!storeMap.has(cartItem.storeId)) {
+        storeMap.set(cartItem.storeId, {
+          id: cartItem.storeId,
+          name: 'Grocery Store',
+          category: 'grocery',
+          rating: 4.8,
+          deliveryTimeMins: 15,
+          deliveryTime: '15 mins',
+          cuisine: 'Fresh Groceries & Daily Essentials',
+          imageUrl: cartItem.imageUrl,
+          is_active: true,
+          isActive: true,
+        });
+      }
+      combinedItems.push(cartItem);
+      seenItemIds.add(gp.id);
+    }
+  }
+
+  const foodPool: AiDishMatch[] = [];
+  const groceryPool: AiDishMatch[] = [];
+  for (const item of combinedItems) {
+    const store = storeMap.get(item.storeId);
+    if (!store) continue;
+    const match: AiDishMatch = { item, store, score: (item.orderCount || 5) + (store.rating || 4.5) };
+    if (store.category === 'grocery') groceryPool.push(match);
+    else foodPool.push(match);
+  }
+  foodPool.sort((a, b) => b.score - a.score);
+  groceryPool.sort((a, b) => b.score - a.score);
+
+  const grouped = buildGroupedCatalogResults(foodPool, groceryPool, combinedItems, storeMap);
+  return {
+    ...grouped,
+    liveStores,
+    liveItems,
+  };
+}
+
+/**
  * Search LIVE active Supabase stores & available catalog items (ZERO mock data)
  * Supports Tanglish, Tamil script, spelling variations ("panner gravy" -> Paneer / Gravy), and multi-item voice queries.
  */
@@ -1546,6 +1776,8 @@ export async function searchLiveDishes(
   domainHint?: 'food' | 'grocery'
 ): Promise<{
   matches: AiDishMatch[];
+  hotelGroups: AiHotelMatchGroup[];
+  groceryMatches: AiDishMatch[];
   liveStores: Store[];
   liveItems: CatalogItem[];
   cleanedQuery: string;
@@ -1575,7 +1807,7 @@ export async function searchLiveDishes(
       if (!storeMap.has(cartItem.storeId)) {
         storeMap.set(cartItem.storeId, {
           id: cartItem.storeId,
-          name: cartItem.storeName || 'Quickora Puliyampatti Store',
+          name: 'Grocery Store',
           category: 'grocery',
           rating: 4.8,
           deliveryTimeMins: 15,
@@ -1599,7 +1831,7 @@ export async function searchLiveDishes(
   const stripped = stripDishFillerWords(query);
   const cleanQuery = normalizeText(stripped || normalizeVoiceAndTanglish(query) || query);
   if (!cleanQuery) {
-    return { matches: [], liveStores, liveItems, cleanedQuery: query.trim() };
+    return { matches: [], hotelGroups: [], groceryMatches: [], liveStores, liveItems, cleanedQuery: query.trim() };
   }
 
   const primaryTokens = cleanQuery.split(' ').filter((t) => t.length >= 2);
@@ -1658,8 +1890,14 @@ export async function searchLiveDishes(
   matches.sort((a, b) => b.score - a.score || (b.item.orderCount || 0) - (a.item.orderCount || 0));
 
   if (matches.length > 0) {
+    const foodMatched = matches.filter((m) => m.store.category !== 'grocery');
+    const groceryMatched = matches.filter((m) => m.store.category === 'grocery');
+    const grouped = buildGroupedCatalogResults(foodMatched, groceryMatched, combinedItems, storeMap);
+    const orderedMatches = [...foodMatched, ...groceryMatched].slice(0, 8);
     return {
-      matches: matches.slice(0, 6),
+      matches: orderedMatches,
+      hotelGroups: grouped.hotelGroups,
+      groceryMatches: grouped.groceryMatches,
       liveStores,
       liveItems,
       cleanedQuery: stripped || cleanQuery,
@@ -1668,23 +1906,29 @@ export async function searchLiveDishes(
   }
 
   // Smart fallback: if exact dish isn't stocked today, return top popular live items from open stores
-  const popularFallback: AiDishMatch[] = [];
-  const pool = domainHint
-    ? combinedItems.filter((it) => storeMap.get(it.storeId)?.category === domainHint)
-    : combinedItems;
-  for (const item of pool.length > 0 ? pool : combinedItems) {
+  const popularFood: AiDishMatch[] = [];
+  const popularGrocery: AiDishMatch[] = [];
+  for (const item of combinedItems) {
     const store = storeMap.get(item.storeId);
     if (!store) continue;
-    popularFallback.push({ item, store, score: item.orderCount || 10 });
+    const m: AiDishMatch = { item, store, score: item.orderCount || 10 };
+    if (store.category === 'grocery') popularGrocery.push(m);
+    else popularFood.push(m);
   }
-  popularFallback.sort((a, b) => b.score - a.score);
+  popularFood.sort((a, b) => b.score - a.score);
+  popularGrocery.sort((a, b) => b.score - a.score);
+
+  const groupedFallback = buildGroupedCatalogResults(popularFood, popularGrocery, combinedItems, storeMap);
+  const flatFallback = [...popularFood, ...popularGrocery];
 
   return {
-    matches: popularFallback.slice(0, 5),
+    matches: flatFallback.slice(0, 6),
+    hotelGroups: groupedFallback.hotelGroups,
+    groceryMatches: groupedFallback.groceryMatches,
     liveStores,
     liveItems,
     cleanedQuery: stripped || cleanQuery,
-    isRelatedFallback: popularFallback.length > 0,
+    isRelatedFallback: flatFallback.length > 0,
   };
 }
 
@@ -1746,8 +1990,21 @@ export async function analyzeUserMessage(params: {
 
   const localResult = parseIntentLocally(message, awaitingField, pois, liveItems, liveStores, lang);
 
-  if (!_edgeFunctionDisabled) {
+  // Local-first hybrid router: 85–90% of deterministic food/grocery/ride/cart turns resolve locally at ₹0 & 0ms!
+  if (localResult.confidence === 'high') {
+    _aiRouterTelemetry.localHandled += 1;
+    return localResult;
+  }
+
+  // Only escalate ambiguous / open-ended natural-language turns to Edge Function + free LLM (Groq/Gemini)
+  if (EDGE_FUNCTION_ENABLED && Date.now() >= _edgeFunctionCooldownUntilMs) {
+    if (!consumeDailyLlmQuota()) {
+      _aiRouterTelemetry.quotaFallback += 1;
+      return localResult;
+    }
+
     try {
+      _aiRouterTelemetry.llmEscalated += 1;
       const { data, error } = await supabase.functions.invoke('quickora-ai', {
         body: {
           message,
@@ -1763,7 +2020,7 @@ export async function analyzeUserMessage(params: {
       });
 
       if (error || data?.fallback) {
-        _edgeFunctionDisabled = true;
+        _edgeFunctionCooldownUntilMs = Date.now() + EDGE_COOLDOWN_MS;
       } else if (data && typeof data.intent === 'string') {
         return {
           intent: data.intent as AiIntent,
@@ -1774,16 +2031,18 @@ export async function analyzeUserMessage(params: {
           vehicleHint: data.vehicleHint || localResult.vehicleHint,
           useGpsPickup: Boolean(data.useGpsPickup || localResult.useGpsPickup),
           provider: data.provider || 'groq',
+          confidence: 'high',
           orderItems: Array.isArray(data.orderItems) ? data.orderItems : localResult.orderItems,
           checkoutReady: Boolean(data.checkoutReady ?? localResult.checkoutReady),
           domainHint: data.domainHint || localResult.domainHint,
         };
       }
     } catch {
-      _edgeFunctionDisabled = true;
+      _edgeFunctionCooldownUntilMs = Date.now() + EDGE_COOLDOWN_MS;
     }
   }
 
+  _aiRouterTelemetry.localHandled += 1;
   return localResult;
 }
 

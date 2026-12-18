@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   MapPin,
   Search,
+  ShoppingBag,
   Sparkles,
   Tag,
   X,
@@ -26,6 +27,7 @@ import {
   trackAndResolveGroceryLayout,
 } from '../../services/groceryCatalogService';
 import { DomainType, Store } from '../../types';
+import { GROCERY_DEFAULT_LOCATION } from '../../constants/hubs';
 import { GroceryProductCard } from './GroceryProductCard';
 import { GroceryVariantSheet } from './GroceryVariantSheet';
 import './GroceryView.css';
@@ -57,10 +59,23 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
 }) => {
   const { user } = useAuth();
   const { lang } = useLanguage();
-  const { items: cartItems, addItem, updateQuantity, deliveryLocation } = useCart();
+  const {
+    items: cartItems,
+    totalItems,
+    subtotal,
+    total,
+    addItem,
+    updateQuantity,
+    deliveryLocation,
+    setIsOpen,
+  } = useCart();
 
-  const [snapshot, setSnapshot] = useState<UnifiedGroceryCatalogSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<UnifiedGroceryCatalogSnapshot | null>(() =>
+    GroceryCatalogService.getCachedSnapshot()
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !GroceryCatalogService.getCachedSnapshot()
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [layoutMode, setLayoutMode] = useState<GroceryLayoutMode>('all_products');
@@ -156,7 +171,7 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
   const handleAdd = (p: UnifiedGroceryProduct) => {
     addItem(
       toCartCatalogItem(p),
-      p.fulfillingStoreName || 'Quickora Puliyampatti Store',
+      'Grocery Store',
       'grocery',
       p.fulfillingStoreDetails || undefined,
       1
@@ -736,6 +751,40 @@ export const GroceryView: React.FC<GroceryViewProps> = ({
           </div>
         )}
       </div>
+
+      {totalItems > 0 && (
+        <aside className="qg-floating-cart-wrap" aria-label="Cart summary">
+          <div
+            className="qg-floating-cart-pill"
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsOpen(true);
+              }
+            }}
+          >
+            <div className="qg-floating-cart-left">
+              <span className="qg-floating-cart-badge">
+                {totalItems} {totalItems === 1 ? 'ITEM' : 'ITEMS'}
+                {subtotal < GROCERY_DEFAULT_LOCATION.minOrder
+                  ? ` · MIN ₹${GROCERY_DEFAULT_LOCATION.minOrder}`
+                  : ''}
+              </span>
+              <span className="qg-floating-cart-total">
+                ₹{Math.round(total > 0 ? total : subtotal)}
+              </span>
+            </div>
+
+            <div className="qg-floating-cart-right">
+              <span>{lang === 'ta' ? 'கூடையை பார்' : 'View Cart'}</span>
+              <ShoppingBag size={18} />
+            </div>
+          </div>
+        </aside>
+      )}
 
       <GroceryVariantSheet
         parent={activeVariantParent}

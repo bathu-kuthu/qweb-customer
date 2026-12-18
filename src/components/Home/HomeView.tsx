@@ -17,6 +17,7 @@ import {
   Flame,
   Clock,
   Star,
+  ChevronLeft,
   ChevronRight,
   Bike,
   Home as HomeIcon,
@@ -81,7 +82,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [pureVegFilter, setPureVegFilter] = useState(false);
   const [fastDeliveryFilter, setFastDeliveryFilter] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const restaurantsScrollRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scrollRestaurantsBy = (direction: -1 | 1) => {
+    const row = restaurantsScrollRef.current;
+    if (!row) return;
+    row.scrollBy({ left: direction * 330, behavior: 'smooth' });
+  };
 
   // Dynamic Trending Stores & Promotions from live Supabase database (seeded from SWR cache for 0ms render!)
   const [trendingRestaurants, setTrendingRestaurants] = useState<Store[]>(() =>
@@ -90,7 +98,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [trendingGroceries, setTrendingGroceries] = useState<Store[]>(() =>
     TrendingService.getCachedTrendingStores('grocery')
   );
-  const [dailyGroceryParents, setDailyGroceryParents] = useState<UnifiedGroceryParentProduct[]>([]);
+  const [dailyGroceryParents, setDailyGroceryParents] = useState<UnifiedGroceryParentProduct[]>(() => {
+    const cached = GroceryCatalogService.getCachedSnapshot();
+    if (!cached?.parentProducts) return [];
+    return cached.parentProducts
+      .filter((pp) => pp.defaultVariant.isStaple || pp.defaultVariant.orderCount7d > 0)
+      .slice(0, 40);
+  });
   const [homeVariantParent, setHomeVariantParent] = useState<UnifiedGroceryParentProduct | null>(null);
   const [loadingHome, setLoadingHome] = useState<boolean>(
     () =>
@@ -113,31 +127,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const lat = deliveryLocation?.lat || 11.3530;
     const lng = deliveryLocation?.lng || 77.1610;
 
-    Promise.all([
-      TrendingService.getTrendingStores('food', lat, lng),
-      TrendingService.getTrendingStores('grocery', lat, lng),
-      OfferService.getActiveOffers('all'),
-      GroceryCatalogService.fetchUnifiedCatalog(false, lat, lng).catch(() => null),
-    ])
-      .then(([foodList, groceryList, offersList, grocerySnap]) => {
+    TrendingService.getTrendingStores('food', lat, lng)
+      .then((foodList) => {
         if (!isMounted) return;
         setTrendingRestaurants(foodList || []);
+        setLoadingHome(false);
+      })
+      .catch((err) => {
+        console.warn('[HomeView] Food stores notice:', err);
+        if (isMounted) setLoadingHome(false);
+      });
+
+    TrendingService.getTrendingStores('grocery', lat, lng)
+      .then((groceryList) => {
+        if (!isMounted) return;
         setTrendingGroceries(groceryList || []);
+      })
+      .catch(() => {});
+
+    OfferService.getActiveOffers('all')
+      .then((offersList) => {
+        if (!isMounted) return;
         setLivePromos(offersList || []);
+      })
+      .catch(() => {});
+
+    GroceryCatalogService.fetchUnifiedCatalog(false, lat, lng)
+      .then((grocerySnap) => {
+        if (!isMounted) return;
         if (grocerySnap?.parentProducts) {
           const staples = grocerySnap.parentProducts
             .filter((pp) => pp.defaultVariant.isStaple || pp.defaultVariant.orderCount7d > 0)
             .slice(0, 40);
           setDailyGroceryParents(staples);
         }
-        setLoadingHome(false);
       })
-      .finally(() => {
-        if (isMounted) setLoadingHome(false);
-      })
-      .catch(err => {
-        console.warn('[HomeView] Data fetch notice:', err);
-      });
+      .catch(() => {});
 
     return () => {
       isMounted = false;
@@ -197,7 +222,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       if (fastDeliveryFilter && (s.deliveryTimeMins || 25) > 20) return false;
       return storeMatchesSearch(s, q);
     });
-    return q || pureVegFilter || fastDeliveryFilter ? filtered.slice(0, 6) : filtered.slice(0, 3);
+    return filtered.slice(0, 12);
   }, [trendingRestaurants, searchQuery, pureVegFilter, fastDeliveryFilter]);
 
   // Filtered Daily Grocery Essentials parent products (1 card per product; zero grocery store cards)
@@ -797,9 +822,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           )}
 
-          {/* ── 5. Dynamic Top Restaurants (Daily Trending IST) ── */}
+          {/* ── 5. Dynamic Top Restaurants (Horizontal Swipe Carousel) ── */}
           {loadingHome && trendingRestaurants.length === 0 ? (
-            <section className="home-section-container" aria-busy="true" aria-label="Loading restaurants">
+            <section id="home-top-restaurants" className="home-section-container" aria-busy="true" aria-label="Loading restaurants">
               <div className="section-headline-row">
                 <div>
                   <h2 className="section-main-heading">
@@ -812,8 +837,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="stores-cards-grid">
-                {[1, 2, 3].map(idx => (
+              <div className="home-restaurants-hscroll">
+                {[1, 2, 3, 4].map(idx => (
                   <div key={idx} className="home-store-skeleton-card">
                     <div className="home-skeleton-img" />
                     <div className="home-skeleton-body">
@@ -826,7 +851,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </section>
           ) : (!noSearchMatches && displayRestaurants.length > 0) && (
-            <section className="home-section-container">
+            <section id="home-top-restaurants" className="home-section-container">
               <div className="section-headline-row">
                 <div>
                   <h2 className="section-main-heading">
@@ -835,20 +860,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <p className="section-subtext">
                     {lang === 'ta'
                       ? 'உங்கள் அருகிலுள்ள சிறந்த உணவகங்கள்'
-                      : 'Handpicked culinary favorites near your location'}
+                      : 'Swipe horizontally across handpicked kitchens near you'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="section-see-all-link"
-                  onClick={() => setDomain('food')}
-                >
-                  <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
-                  <ArrowRight size={15} />
-                </button>
+                <div className="home-section-actions-cluster">
+                  <div className="home-hscroll-nav-btns" aria-label="Scroll restaurants">
+                    <button
+                      type="button"
+                      className="home-hscroll-arrow-btn"
+                      onClick={() => scrollRestaurantsBy(-1)}
+                      aria-label="Scroll restaurants left"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="home-hscroll-arrow-btn"
+                      onClick={() => scrollRestaurantsBy(1)}
+                      aria-label="Scroll restaurants right"
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="section-see-all-link"
+                    onClick={() => setDomain('food')}
+                  >
+                    <span>{lang === 'ta' ? 'அனைத்தும்' : 'See all'}</span>
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
               </div>
 
-              <div className="stores-cards-grid">
+              <div className="home-restaurants-hscroll" ref={restaurantsScrollRef}>
                 {displayRestaurants.map(store => {
                   const discountTag =
                     store.offers && store.offers.length > 0
@@ -993,7 +1038,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onAdd={p => {
                       addItem(
                         toCartCatalogItem(p),
-                        p.fulfillingStoreName || 'Quickora Puliyampatti Store',
+                        'Grocery Store',
                         'grocery',
                         p.fulfillingStoreDetails || undefined,
                         1
@@ -1013,7 +1058,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onAdd={p => {
                   addItem(
                     toCartCatalogItem(p),
-                    p.fulfillingStoreName || 'Quickora Puliyampatti Store',
+                    'Grocery Store',
                     'grocery',
                     p.fulfillingStoreDetails || undefined,
                     1

@@ -4,16 +4,17 @@ import { CatalogService } from '../services/catalogService';
 import { AddressService, FoodAddress } from '../services/addressService';
 import { useAuth } from './AuthContext';
 import {
-  DEFAULT_MULTI_STORE_CONFIG,
+  MULTI_STORE_RULE_DEFAULTS,
   MultiStoreFeeBreakdown,
   calculateMultiStoreDeliveryFee,
   getMaxInterStoreDistanceKm,
 } from '../utils/multiStoreFee';
+import { GROCERY_DEFAULT_LOCATION, GROCERY_STORE_ID } from '../constants/hubs';
+import { subscribeFeeConfigUpdates } from '../services/feeEngine';
 
 export function formatFoodAddress(addr: FoodAddress): string {
-  return `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}${
-    addr.landmark ? `, ${addr.landmark}` : ''
-  }, ${addr.city}`;
+  return `${addr.door_flat ? addr.door_flat + ', ' : ''}${addr.street}${addr.landmark ? `, ${addr.landmark}` : ''
+    }, ${addr.city}`;
 }
 
 export interface CartConflictInfo {
@@ -111,15 +112,19 @@ const UNSELECTED_LOCATION: DeliveryLocation = {
   label: '',
 };
 
-const EMPTY_FEE_BREAKDOWN = calculateMultiStoreDeliveryFee([], 11.3528, 77.1686);
+const EMPTY_FEE_BREAKDOWN = calculateMultiStoreDeliveryFee(
+  [],
+  GROCERY_DEFAULT_LOCATION.lat,
+  GROCERY_DEFAULT_LOCATION.lng
+);
 
 const DEFAULT_RULE_CONFIG: MultiStoreRuleConfig = {
-  enabled: DEFAULT_MULTI_STORE_CONFIG.multi_store_enabled,
-  maxStores: DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order,
-  maxInterStoreKm: DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km,
-  minExtraStoreSubtotal: DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal,
-  extraStopFee: DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee,
-  extraStopIncludedKm: DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km,
+  enabled: MULTI_STORE_RULE_DEFAULTS.multi_store_enabled,
+  maxStores: MULTI_STORE_RULE_DEFAULTS.max_stores_per_order,
+  maxInterStoreKm: MULTI_STORE_RULE_DEFAULTS.max_inter_store_km,
+  minExtraStoreSubtotal: MULTI_STORE_RULE_DEFAULTS.min_extra_store_subtotal,
+  extraStopFee: MULTI_STORE_RULE_DEFAULTS.extra_stop_fee,
+  extraStopIncludedKm: MULTI_STORE_RULE_DEFAULTS.extra_stop_included_km,
 };
 
 const CartContext = createContext<CartContextType>({
@@ -130,28 +135,28 @@ const CartContext = createContext<CartContextType>({
   feeBreakdown: EMPTY_FEE_BREAKDOWN,
   multiStoreConfig: DEFAULT_RULE_CONFIG,
   deliveryLocation: UNSELECTED_LOCATION,
-  setDeliveryLocation: () => {},
+  setDeliveryLocation: () => { },
   hasConfirmedAddress: false,
   requireDeliveryAddress: () => false,
   savedAddresses: [],
   loadingAddresses: false,
   refreshSavedAddresses: async () => [],
   customerPhone: '',
-  setCustomerPhone: () => {},
+  setCustomerPhone: () => { },
   secondaryPhone: '',
-  setSecondaryPhone: () => {},
+  setSecondaryPhone: () => { },
   appliedCoupon: null,
   stagedCoupon: null,
   applyCoupon: async () => ({ success: false }),
   stageCoupon: async () => ({ success: false }),
-  clearStagedCoupon: () => {},
-  removeCoupon: () => {},
+  clearStagedCoupon: () => { },
+  removeCoupon: () => { },
   activeCoupon: null,
-  addItem: () => {},
-  removeItem: () => {},
-  removeStore: () => {},
-  updateQuantity: () => {},
-  clearCart: () => {},
+  addItem: () => { },
+  removeItem: () => { },
+  removeStore: () => { },
+  updateQuantity: () => { },
+  clearCart: () => { },
   totalItems: 0,
   subtotal: 0,
   distanceKm: 1.5,
@@ -161,12 +166,12 @@ const CartContext = createContext<CartContextType>({
   total: 0,
   isTotalValid: false,
   isLocationModalOpen: false,
-  setIsLocationModalOpen: () => {},
+  setIsLocationModalOpen: () => { },
   isOpen: false,
-  setIsOpen: () => {},
+  setIsOpen: () => { },
   conflictInfo: null,
-  confirmReplaceCart: () => {},
-  cancelReplaceCart: () => {},
+  confirmReplaceCart: () => { },
+  cancelReplaceCart: () => { },
 });
 
 function resolveItemStoreId(ci: CartItem, fallbackStore?: CartStoreInfo | null): string {
@@ -179,23 +184,53 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [items, setItems] = useState<CartItem[]>(() => {
     try {
       const raw = localStorage.getItem('quickora_web_cart');
-      return raw ? JSON.parse(raw) : [];
+      const parsed: CartItem[] = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((ci) =>
+        ci?.domain === 'grocery'
+          ? {
+            ...ci,
+            storeName: GROCERY_DEFAULT_LOCATION.name,
+            item: {
+              ...ci.item,
+              storeId: GROCERY_STORE_ID,
+              storeName: GROCERY_DEFAULT_LOCATION.name,
+            },
+          }
+          : ci
+      );
     } catch {
       return [];
     }
   });
 
   const [stores, setStores] = useState<CartStoreInfo[]>(() => {
+    const normalizeStores = (list: CartStoreInfo[]) => {
+      if (list.length > 0 && list.every((s) => s.domain === 'grocery')) {
+        return [
+          {
+            id: GROCERY_STORE_ID,
+            name: GROCERY_DEFAULT_LOCATION.name,
+            domain: 'grocery' as const,
+            minOrder: GROCERY_DEFAULT_LOCATION.minOrder,
+            latitude: GROCERY_DEFAULT_LOCATION.lat,
+            longitude: GROCERY_DEFAULT_LOCATION.lng,
+            address: 'Punjai Puliyampatti, Tamil Nadu 638459',
+          },
+        ];
+      }
+      return list;
+    };
     try {
       const rawMulti = localStorage.getItem('quickora_web_cart_stores');
       if (rawMulti) {
         const parsed = JSON.parse(rawMulti);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return normalizeStores(parsed);
       }
       const rawSingle = localStorage.getItem('quickora_web_cart_store');
       if (rawSingle) {
         const parsedSingle = JSON.parse(rawSingle);
-        if (parsedSingle && parsedSingle.id) return [parsedSingle];
+        if (parsedSingle && parsedSingle.id) return normalizeStores([parsedSingle]);
       }
       return [];
     } catch {
@@ -278,15 +313,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const multiStoreConfig: MultiStoreRuleConfig = useMemo(
     () => ({
-      enabled: liveFeeConfig?.multi_store_enabled ?? DEFAULT_MULTI_STORE_CONFIG.multi_store_enabled,
-      maxStores: Math.max(1, Number(liveFeeConfig?.max_stores_per_order ?? DEFAULT_MULTI_STORE_CONFIG.max_stores_per_order)),
-      maxInterStoreKm: Number(liveFeeConfig?.max_inter_store_km ?? DEFAULT_MULTI_STORE_CONFIG.max_inter_store_km),
+      enabled: liveFeeConfig?.multi_store_enabled ?? MULTI_STORE_RULE_DEFAULTS.multi_store_enabled,
+      maxStores: Math.max(1, Number(liveFeeConfig?.max_stores_per_order ?? MULTI_STORE_RULE_DEFAULTS.max_stores_per_order)),
+      maxInterStoreKm: Number(liveFeeConfig?.max_inter_store_km ?? MULTI_STORE_RULE_DEFAULTS.max_inter_store_km),
       minExtraStoreSubtotal: Number(
-        liveFeeConfig?.min_extra_store_subtotal ?? DEFAULT_MULTI_STORE_CONFIG.min_extra_store_subtotal
+        liveFeeConfig?.min_extra_store_subtotal ?? MULTI_STORE_RULE_DEFAULTS.min_extra_store_subtotal
       ),
-      extraStopFee: Number(liveFeeConfig?.extra_stop_fee ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_fee),
+      extraStopFee: Number(liveFeeConfig?.extra_stop_fee ?? MULTI_STORE_RULE_DEFAULTS.extra_stop_fee),
       extraStopIncludedKm: Number(
-        liveFeeConfig?.extra_stop_included_km ?? DEFAULT_MULTI_STORE_CONFIG.extra_stop_included_km
+        liveFeeConfig?.extra_stop_included_km ?? MULTI_STORE_RULE_DEFAULTS.extra_stop_included_km
       ),
     }),
     [liveFeeConfig]
@@ -340,7 +375,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         localStorage.removeItem('quickora_web_delivery_location');
       }
-    } catch {}
+    } catch { }
   }, [deliveryLocation]);
 
   const setCustomerPhone = useCallback((phone: string) => {
@@ -348,7 +383,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCustomerPhoneState(digits);
     try {
       localStorage.setItem('quickora_web_customer_phone', digits);
-    } catch {}
+    } catch { }
   }, []);
 
   const setSecondaryPhone = useCallback((phone: string) => {
@@ -357,17 +392,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       if (digits) localStorage.setItem('quickora_web_secondary_phone', digits);
       else localStorage.removeItem('quickora_web_secondary_phone');
-    } catch {}
+    } catch { }
   }, []);
 
   const hasConfirmedAddress = useMemo(
     () =>
       Boolean(
         deliveryLocation?.addressId &&
-          typeof deliveryLocation?.address === 'string' &&
-          deliveryLocation.address.trim().length > 0 &&
-          Number.isFinite(deliveryLocation.lat) &&
-          Number.isFinite(deliveryLocation.lng)
+        typeof deliveryLocation?.address === 'string' &&
+        deliveryLocation.address.trim().length > 0 &&
+        Number.isFinite(deliveryLocation.lat) &&
+        Number.isFinite(deliveryLocation.lng)
       ),
     [deliveryLocation]
   );
@@ -433,9 +468,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDeliveryLocation(UNSELECTED_LOCATION);
       try {
         localStorage.removeItem('quickora_web_delivery_location');
-      } catch {}
+      } catch { }
       return;
     }
+    try {
+      const prevOwnerId = localStorage.getItem('quickora_web_cart_owner_id');
+      if (prevOwnerId && prevOwnerId !== user.id) {
+        setItems([]);
+        setStores([]);
+        setAppliedCoupon(null);
+        setStagedCoupon(null);
+        localStorage.removeItem('quickora_web_cart');
+        localStorage.removeItem('quickora_web_cart_stores');
+        localStorage.removeItem('quickora_web_cart_store');
+        localStorage.removeItem('quickora_web_applied_coupon');
+        localStorage.removeItem('quickora_web_staged_coupon');
+      }
+      localStorage.setItem('quickora_web_cart_owner_id', user.id);
+    } catch { }
     refreshSavedAddresses();
   }, [user?.id, refreshSavedAddresses]);
 
@@ -446,8 +496,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storeDetails?: Partial<CartStoreInfo>,
     quantity: number = 1
   ) => {
-    // STRICT GATE: User must set/confirm their delivery address before adding any food or grocery item!
-    if (!hasConfirmedAddress) {
+    // STRICT GATE for Food: Grocery allows immediate multi-product selection and confirms map address in Cart/Checkout
+    if (!hasConfirmedAddress && domain !== 'grocery') {
       pendingAddressItemRef.current = {
         item,
         storeName,
@@ -460,26 +510,45 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
-    const incomingStoreId = item.storeId || storeDetails?.id || `store_${storeName.toLowerCase().trim()}`;
-    const incomingStoreName = storeName || item.storeName || storeDetails?.name || 'Quickora Store';
+    const isGroceryMerge =
+      domain === 'grocery' && (stores.length === 0 || stores.every((s) => s.domain === 'grocery'));
 
-    const incomingStoreObj: CartStoreInfo = {
-      id: incomingStoreId,
-      name: incomingStoreName,
-      domain,
-      minOrder: storeDetails?.minOrder,
-      latitude: storeDetails?.latitude,
-      longitude: storeDetails?.longitude,
-      address: storeDetails?.address,
-    };
+    const incomingStoreId = isGroceryMerge
+      ? GROCERY_STORE_ID
+      : item.storeId || storeDetails?.id || `store_${storeName.toLowerCase().trim()}`;
+    const incomingStoreName = isGroceryMerge
+      ? GROCERY_DEFAULT_LOCATION.name
+      : storeName || item.storeName || storeDetails?.name || 'Quickora Store';
 
-    const existingStoreMatch = stores.find(
-      (s) =>
-        s.id === incomingStoreId ||
-        s.name.toLowerCase().trim() === incomingStoreName.toLowerCase().trim()
-    );
+    const incomingStoreObj: CartStoreInfo = isGroceryMerge
+      ? {
+        id: incomingStoreId,
+        name: incomingStoreName,
+        domain: 'grocery',
+        minOrder: GROCERY_DEFAULT_LOCATION.minOrder,
+        latitude: GROCERY_DEFAULT_LOCATION.lat,
+        longitude: GROCERY_DEFAULT_LOCATION.lng,
+        address: GROCERY_DEFAULT_LOCATION.label,
+      }
+      : {
+        id: incomingStoreId,
+        name: incomingStoreName,
+        domain,
+        minOrder: storeDetails?.minOrder,
+        latitude: storeDetails?.latitude,
+        longitude: storeDetails?.longitude,
+        address: storeDetails?.address,
+      };
 
-    if (items.length > 0 && !existingStoreMatch) {
+    const existingStoreMatch = isGroceryMerge
+      ? stores[0] || null
+      : stores.find(
+        (s) =>
+          s.id === incomingStoreId ||
+          s.name.toLowerCase().trim() === incomingStoreName.toLowerCase().trim()
+      );
+
+    if (!isGroceryMerge && items.length > 0 && !existingStoreMatch) {
       const existingNames = stores.map((s) => s.name).join(' & ') || items[0].storeName || 'Current Store';
 
       if (!multiStoreConfig.enabled) {
@@ -571,24 +640,28 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!conflictInfo) return;
     const { pendingItem, pendingQuantity, newStoreName, pendingDomain, pendingStoreDetails } = conflictInfo;
     const safeQty = Math.max(1, Math.floor(Number(pendingQuantity) || 1));
-    const storeId = pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8);
+    const isGroceryPending = pendingDomain === 'grocery';
+    const storeId = isGroceryPending
+      ? GROCERY_STORE_ID
+      : pendingItem.storeId || pendingStoreDetails?.id || 'store_' + Math.random().toString(36).substring(2, 8);
+    const resolvedName = isGroceryPending ? GROCERY_DEFAULT_LOCATION.name : newStoreName;
 
     const newStore: CartStoreInfo = {
       id: storeId,
-      name: newStoreName,
+      name: resolvedName,
       domain: pendingDomain,
-      minOrder: pendingStoreDetails?.minOrder,
-      latitude: pendingStoreDetails?.latitude,
-      longitude: pendingStoreDetails?.longitude,
-      address: pendingStoreDetails?.address,
+      minOrder: isGroceryPending ? GROCERY_DEFAULT_LOCATION.minOrder : pendingStoreDetails?.minOrder,
+      latitude: isGroceryPending ? GROCERY_DEFAULT_LOCATION.lat : pendingStoreDetails?.latitude,
+      longitude: isGroceryPending ? GROCERY_DEFAULT_LOCATION.lng : pendingStoreDetails?.longitude,
+      address: isGroceryPending ? GROCERY_DEFAULT_LOCATION.label : pendingStoreDetails?.address,
     };
 
     setStores([newStore]);
     setItems([
       {
-        item: { ...pendingItem, storeId, storeName: newStoreName },
+        item: { ...pendingItem, storeId, storeName: resolvedName },
         quantity: safeQty,
-        storeName: newStoreName,
+        storeName: resolvedName,
         domain: pendingDomain,
       },
     ]);
@@ -642,14 +715,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return 'food';
   }, [store?.domain, items]);
 
-  // Fetch live delivery fee config from DB for preview accuracy
+  // Fetch live delivery fee config from Supabase `fee_config` and stay subscribed to realtime edits
   useEffect(() => {
     let cancelled = false;
-    CatalogService.fetchDeliveryFeeConfig(activeCartDomain, false).then((cfg) => {
-      if (!cancelled) setLiveFeeConfig(cfg);
-    });
+    const loadConfig = (force = false) => {
+      CatalogService.fetchDeliveryFeeConfig(activeCartDomain, force)
+        .then((cfg) => {
+          if (!cancelled) setLiveFeeConfig(cfg);
+        })
+        .catch(() => {
+          // Avoid crashing cart drawer if transient network error happens before retry
+        });
+    };
+    loadConfig(false);
+    const unsubscribe = subscribeFeeConfigUpdates(() => loadConfig(true));
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [activeCartDomain]);
 
@@ -695,12 +777,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (async () => {
       try {
         const stops = storeGroups.map((g) => g.store);
-        let prevLat = Number(stops[0].latitude) || 11.3528;
-        let prevLng = Number(stops[0].longitude) || 77.1686;
+        const resolveStopCoord = (s: CartStoreInfo) => {
+          if (s.domain === 'grocery') {
+            return { lat: GROCERY_DEFAULT_LOCATION.lat, lng: GROCERY_DEFAULT_LOCATION.lng };
+          }
+          const lat = Number(s.latitude);
+          const lng = Number(s.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+            return { lat, lng };
+          }
+          return { lat: GROCERY_DEFAULT_LOCATION.lat, lng: GROCERY_DEFAULT_LOCATION.lng };
+        };
+        let { lat: prevLat, lng: prevLng } = resolveStopCoord(stops[0]);
         let totalRoad = 0;
         for (let i = 1; i < stops.length; i++) {
-          const nLat = Number(stops[i].latitude) || 11.3528;
-          const nLng = Number(stops[i].longitude) || 77.1686;
+          const { lat: nLat, lng: nLng } = resolveStopCoord(stops[i]);
           const leg = await CatalogService.calculateRoadDistanceKm(prevLat, prevLng, nLat, nLng);
           totalRoad += leg.distanceKm;
           prevLat = nLat;

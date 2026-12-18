@@ -33,7 +33,7 @@ const DEFAULT_GROCERY_BG =
 
 const _offersCache: Map<string, { data: OfferItem[]; ts: number }> = new Map();
 const _inFlightOffers: Map<string, Promise<OfferItem[]>> = new Map();
-const OFFERS_CACHE_TTL_MS = 120_000; // 2 minutes fast SWR cache
+const OFFERS_CACHE_TTL_MS = 5 * 60_000; // 5 minutes fast SWR + localStorage persistence
 
 function sanitizeHttpsUrl(url?: string | null): string | null {
   const clean = (url || '').trim();
@@ -45,7 +45,7 @@ export const OfferService = {
     const mem = _offersCache.get(domain);
     if (mem && mem.data.length > 0) return mem.data;
     try {
-      const raw = sessionStorage.getItem(`qkr_cache_offers_${domain}`);
+      const raw = localStorage.getItem(`qkr_cache_offers_${domain}`) || sessionStorage.getItem(`qkr_cache_offers_${domain}`);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed?.data)) return parsed.data;
@@ -64,6 +64,19 @@ export const OfferService = {
       return cached.data;
     }
 
+    if (!forceFresh) {
+      try {
+        const raw = localStorage.getItem(`qkr_cache_offers_${domain}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.data) && Date.now() - (parsed.ts || 0) < OFFERS_CACHE_TTL_MS) {
+            _offersCache.set(domain, { data: parsed.data, ts: parsed.ts });
+            return parsed.data;
+          }
+        }
+      } catch {}
+    }
+
     if (!forceFresh && _inFlightOffers.has(domain)) {
       return _inFlightOffers.get(domain)!;
     }
@@ -72,13 +85,14 @@ export const OfferService = {
     try {
       const nowMs = Date.now();
 
-      // 1. Reuse shared active promotions cache & query active structured offers concurrently
+      // 1. Reuse shared active promotions cache & query active structured offers concurrently (explicit columns — no select('*'))
       let offersQuery = supabase
         .from('offers')
-        .select('*')
+        .select('id, name, description, domain, offer_type, discount_value, min_order_amount, max_discount_amount, buy_quantity, get_quantity, is_active, priority, start_at, end_at, created_at')
         .eq('is_active', true)
         .order('priority', { ascending: false })
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(40);
 
       if (domain !== 'all') {
         offersQuery = offersQuery.or(`domain.eq.${domain},domain.eq.all`);
@@ -335,7 +349,9 @@ export const OfferService = {
 
       _offersCache.set(domain, { data: items, ts: Date.now() });
       try {
-        sessionStorage.setItem(`qkr_cache_offers_${domain}`, JSON.stringify({ data: items, ts: Date.now() }));
+        const payload = JSON.stringify({ data: items, ts: Date.now() });
+        localStorage.setItem(`qkr_cache_offers_${domain}`, payload);
+        sessionStorage.setItem(`qkr_cache_offers_${domain}`, payload);
       } catch {}
       return items;
     } catch (err: any) {

@@ -58,6 +58,11 @@ export interface TransportFeeConfig {
   waiting_charge_per_minute?: number;
   cancellation_fee?: number;
   gst_percentage?: number;
+  commission_percentage?: number;
+  surge_type?: string | null;
+  surge_amount?: number;
+  is_surge_active?: boolean;
+  surge_deduction?: boolean;
   is_active?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -71,6 +76,14 @@ export interface FareBreakdown {
   extra_km_charge: number;
   long_pickup_charge: number;
   surge_charges: number;
+  surge_type?: string | null;
+  surge_amount?: number;
+  is_surge_active?: boolean;
+  surge_deduction?: boolean;
+  customer_surge_fee?: number;
+  partner_surge_bonus?: number;
+  commission_percentage?: number;
+  commission_amount?: number;
   subtotal: number;
   gst_percentage: number;
   gst_amount: number;
@@ -153,6 +166,10 @@ export interface Store {
   isPureVeg?: boolean;
   deliveryFee?: number;
   deliveryTime?: string;
+  dishCount?: number;
+  dishNames?: string[];
+  categoryTags?: string[];
+  verificationStatus?: string;
 }
 
 export interface CatalogCategory {
@@ -227,7 +244,13 @@ export interface DeliveryFeeConfig {
   minimum_fee: number;
   maximum_fee?: number | null;
   gst_percentage: number;
+  commission_percentage?: number;
+  surge_type?: string | null;
+  surge_amount?: number;
+  is_surge_active?: boolean;
+  surge_deduction?: boolean;
   is_active: boolean;
+  source_table?: 'fee_config' | 'delivery_fee_config' | 'transport_fee_config';
   multi_store_enabled?: boolean;
   extra_stop_fee?: number;
   extra_stop_included_km?: number;
@@ -322,6 +345,12 @@ export interface Order {
   subtotal: number;
   delivery_fee: number;
   gst?: number;
+  surge_type?: string | null;
+  surge_amount?: number;
+  surge_deducted?: boolean;
+  partner_surge_bonus?: number;
+  commission_percentage?: number;
+  commission_amount?: number;
   platform_fee?: number;
   offer_discount?: number;
   discount?: number;

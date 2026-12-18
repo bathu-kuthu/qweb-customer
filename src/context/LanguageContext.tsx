@@ -63,24 +63,16 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return 'en';
   });
 
-  // Sync saved language from authenticated user in Supabase
+  // Sync saved language from Supabase Auth user_metadata cleanly (no invalid table column query)
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user?.id) {
-        supabase
-          .from('users')
-          .select('preferred_language')
-          .eq('id', session.user.id)
-          .maybeSingle()
-          .then(({ data }) => {
-            if (data?.preferred_language === 'en' || data?.preferred_language === 'ta') {
-              setLangState(data.preferred_language);
-              try {
-                localStorage.setItem(LANGUAGE_STORAGE_KEY, data.preferred_language);
-                localStorage.setItem('quickora_lang', data.preferred_language);
-              } catch {}
-            }
-          });
+      const saved = session?.user?.user_metadata?.preferred_language;
+      if (saved === 'en' || saved === 'ta') {
+        setLangState(saved);
+        try {
+          localStorage.setItem(LANGUAGE_STORAGE_KEY, saved);
+          localStorage.setItem('quickora_lang', saved);
+        } catch {}
       }
     });
   }, []);
@@ -92,17 +84,14 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       localStorage.setItem('quickora_lang', newLang);
     } catch {}
 
-    // Persist language to Supabase users table matching Android Bug #38
+    // Persist language preference in Supabase Auth user_metadata cleanly
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user?.id) {
-        await supabase
-          .from('users')
-          .update({ preferred_language: newLang })
-          .eq('id', session.user.id);
+        await supabase.auth.updateUser({ data: { preferred_language: newLang } });
       }
     } catch {
-      // Ignore network or RLS errors gracefully
+      // Ignore network errors gracefully
     }
   }, []);
 

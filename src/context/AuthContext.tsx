@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Session, User as SupabaseUser } from '@supabase/supabase-js';
 import { supabase } from '../config/supabase';
 import { User } from '../types';
 import { AddressService } from '../services/addressService';
-import { resetGoogleIdentitySession } from '../utils/googleIdentity';
 
 export type EmailOtpMode = 'custom_4digit' | 'supabase_otp';
+export type AuthPhase = 'idle' | 'signing_in' | 'success' | 'error';
 
 export interface SendOtpResult {
   success: boolean;
@@ -32,11 +33,28 @@ export interface WhatsAppLoginPollResult {
   error?: string;
 }
 
+export interface GoogleMountOptions {
+  width?: number;
+  theme?: 'outline' | 'filled_blue' | 'filled_black';
+  promptOneTap?: boolean;
+  onUnavailable?: (reason: string) => void;
+}
+
 interface AuthContextType {
   user: User | null;
+  authChecked: boolean;
   loading: boolean;
   isSigningIn: boolean;
-  profileSyncing: boolean;
+  authPhase: AuthPhase;
+  authError: string | null;
+  isAuthModalOpen: boolean;
+  openAuthModal: () => void;
+  closeAuthModal: () => void;
+  clearAuthError: () => void;
+  triggerAuthSuccess: (onAfterAnimation?: () => void) => void;
+  mountGoogleButton: (container: HTMLElement, options?: GoogleMountOptions) => Promise<boolean>;
+  promptGoogleOneTap: (force?: boolean) => Promise<boolean>;
+  retryGoogleSetup: (container?: HTMLElement | null, options?: GoogleMountOptions) => Promise<boolean>;
   sendEmailOtp: (email: string) => Promise<SendOtpResult>;
   verifyEmailOtp: (
     email: string,
@@ -46,7 +64,7 @@ interface AuthContextType {
   startWhatsAppLogin: () => Promise<WhatsAppLoginStartResult>;
   pollWhatsAppLogin: (sessionId: string, pollToken: string) => Promise<WhatsAppLoginPollResult>;
   signInWithPassword: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   signInWithGoogleIdToken: (idToken: string, nonce?: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (
     updatesOrName: string | { name?: string; email?: string; phone?: string; avatar?: string },
@@ -56,7 +74,172 @@ interface AuthContextType {
   signOut: () => Promise<void>;
 }
 
-const isTrustedEmailVerified = (u: any): boolean => {
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: {
+            client_id: string;
+            callback: (response: { credential?: string; select_by?: string }) => void;
+            nonce?: string;
+            auto_select?: boolean;
+            cancel_on_tap_outside?: boolean;
+            itp_support?: boolean;
+            use_fedcm_for_prompt?: boolean;
+            use_fedcm_for_button?: boolean;
+            context?: 'signin' | 'signup' | 'use';
+            ux_mode?: 'popup' | 'redirect';
+          }) => void;
+          prompt: (
+            momentListener?: (notification: {
+              isNotDisplayed?: () => boolean;
+              isSkippedMoment?: () => boolean;
+              isDismissedMoment?: () => boolean;
+              getNotDisplayedReason?: () => string;
+              getSkippedReason?: () => string;
+            }) => void
+          ) => void;
+          renderButton: (
+            parent: HTMLElement,
+            options: {
+              type?: 'standard' | 'icon';
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+              shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+              logo_alignment?: 'left' | 'center';
+              width?: number;
+            }
+          ) => void;
+          cancel: () => void;
+          disableAutoSelect?: () => void;
+        };
+      };
+    };
+  }
+}
+
+const GOOGLE_WEB_CLIENT_ID = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
+const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
+const AUTH_TIMEOUT_MS = 12000;
+const USER_PROFILE_COLUMNS =
+  'id, auth_id, name, email, phone, avatar, total_rides, total_spent, rating, is_driver';
+
+const _inFlightProfileSync = new Map<string, Promise<User | null>>();
+
+let gisScriptPromise: Promise<boolean> | null = null;
+let gisInitPromise: Promise<NonNullable<NonNullable<Window['google']>['accounts']>['id'] | null> | null = null;
+let gisInitializedClientId: string | null = null;
+let activeRawNonce: string | undefined;
+let activeCredentialCallback: ((credential: string, nonce?: string) => void | Promise<void>) | null = null;
+let lastOneTapPromptAtMs = 0;
+let oneTapInFlight = false;
+
+function withAuthTimeout<T>(promise: PromiseLike<T>, ms = AUTH_TIMEOUT_MS, label = 'Auth operation'): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
+function loadGoogleIdentityScript(): Promise<boolean> {
+  if (typeof window === 'undefined' || !GOOGLE_WEB_CLIENT_ID) {
+    return Promise.resolve(false);
+  }
+  if (window.google?.accounts?.id) {
+    return Promise.resolve(true);
+  }
+  if (gisScriptPromise) {
+    return gisScriptPromise;
+  }
+
+  gisScriptPromise = new Promise<boolean>((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SCRIPT_SRC}"]`);
+    if (existing) {
+      if (window.google?.accounts?.id) {
+        resolve(true);
+        return;
+      }
+      const onLoad = () => resolve(Boolean(window.google?.accounts?.id));
+      const onError = () => {
+        gisScriptPromise = null;
+        resolve(false);
+      };
+      existing.addEventListener('load', onLoad, { once: true });
+      existing.addEventListener('error', onError, { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = GIS_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve(Boolean(window.google?.accounts?.id));
+    script.onerror = (err) => {
+      console.error('[Quickora Auth] Failed to load Google Identity Services script:', err);
+      gisScriptPromise = null;
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
+}
+
+async function generateNoncePair(): Promise<{ rawNonce?: string; hashedNonce?: string }> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return {};
+    const randomBytes = new Uint8Array(16);
+    crypto.getRandomValues(randomBytes);
+    const rawNonce = Array.from(randomBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
+    const hashedNonce = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    return { rawNonce, hashedNonce };
+  } catch {
+    return {};
+  }
+}
+
+function decodeJwtPayload(token: string): Record<string, any> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
+function isLikelyValidGoogleClientId(clientId: string): boolean {
+  return clientId.endsWith('.apps.googleusercontent.com') && clientId.length > 28;
+}
+
+function resetGoogleIdentityState(): void {
+  activeRawNonce = undefined;
+  try {
+    window.google?.accounts?.id?.disableAutoSelect?.();
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function sanitizeGoogleErrorMessage(err: unknown): string {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  if (msg.includes('client_id') || msg.includes('missing') || msg.includes('unacceptable audience')) {
+    return 'Google sign-in could not be verified for this app.';
+  }
+  if (msg.includes('failed to fetch') || msg.includes('network') || msg.includes('timed out') || msg.includes('load failed')) {
+    return 'Could not reach sign-in server. Check your connection and retry.';
+  }
+  return 'Google sign-in failed. Tap to try again.';
+}
+
+const isTrustedEmailVerified = (u: SupabaseUser | null | undefined): boolean => {
   if (!u || !u.email) return false;
   if (u.email_confirmed_at) return true;
   if (u.app_metadata?.provider === 'google') return true;
@@ -84,32 +267,27 @@ const extractPhoneFromWaEmail = (email?: string | null): string | null => {
   return normalizePhone10(match[1]);
 };
 
-const AUTH_TIMEOUT_MS = 6000;
-const USER_PROFILE_COLUMNS =
-  'id, auth_id, name, email, phone, avatar, total_rides, total_spent, rating, preferred_language, is_driver';
-
-const _inFlightProfileSync = new Map<string, Promise<User | null>>();
-
-function withAuthTimeout<T>(promise: PromiseLike<T>, ms = AUTH_TIMEOUT_MS, label = 'Auth operation'): Promise<T> {
-  return Promise.race([
-    Promise.resolve(promise),
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-    ),
-  ]);
-}
-
 const AuthContext = createContext<AuthContextType>({
   user: null,
+  authChecked: false,
   loading: true,
   isSigningIn: false,
-  profileSyncing: false,
+  authPhase: 'idle',
+  authError: null,
+  isAuthModalOpen: false,
+  openAuthModal: () => {},
+  closeAuthModal: () => {},
+  clearAuthError: () => {},
+  triggerAuthSuccess: () => {},
+  mountGoogleButton: async () => false,
+  promptGoogleOneTap: async () => false,
+  retryGoogleSetup: async () => false,
   sendEmailOtp: async () => ({ success: false }),
   verifyEmailOtp: async () => ({ success: false }),
   startWhatsAppLogin: async () => ({ success: false }),
   pollWhatsAppLogin: async () => ({ status: 'error' }),
   signInWithPassword: async () => ({ success: false }),
-  signInWithGoogle: async () => {},
+  signInWithGoogle: async () => ({ success: false }),
   signInWithGoogleIdToken: async () => ({ success: false }),
   updateProfile: async () => false,
   refreshProfile: async () => {},
@@ -117,396 +295,709 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => {
-    const cached = localStorage.getItem('quickora_web_user');
-    if (cached) {
-      try { return JSON.parse(cached); } catch {}
-    }
-    return null;
-  });
-  const [loading, setLoading] = useState<boolean>(() => {
-    // If we already have a cached user and aren't in the middle of an OAuth callback, render in 0ms!
-    const hasOAuthCallback =
-      typeof window !== 'undefined' &&
-      (window.location.hash.includes('access_token=') ||
-        window.location.search.includes('code=') ||
-        window.location.hash.includes('error='));
-    if (hasOAuthCallback) return true;
-    return !localStorage.getItem('quickora_web_user');
-  });
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [profileSyncing, setProfileSyncing] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>('idle');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  const buildOptimisticUser = (
-    authId: string,
-    email?: string | null,
-    metadata?: any,
-    existing?: User | null
-  ): User => {
-    const publicEmail =
-      email && !email.toLowerCase().endsWith('@phone.quickora.net')
-        ? email
-        : existing?.email || null;
-    const waEmailPhone = extractPhoneFromWaEmail(email);
-    const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
-    const cachedPhone = normalizePhone10(existing?.phone);
-    const resolvedPhone = waEmailPhone || metaPhone || cachedPhone || null;
+  const authSuccessTimerRef = useRef<number | null>(null);
+  const promptGoogleOneTapRef = useRef<((force?: boolean) => Promise<boolean>) | null>(null);
+  const dismissedInitialCardRef = useRef<boolean>(false);
+  const oneTapPromptedRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const lastGoogleContainerRef = useRef<{ el: HTMLElement; options?: GoogleMountOptions } | null>(null);
 
-    const rawMetaName = metadata?.full_name || metadata?.name || null;
-    const existingCleanName =
-      existing?.name && existing.name.trim().toLowerCase() !== 'quickora'
-        ? existing.name.trim()
-        : null;
-    const resolvedName =
-      rawMetaName ||
-      existingCleanName ||
-      publicEmail?.split('@')[0] ||
-      (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
-    const resolvedAvatar =
-      metadata?.avatar_url ||
-      metadata?.picture ||
-      existing?.avatar_url ||
-      existing?.avatar ||
-      null;
+  const buildImmediateUser = useCallback(
+    (authId: string, email?: string | null, metadata?: any, existing?: User | null): User => {
+      const publicEmail =
+        email && !email.toLowerCase().endsWith('@phone.quickora.net')
+          ? email
+          : existing?.email || null;
+      const waEmailPhone = extractPhoneFromWaEmail(email);
+      const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
+      const cachedPhone = normalizePhone10(existing?.phone);
+      const resolvedPhone = waEmailPhone || metaPhone || cachedPhone || null;
 
-    return {
-      ...(existing || {}),
-      id: authId,
-      name: resolvedName,
-      email: publicEmail,
-      phone: resolvedPhone,
-      avatar: resolvedAvatar,
-      avatar_url: resolvedAvatar,
-      total_rides: existing?.total_rides ?? 0,
-      total_spent: existing?.total_spent ?? 0,
-      rating: existing?.rating ?? 5.0,
-    };
-  };
+      const rawMetaName = metadata?.full_name || metadata?.name || null;
+      const existingCleanName =
+        existing?.name && existing.name.trim().toLowerCase() !== 'quickora'
+          ? existing.name.trim()
+          : null;
+      const resolvedName =
+        rawMetaName ||
+        existingCleanName ||
+        publicEmail?.split('@')[0] ||
+        (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
+      const resolvedAvatar =
+        metadata?.avatar_url ||
+        metadata?.picture ||
+        existing?.avatar_url ||
+        existing?.avatar ||
+        null;
 
-  const applyImmediateAuthUser = (
-    authId: string,
-    email?: string | null,
-    metadata?: any
-  ): User => {
-    let cachedUser: User | null = null;
-    try {
-      const raw = localStorage.getItem('quickora_web_user');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.id === authId) cachedUser = parsed;
-      }
-    } catch {}
-    const optimistic = buildOptimisticUser(authId, email, metadata, cachedUser);
-    setUser(optimistic);
-    localStorage.setItem('quickora_web_user', JSON.stringify(optimistic));
-    setLoading(false);
-    return optimistic;
-  };
+      return {
+        ...(existing || {}),
+        id: authId,
+        name: resolvedName,
+        email: publicEmail,
+        phone: resolvedPhone,
+        avatar: resolvedAvatar,
+        avatar_url: resolvedAvatar,
+        total_rides: existing?.total_rides ?? 0,
+        total_spent: existing?.total_spent ?? 0,
+        rating: existing?.rating ?? 5.0,
+      };
+    },
+    []
+  );
 
-  const fetchProfile = async (
-    authId: string,
-    email?: string,
-    metadata?: any,
-    isEmailVerified: boolean = false
-  ): Promise<User | null> => {
-    const existingSync = _inFlightProfileSync.get(authId);
-    if (existingSync) {
-      return existingSync;
-    }
-
-    const syncTask = (async (): Promise<User | null> => {
+  const applyImmediateAuthUser = useCallback(
+    (authId: string, email?: string | null, metadata?: any): User => {
+      let cachedUser: User | null = null;
       try {
-        // 1. Authoritative lookup: search by auth_id (FK to auth.users.id) or id with explicit columns
-        let data: any = null;
-        const { data: matchedUser, error: queryErr } = await withAuthTimeout(
-          supabase
-            .from('users')
-            .select(USER_PROFILE_COLUMNS)
-            .or(`auth_id.eq.${authId},id.eq.${authId}`)
-            .maybeSingle(),
-          AUTH_TIMEOUT_MS,
-          'Profile lookup'
-        );
-
-        if (!queryErr && matchedUser) {
-          data = matchedUser;
+        const raw = localStorage.getItem('quickora_web_user');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.id === authId) cachedUser = parsed;
         }
+      } catch {
+        // ignore storage parse failure
+      }
+      const nextUser = buildImmediateUser(authId, email, metadata, cachedUser);
+      setUser(nextUser);
+      localStorage.setItem('quickora_web_user', JSON.stringify(nextUser));
+      return nextUser;
+    },
+    [buildImmediateUser]
+  );
 
-        // 2. Legacy lookup fallback: safely link ONLY when email ownership is verified,
-        // unambiguous (single match), and without overwriting an existing auth_id
-        if (!data && email && isEmailVerified) {
-          const cleanEmail = email.trim().toLowerCase();
-          const { data: byEmail, error: emailQueryErr } = await withAuthTimeout(
+  const fetchProfile = useCallback(
+    async (
+      authId: string,
+      email?: string,
+      metadata?: any,
+      isEmailVerified: boolean = false
+    ): Promise<User | null> => {
+      const existingSync = _inFlightProfileSync.get(authId);
+      if (existingSync) {
+        return existingSync;
+      }
+
+      const syncTask = (async (): Promise<User | null> => {
+        try {
+          let data: any = null;
+
+          const { data: matchedUser, error: queryErr } = await withAuthTimeout(
             supabase
               .from('users')
               .select(USER_PROFILE_COLUMNS)
-              .eq('email', cleanEmail),
+              .or(`auth_id.eq.${authId},id.eq.${authId}`)
+              .maybeSingle(),
             AUTH_TIMEOUT_MS,
-            'Legacy email lookup'
+            'Profile lookup'
           );
 
-          if (!emailQueryErr && byEmail && byEmail.length === 1) {
-            const candidate = byEmail[0];
-            if (candidate.auth_id === null || candidate.auth_id === undefined) {
-              try {
-                const { data: updatedProfile, error: linkErr } = await withAuthTimeout(
-                  supabase
-                    .from('users')
-                    .update({ auth_id: authId, updated_at: new Date().toISOString() })
-                    .eq('id', candidate.id)
-                    .is('auth_id', null)
-                    .select(USER_PROFILE_COLUMNS)
-                    .maybeSingle(),
-                  AUTH_TIMEOUT_MS,
-                  'Legacy auth_id link'
-                );
+          if (!queryErr && matchedUser) {
+            data = matchedUser;
+          }
 
-                data = !linkErr && updatedProfile ? updatedProfile : candidate;
-              } catch (linkErr) {
-                console.warn('[AuthContext] Notice: Could not link auth_id to legacy user profile:', linkErr);
-                data = candidate;
+          if (!data && email && isEmailVerified) {
+            const cleanEmail = email.trim().toLowerCase();
+            const { data: byEmail, error: emailQueryErr } = await withAuthTimeout(
+              supabase.from('users').select(USER_PROFILE_COLUMNS).eq('email', cleanEmail),
+              AUTH_TIMEOUT_MS,
+              'Legacy email lookup'
+            );
+
+            if (!emailQueryErr && byEmail && byEmail.length === 1) {
+              const candidate = byEmail[0];
+              if (candidate.auth_id === null || candidate.auth_id === undefined) {
+                try {
+                  const { data: updatedProfile, error: linkErr } = await withAuthTimeout(
+                    supabase
+                      .from('users')
+                      .update({ auth_id: authId, updated_at: new Date().toISOString() })
+                      .eq('id', candidate.id)
+                      .is('auth_id', null)
+                      .select(USER_PROFILE_COLUMNS)
+                      .maybeSingle(),
+                    AUTH_TIMEOUT_MS,
+                    'Legacy auth_id link'
+                  );
+                  data = !linkErr && updatedProfile ? updatedProfile : candidate;
+                } catch (linkErr) {
+                  console.warn('[Quickora Auth] Notice linking legacy profile:', linkErr);
+                  data = candidate;
+                }
               }
             }
-          } else if (byEmail && byEmail.length > 1) {
-            console.warn(`[AuthContext] Ambiguous email match: ${byEmail.length} users with email ${cleanEmail}. Skipping automatic legacy link for security.`);
           }
-        }
 
-        const publicEmail =
-          email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
-        const waEmailPhone = extractPhoneFromWaEmail(email);
-        const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
-        const dbPhone = normalizePhone10(data?.phone);
-        // Authoritative phone priority: WhatsApp verified email phone -> auth user_metadata phone -> public.users phone
-        const resolvedPhone = waEmailPhone || metaPhone || dbPhone || null;
+          const publicEmail =
+            email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
+          const waEmailPhone = extractPhoneFromWaEmail(email);
+          const metaPhone = normalizePhone10(metadata?.phone || metadata?.phone_e164);
+          const dbPhone = normalizePhone10(data?.phone);
+          const resolvedPhone = waEmailPhone || metaPhone || dbPhone || null;
 
-        const rawMetaName = metadata?.full_name || metadata?.name || null;
-        const cleanDataName =
-          data?.name && data.name.trim() && data.name.trim().toLowerCase() !== 'quickora'
-            ? data.name.trim()
-            : data?.name?.trim() || null;
-        const metaName =
-          cleanDataName ||
-          rawMetaName ||
-          publicEmail?.split('@')[0] ||
-          (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
-        const metaAvatar = metadata?.avatar_url || metadata?.picture || null;
+          const rawMetaName = metadata?.full_name || metadata?.name || null;
+          const cleanDataName =
+            data?.name && data.name.trim() && data.name.trim().toLowerCase() !== 'quickora'
+              ? data.name.trim()
+              : data?.name?.trim() || null;
+          const metaName =
+            cleanDataName ||
+            rawMetaName ||
+            publicEmail?.split('@')[0] ||
+            (resolvedPhone ? `User ${resolvedPhone.slice(-4)}` : 'Customer');
+          const metaAvatar = metadata?.avatar_url || metadata?.picture || null;
 
-        if (data && (data.name || data.id)) {
-          const enriched: User = {
-            ...data,
-            name: cleanDataName || metaName,
+          if (data && (data.name || data.id)) {
+            const enriched: User = {
+              ...data,
+              name: cleanDataName || metaName,
+              phone: resolvedPhone,
+              email:
+                data.email && !String(data.email).toLowerCase().endsWith('@phone.quickora.net')
+                  ? data.email
+                  : publicEmail,
+              avatar: data.avatar || data.avatar_url || metaAvatar,
+              avatar_url: data.avatar_url || data.avatar || metaAvatar,
+              total_rides: data.total_rides ?? 0,
+              total_spent: data.total_spent ?? 0,
+              rating: data.rating ?? 5.0,
+            };
+            if (mountedRef.current) {
+              setUser(enriched);
+              localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
+            }
+
+            if ((resolvedPhone && dbPhone !== resolvedPhone) || !data.auth_id) {
+              const healPayload: Record<string, any> = { updated_at: new Date().toISOString() };
+              if (resolvedPhone && dbPhone !== resolvedPhone) healPayload.phone = resolvedPhone;
+              if (!data.auth_id) healPayload.auth_id = authId;
+              supabase
+                .from('users')
+                .update(healPayload)
+                .eq('id', data.id || authId)
+                .then(() => {});
+            }
+            if (resolvedPhone && metaPhone !== resolvedPhone) {
+              supabase.auth
+                .updateUser({ data: { phone: resolvedPhone, full_name: enriched.name } })
+                .catch(() => {});
+            }
+            return enriched;
+          }
+
+          const newProfile: User = {
+            id: authId,
+            name: metaName,
+            email: publicEmail,
             phone: resolvedPhone,
-            email:
-              data.email && !String(data.email).toLowerCase().endsWith('@phone.quickora.net')
-                ? data.email
-                : publicEmail,
-            avatar: data.avatar || data.avatar_url || metaAvatar,
-            avatar_url: data.avatar_url || data.avatar || metaAvatar,
-            total_rides: data.total_rides ?? 0,
-            total_spent: data.total_spent ?? 0,
-            rating: data.rating ?? 5.0,
-            preferred_language: data.preferred_language || undefined,
+            avatar_url: metaAvatar,
           };
-          setUser(enriched);
-          localStorage.setItem('quickora_web_user', JSON.stringify(enriched));
-
-          // Self-heal: sync missing resolved phone or auth_id on public.users in background
-          if ((resolvedPhone && dbPhone !== resolvedPhone) || !data.auth_id) {
-            const healPayload: Record<string, any> = { updated_at: new Date().toISOString() };
-            if (resolvedPhone && dbPhone !== resolvedPhone) healPayload.phone = resolvedPhone;
-            if (!data.auth_id) healPayload.auth_id = authId;
-            supabase
-              .from('users')
-              .update(healPayload)
-              .eq('id', data.id || authId)
-              .then(() => {});
+          try {
+            await withAuthTimeout(
+              supabase.from('users').upsert({
+                id: authId,
+                auth_id: authId,
+                name: metaName,
+                email: publicEmail,
+                phone: resolvedPhone,
+                avatar: metaAvatar,
+                updated_at: new Date().toISOString(),
+              }),
+              AUTH_TIMEOUT_MS,
+              'Profile upsert'
+            );
+          } catch {
+            // Non-blocking profile upsert failure
           }
           if (resolvedPhone && metaPhone !== resolvedPhone) {
             supabase.auth
-              .updateUser({ data: { phone: resolvedPhone, full_name: enriched.name } })
+              .updateUser({ data: { phone: resolvedPhone, full_name: metaName } })
               .catch(() => {});
           }
-          return enriched;
-        }
-
-        const newProfile: User = {
-          id: authId,
-          name: metaName,
-          email: publicEmail,
-          phone: resolvedPhone,
-          avatar_url: metaAvatar,
-        };
-        try {
-          await withAuthTimeout(
-            supabase.from('users').upsert({
-              id: authId,
-              auth_id: authId,
-              name: metaName,
-              email: publicEmail,
-              phone: resolvedPhone,
-              avatar: metaAvatar,
-              updated_at: new Date().toISOString(),
-            }),
-            AUTH_TIMEOUT_MS,
-            'Profile upsert'
-          );
-        } catch {
-          // Ignore RLS insert error if any
-        }
-        if (resolvedPhone && metaPhone !== resolvedPhone) {
-          supabase.auth
-            .updateUser({ data: { phone: resolvedPhone, full_name: metaName } })
-            .catch(() => {});
-        }
-        setUser(newProfile);
-        localStorage.setItem('quickora_web_user', JSON.stringify(newProfile));
-        return newProfile;
-      } catch {
-        const fallbackPhone =
-          extractPhoneFromWaEmail(email) || normalizePhone10(metadata?.phone || metadata?.phone_e164);
-        const fallbackEmail =
-          email && !email.toLowerCase().endsWith('@phone.quickora.net') ? email : null;
-        const fallbackUser: User = {
-          id: authId,
-          name: metadata?.full_name || fallbackEmail?.split('@')[0] || 'Customer',
-          email: fallbackEmail,
-          phone: fallbackPhone,
-          avatar_url: metadata?.avatar_url || null,
-        };
-        setUser(fallbackUser);
-        return fallbackUser;
-      } finally {
-        _inFlightProfileSync.delete(authId);
-      }
-    })();
-
-    _inFlightProfileSync.set(authId, syncTask);
-    return syncTask;
-  };
-
-  useEffect(() => {
-    let mounted = true;
-    const loadingGuard = window.setTimeout(() => {
-      if (mounted) setLoading(false);
-    }, 2500);
-
-    // 0b. Check if user tapped the instant WhatsApp reply login link (?wa_sid=...&wa_tok=...) when enabled
-    const searchParams = new URLSearchParams(window.location.search);
-    const waSid = searchParams.get('wa_sid');
-    const waTok = searchParams.get('wa_tok');
-    if (waSid && waTok && import.meta.env.VITE_ENABLE_WHATSAPP_LOGIN === 'true') {
-      // Clean URL parameters immediately so bookmarking/refreshing stays clean
-      const cleanUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState(null, '', cleanUrl || '/');
-      void pollWhatsAppLogin(waSid, waTok).finally(() => {
-        window.clearTimeout(loadingGuard);
-        if (mounted) setLoading(false);
-      });
-    }
-
-    // 1. Initial Session Check — hydrate user immediately from JWT metadata in 0ms,
-    //    then enrich from public.users in the background!
-    withAuthTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, 'Initial session check')
-      .then(({ data: { session } }) => {
-        if (!mounted) return;
-        if (session?.user) {
-          const optimistic = applyImmediateAuthUser(
-            session.user.id,
-            session.user.email,
-            session.user.user_metadata
-          );
-          if (window.name === 'quickora_google_popup') {
-            try {
-              window.close();
-            } catch {}
+          if (mountedRef.current) {
+            setUser(newProfile);
+            localStorage.setItem('quickora_web_user', JSON.stringify(newProfile));
           }
-          if (!normalizePhone10(optimistic.phone)) {
-            setProfileSyncing(true);
-          }
-          void fetchProfile(
-            session.user.id,
-            session.user.email,
-            session.user.user_metadata,
-            isTrustedEmailVerified(session.user)
-          ).finally(() => {
-            if (mounted) setProfileSyncing(false);
-          });
-        } else {
-          setUser(null);
-          localStorage.removeItem('quickora_web_user');
-          localStorage.removeItem('quickora_active_order');
-          AddressService.clearCache();
-          setProfileSyncing(false);
+          return newProfile;
+        } catch (err) {
+          console.warn('[Quickora Auth] Background profile sync fallback:', err);
+          return null;
+        } finally {
+          _inFlightProfileSync.delete(authId);
         }
-        // Clean hash only AFTER getSession() has processed any OAuth access_token
-        if (window.location.hash && window.location.hash.includes('access_token')) {
-          window.history.replaceState(null, '', window.location.pathname);
-        }
-      })
-      .catch(() => {
-        // Recover cleanly if Vite HMR or navigator.locks interrupts getSession
-      })
-      .finally(() => {
-        window.clearTimeout(loadingGuard);
-        if (mounted) setLoading(false);
-      });
+      })();
 
-    // 2. Real-time Auth State Subscription — set optimistic user immediately without blocking!
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-      if (event === 'TOKEN_REFRESHED') {
-        setLoading(false);
-        return;
-      }
+      _inFlightProfileSync.set(authId, syncTask);
+      return syncTask;
+    },
+    []
+  );
+
+  const applySupabaseSession = useCallback(
+    (session: Session | null) => {
+      if (!mountedRef.current) return;
       if (session?.user) {
-        const optimistic = applyImmediateAuthUser(
+        oneTapPromptedRef.current = false;
+        try {
+          window.google?.accounts?.id?.cancel();
+        } catch {
+          // ignore GIS cancel errors
+        }
+        applyImmediateAuthUser(session.user.id, session.user.email, session.user.user_metadata);
+        void fetchProfile(
           session.user.id,
           session.user.email,
-          session.user.user_metadata
+          session.user.user_metadata,
+          isTrustedEmailVerified(session.user)
         );
-        if (window.name === 'quickora_google_popup') {
-          try {
-            window.close();
-          } catch {}
-        }
-        if (!normalizePhone10(optimistic.phone)) {
-          setProfileSyncing(true);
-        }
-        // Defer DB profile enrichment outside the onAuthStateChange lock
-        window.setTimeout(() => {
-          if (!mounted) return;
-          void fetchProfile(
-            session.user.id,
-            session.user.email,
-            session.user.user_metadata,
-            isTrustedEmailVerified(session.user)
-          ).finally(() => {
-            if (mounted) setProfileSyncing(false);
-          });
-        }, 0);
-      } else if (event === 'SIGNED_OUT' || !session) {
+      } else {
         setUser(null);
         localStorage.removeItem('quickora_web_user');
         localStorage.removeItem('quickora_active_order');
         AddressService.clearCache();
-        setProfileSyncing(false);
       }
-      window.clearTimeout(loadingGuard);
-      setLoading(false);
+    },
+    [applyImmediateAuthUser, fetchProfile]
+  );
+
+  const openAuthModal = useCallback(() => {
+    dismissedInitialCardRef.current = false;
+    setAuthError(null);
+    setAuthPhase('idle');
+    setIsAuthModalOpen(true);
+    if (!oneTapInFlight) {
+      oneTapPromptedRef.current = false;
+      void promptGoogleOneTapRef.current?.(true);
+    }
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    dismissedInitialCardRef.current = true;
+    if (authSuccessTimerRef.current !== null) {
+      window.clearTimeout(authSuccessTimerRef.current);
+      authSuccessTimerRef.current = null;
+    }
+    setAuthError(null);
+    setAuthPhase('idle');
+    setIsAuthModalOpen(false);
+  }, []);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+    if (authPhase === 'error') {
+      setAuthPhase('idle');
+    }
+  }, [authPhase]);
+
+  const triggerAuthSuccess = useCallback((onAfterAnimation?: () => void) => {
+    if (authSuccessTimerRef.current !== null) {
+      window.clearTimeout(authSuccessTimerRef.current);
+    }
+    setAuthError(null);
+    setAuthPhase('success');
+    authSuccessTimerRef.current = window.setTimeout(() => {
+      authSuccessTimerRef.current = null;
+      if (!mountedRef.current) return;
+      setAuthPhase('idle');
+      setIsAuthModalOpen(false);
+      dismissedInitialCardRef.current = false;
+      onAfterAnimation?.();
+    }, 520);
+  }, []);
+
+  const reinitializeGoogleClient = useCallback(async (forceReset = false) => {
+    if (!GOOGLE_WEB_CLIENT_ID || !isLikelyValidGoogleClientId(GOOGLE_WEB_CLIENT_ID)) {
+      console.error('[Quickora Auth] Invalid or missing VITE_GOOGLE_WEB_CLIENT_ID.');
+      return null;
+    }
+
+    if (!forceReset && gisInitializedClientId === GOOGLE_WEB_CLIENT_ID && window.google?.accounts?.id) {
+      return window.google.accounts.id;
+    }
+
+    if (!forceReset && gisInitPromise) {
+      return gisInitPromise;
+    }
+
+    const task = (async () => {
+      const loaded = await loadGoogleIdentityScript();
+      const idApi = window.google?.accounts?.id;
+      if (!loaded || !idApi) {
+        return null;
+      }
+
+      if (forceReset || gisInitializedClientId !== GOOGLE_WEB_CLIENT_ID) {
+        const { rawNonce, hashedNonce } = await generateNoncePair();
+        activeRawNonce = rawNonce;
+        idApi.initialize({
+          client_id: GOOGLE_WEB_CLIENT_ID,
+          ...(hashedNonce ? { nonce: hashedNonce } : {}),
+          callback: (response) => {
+            oneTapInFlight = false;
+            if (!response?.credential) {
+              console.error('[Quickora Auth] GIS callback received empty credential response:', response);
+              return;
+            }
+            const consumedNonce = activeRawNonce;
+            void activeCredentialCallback?.(response.credential, consumedNonce);
+          },
+          context: 'signin',
+          ux_mode: 'popup',
+          auto_select: false,
+          cancel_on_tap_outside: false,
+          itp_support: true,
+          use_fedcm_for_prompt: true,
+        });
+        gisInitializedClientId = GOOGLE_WEB_CLIENT_ID;
+      }
+
+      return idApi;
+    })();
+
+    gisInitPromise = task;
+    try {
+      return await task;
+    } finally {
+      if (gisInitPromise === task) {
+        gisInitPromise = null;
+      }
+    }
+  }, []);
+
+  const promptGoogleOneTap = useCallback(
+    async (force = false): Promise<boolean> => {
+      if (user) {
+        oneTapInFlight = false;
+        try {
+          window.google?.accounts?.id?.cancel();
+        } catch {
+          // ignore
+        }
+        return false;
+      }
+      if (!GOOGLE_WEB_CLIENT_ID || !isLikelyValidGoogleClientId(GOOGLE_WEB_CLIENT_ID)) {
+        return false;
+      }
+      if (oneTapInFlight) {
+        return false;
+      }
+      if (!force && oneTapPromptedRef.current) {
+        return false;
+      }
+      const now = Date.now();
+      if (!force && now - lastOneTapPromptAtMs <= 4000) {
+        return false;
+      }
+
+      oneTapInFlight = true;
+      lastOneTapPromptAtMs = now;
+      oneTapPromptedRef.current = true;
+
+      try {
+        const idApi = await reinitializeGoogleClient(false);
+        if (!idApi) {
+          oneTapInFlight = false;
+          return false;
+        }
+        // Call prompt() with zero args (FedCM-compliant, avoids legacy moment deprecation warning)
+        idApi.prompt();
+        // Release in-flight guard after short window if user dismisses FedCM sheet
+        window.setTimeout(() => {
+          oneTapInFlight = false;
+        }, 4000);
+        return true;
+      } catch (err) {
+        oneTapInFlight = false;
+        console.warn('[Quickora Auth] Google One Tap prompt notice:', err);
+        return false;
+      }
+    },
+    [user, reinitializeGoogleClient]
+  );
+
+  const mountGoogleButton = useCallback(
+    async (container: HTMLElement, options: GoogleMountOptions = {}): Promise<boolean> => {
+      lastGoogleContainerRef.current = { el: container, options };
+
+      if (!GOOGLE_WEB_CLIENT_ID || !isLikelyValidGoogleClientId(GOOGLE_WEB_CLIENT_ID)) {
+        const msg = 'Google Sign-In is misconfigured (missing or invalid VITE_GOOGLE_WEB_CLIENT_ID).';
+        console.error('[Quickora Auth]', msg);
+        options.onUnavailable?.('Google sign-in unavailable. Check client configuration or use Email Code.');
+        return false;
+      }
+
+      const idApi = await reinitializeGoogleClient(false);
+      if (!idApi) {
+        options.onUnavailable?.('Could not load Google Sign-In. Check your connection and retry.');
+        return false;
+      }
+
+      try {
+        container.replaceChildren();
+        const rawWidth =
+          options.width ||
+          Math.floor(container.clientWidth) ||
+          Math.floor(container.getBoundingClientRect().width) ||
+          Math.floor(container.parentElement?.clientWidth || 320);
+        // Leave 20px horizontal breathing room for Google's iframe wrapper on 360px Android viewports
+        const targetWidth = Math.min(340, Math.max(220, rawWidth - 20));
+
+        idApi.renderButton(container, {
+          type: 'standard',
+          theme: options.theme || 'filled_blue',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'pill',
+          logo_alignment: 'left',
+          width: targetWidth,
+        });
+
+        window.setTimeout(() => {
+          if (!container.isConnected) return;
+          const iframe = container.querySelector('iframe');
+          if (!iframe || iframe.getBoundingClientRect().height < 12) {
+            console.error(
+              '[Quickora Auth] Google Sign-In button iframe failed to render (origin or client ID may be unauthorized).'
+            );
+            options.onUnavailable?.('Google Sign-In could not load on this origin. Tap retry or use Email Code.');
+          }
+        }, 2500);
+
+        if (options.promptOneTap === true) {
+          void promptGoogleOneTap(false);
+        }
+
+        return true;
+      } catch (err) {
+        console.error('[Quickora Auth] Error rendering Google Sign-In button:', err);
+        options.onUnavailable?.('Unable to display Google Sign-In right now.');
+        return false;
+      }
+    },
+    [promptGoogleOneTap, reinitializeGoogleClient]
+  );
+
+  const retryGoogleSetup = useCallback(
+    async (container?: HTMLElement | null, options?: GoogleMountOptions): Promise<boolean> => {
+      setAuthError(null);
+      setAuthPhase('idle');
+      oneTapPromptedRef.current = false;
+      const targetEl = container || lastGoogleContainerRef.current?.el;
+      const targetOpts = options || lastGoogleContainerRef.current?.options || {};
+      resetGoogleIdentityState();
+      await reinitializeGoogleClient(true);
+      if (targetEl && targetEl.isConnected) {
+        return mountGoogleButton(targetEl, { ...targetOpts, promptOneTap: true });
+      }
+      return promptGoogleOneTap(true);
+    },
+    [mountGoogleButton, promptGoogleOneTap, reinitializeGoogleClient]
+  );
+
+  // Pure Google Identity Services JS SDK trigger (NO Supabase OAuth redirect URL)
+  const signInWithGoogle = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
+    setAuthError(null);
+    const prompted = await promptGoogleOneTap(true);
+    if (!prompted) {
+      return {
+        success: false,
+        error: 'Google 1-Tap is not available right now. Use the Google button or Email Code below.',
+      };
+    }
+    return { success: true };
+  }, [promptGoogleOneTap]);
+
+  const signInWithGoogleIdToken = useCallback(
+    async (idToken: string, nonce?: string): Promise<{ success: boolean; error?: string }> => {
+      if (!idToken) {
+        const msg = 'Missing Google ID token.';
+        console.error('[Quickora Auth]', msg);
+        setAuthPhase('error');
+        setAuthError('Google sign-in failed. Tap to try again.');
+        return { success: false, error: msg };
+      }
+
+      setAuthPhase('signing_in');
+      setAuthError(null);
+
+      try {
+        const payload = decodeJwtPayload(idToken);
+        const tokenHasNonce = Boolean(payload?.nonce);
+        const effectiveNonce = tokenHasNonce ? nonce || activeRawNonce : undefined;
+
+        const { data, error } = await withAuthTimeout(
+          supabase.auth.signInWithIdToken({
+            provider: 'google',
+            token: idToken,
+            ...(effectiveNonce ? { nonce: effectiveNonce } : {}),
+          }),
+          AUTH_TIMEOUT_MS,
+          'Google ID token sign-in'
+        );
+
+        if (error || !data?.user || !data?.session) {
+          console.error('[Quickora Auth] Supabase signInWithIdToken error:', error);
+          const friendly = sanitizeGoogleErrorMessage(error);
+          setAuthPhase('error');
+          setAuthError(friendly);
+          // Re-initialize a fresh nonce pair so immediate 1-tap retry succeeds cleanly
+          void reinitializeGoogleClient(true).then(() => {
+            const last = lastGoogleContainerRef.current;
+            if (last?.el && last.el.isConnected) {
+              void mountGoogleButton(last.el, { ...last.options, promptOneTap: false });
+            }
+          });
+          if (!isAuthModalOpen) {
+            setIsAuthModalOpen(true);
+          }
+          return { success: false, error: friendly };
+        }
+
+        // Immediately hydrate session state (onAuthStateChange also fires as source of truth)
+        applySupabaseSession(data.session);
+        setIsAuthModalOpen(true);
+        triggerAuthSuccess();
+        return { success: true };
+      } catch (err) {
+        console.error('[Quickora Auth] Google signInWithIdToken exception:', err);
+        const friendly = sanitizeGoogleErrorMessage(err);
+        setAuthPhase('error');
+        setAuthError(friendly);
+        void reinitializeGoogleClient(true).then(() => {
+          const last = lastGoogleContainerRef.current;
+          if (last?.el && last.el.isConnected) {
+            void mountGoogleButton(last.el, { ...last.options, promptOneTap: false });
+          }
+        });
+        if (!isAuthModalOpen) {
+          setIsAuthModalOpen(true);
+        }
+        return { success: false, error: friendly };
+      }
+    },
+    [applySupabaseSession, isAuthModalOpen, mountGoogleButton, reinitializeGoogleClient, triggerAuthSuccess]
+  );
+
+  // Keep latest One-Tap ref wired for explicit "Sign in" button clicks
+  useEffect(() => {
+    promptGoogleOneTapRef.current = promptGoogleOneTap;
+  }, [promptGoogleOneTap]);
+
+  // Auto-trigger Google One-Tap JS SDK immediately on unauthenticated visit (never once signed in)
+  useEffect(() => {
+    if (!authChecked) return;
+    if (user) {
+      oneTapPromptedRef.current = false;
+      try {
+        window.google?.accounts?.id?.cancel();
+      } catch {
+        // ignore cancel error
+      }
+      return;
+    }
+    void promptGoogleOneTap(false);
+  }, [authChecked, user, promptGoogleOneTap]);
+
+  // Keep latest GIS credential callback wired cleanly
+  useEffect(() => {
+    activeCredentialCallback = async (credential, nonce) => {
+      await signInWithGoogleIdToken(credential, nonce);
+    };
+  }, [signInWithGoogleIdToken]);
+
+  // Single source of truth: check Supabase session first, then subscribe to onAuthStateChange
+  useEffect(() => {
+    mountedRef.current = true;
+    const safetyTimer = window.setTimeout(() => {
+      if (mountedRef.current) setAuthChecked(true);
+    }, 3000);
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session }, error }) => {
+        if (!mountedRef.current) return;
+        if (error) {
+          console.error('[Quickora Auth] Initial getSession error:', error);
+        }
+        applySupabaseSession(session);
+        if (!session?.user && !dismissedInitialCardRef.current) {
+          setIsAuthModalOpen(true);
+        } else if (session?.user) {
+          let pendingOAuth = false;
+          try {
+            pendingOAuth = sessionStorage.getItem('quickora_oauth_pending') === '1';
+            if (pendingOAuth) sessionStorage.removeItem('quickora_oauth_pending');
+          } catch {}
+          if (pendingOAuth) {
+            setIsAuthModalOpen(true);
+            triggerAuthSuccess();
+          } else {
+            setIsAuthModalOpen(false);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('[Quickora Auth] Initial session check exception:', err);
+      })
+      .finally(() => {
+        window.clearTimeout(safetyTimer);
+        if (mountedRef.current) setAuthChecked(true);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mountedRef.current) return;
+
+      if (event === 'SIGNED_OUT') {
+        applySupabaseSession(null);
+        dismissedInitialCardRef.current = false;
+        setAuthPhase('idle');
+        setAuthError(null);
+        setIsAuthModalOpen(true);
+        setAuthChecked(true);
+        return;
+      }
+
+      if (session?.user) {
+        applySupabaseSession(session);
+        setAuthChecked(true);
+        if (event === 'SIGNED_IN') {
+          let pendingOAuth = false;
+          try {
+            pendingOAuth = sessionStorage.getItem('quickora_oauth_pending') === '1';
+            if (pendingOAuth) sessionStorage.removeItem('quickora_oauth_pending');
+          } catch {}
+          if (pendingOAuth) {
+            setIsAuthModalOpen(true);
+            triggerAuthSuccess();
+          }
+        }
+      } else if (event === 'INITIAL_SESSION') {
+        applySupabaseSession(null);
+        setAuthChecked(true);
+      }
     });
 
     return () => {
-      mounted = false;
-      window.clearTimeout(loadingGuard);
+      mountedRef.current = false;
+      window.clearTimeout(safetyTimer);
+      if (authSuccessTimerRef.current !== null) {
+        window.clearTimeout(authSuccessTimerRef.current);
+      }
       subscription.unsubscribe();
     };
-  }, []);
+  }, [applySupabaseSession]);
 
   const sendEmailOtp = async (email: string): Promise<SendOtpResult> => {
     const cleanEmail = email.trim().toLowerCase();
     try {
-      // 1. Try dedicated 4-digit Primary-Inbox Email OTP Edge Function when enabled
       if (import.meta.env.VITE_ENABLE_4DIGIT_EMAIL_OTP === 'true') {
         try {
           const { data, error } = await supabase.functions.invoke('email-otp-send', {
@@ -519,11 +1010,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return { success: false, error: data.error };
           }
         } catch {
-          // Fall back gracefully to Supabase Auth OTP below
+          // Fallback to built-in Supabase Auth Email OTP
         }
       }
 
-      // 2. Fallback: Supabase Auth built-in Email OTP (supports both Google & Email OTP on the same account)
       const { error } = await withAuthTimeout(
         supabase.auth.signInWithOtp({
           email: cleanEmail,
@@ -536,30 +1026,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
 
       if (error) {
-        console.warn('[AuthContext] signInWithOtp error:', error.status, error.message);
+        console.error('[Quickora Auth] signInWithOtp error:', error);
         const msg = (error.message || '').toLowerCase();
         if (error.status === 429 || msg.includes('rate limit') || msg.includes('seconds')) {
           return {
             success: false,
-            error: 'Email rate limit reached. Wait 60s (or configure verified Custom SMTP in Supabase Auth).',
+            error: 'Email rate limit reached. Wait 60s and try again.',
           };
         }
         if (error.status === 500 || msg.includes('sending') || msg.includes('smtp') || msg.includes('unexpected')) {
           return {
             success: false,
-            error: 'Email SMTP server could not deliver the code. Check Brevo/Resend SMTP settings in Supabase Dashboard.',
+            error: 'Email delivery failed. Please try again or use Google sign-in.',
           };
         }
         return {
           success: false,
-          error: error.message || 'Unable to send verification code right now. Please try again shortly.',
+          error: error.message || 'Unable to send verification code right now.',
         };
       }
 
       const configuredLen = Number(import.meta.env.VITE_SUPABASE_OTP_LENGTH || 6);
       const validLen = configuredLen >= 6 && configuredLen <= 8 ? configuredLen : 6;
       return { success: true, otpLength: validLen, mode: 'supabase_otp' };
-    } catch {
+    } catch (err) {
+      console.error('[Quickora Auth] sendEmailOtp exception:', err);
       return { success: false, error: 'Network error sending verification code.' };
     }
   };
@@ -590,17 +1081,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (verifyErr || !sessionData.user) {
           return { success: false, error: verifyErr?.message || 'Sign-in verification failed. Please resend code.' };
         }
-        applyImmediateAuthUser(
-          sessionData.user.id,
-          sessionData.user.email,
-          sessionData.user.user_metadata
-        );
-        void fetchProfile(
-          sessionData.user.id,
-          sessionData.user.email,
-          sessionData.user.user_metadata,
-          isTrustedEmailVerified(sessionData.user)
-        );
+        applySupabaseSession(sessionData.session);
         return { success: true };
       }
 
@@ -615,25 +1096,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
 
       if (error || !data.user) {
+        console.error('[Quickora Auth] verifyOtp error:', error);
         return {
           success: false,
           error: error?.message || 'Invalid or expired code. Please check Spam/Primary or resend.',
         };
       }
 
-      applyImmediateAuthUser(
-        data.user.id,
-        data.user.email,
-        data.user.user_metadata
-      );
-      void fetchProfile(
-        data.user.id,
-        data.user.email,
-        data.user.user_metadata,
-        isTrustedEmailVerified(data.user)
-      );
+      applySupabaseSession(data.session);
       return { success: true };
-    } catch {
+    } catch (err) {
+      console.error('[Quickora Auth] verifyEmailOtp exception:', err);
       return { success: false, error: 'Verification error. Please try again.' };
     }
   };
@@ -648,23 +1121,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           success: false,
           configured: false,
-          error:
-            'WhatsApp 1-Tap Login backend is not deployed yet. Deploy the WhatsApp Edge Functions & Meta Cloud API secrets to activate.',
+          error: 'WhatsApp 1-Tap Login is unavailable right now. Use Google or Email below.',
         };
       }
-      if (!data?.configured) {
+      if (!data?.configured || !data?.sessionId || !data?.pollToken || !data?.whatsappUrl) {
         return {
           success: false,
-          configured: false,
-          error:
-            data?.error ||
-            'WhatsApp Business API secrets are not configured yet. Please sign in with Google or Email below.',
-        };
-      }
-      if (!data?.sessionId || !data?.pollToken || !data?.whatsappUrl) {
-        return {
-          success: false,
-          configured: true,
+          configured: Boolean(data?.configured),
           error: data?.error || 'Could not start WhatsApp login right now.',
         };
       }
@@ -711,24 +1174,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             error: verifyErr?.message || 'WhatsApp verification succeeded, but sign-in failed. Please retry.',
           };
         }
-        const mergedMeta = {
-          ...sessionData.user.user_metadata,
-          phone: data.phone || sessionData.user.user_metadata?.phone,
-          full_name: data.name || sessionData.user.user_metadata?.full_name,
-        };
-        // Set authenticated user with verified 10-digit WhatsApp phone IMMEDIATELY (0ms UI transition!)
-        applyImmediateAuthUser(
-          sessionData.user.id,
-          sessionData.user.email,
-          mergedMeta
-        );
-        // Enrich full DB profile in background without blocking the login modal transition
-        void fetchProfile(
-          sessionData.user.id,
-          sessionData.user.email,
-          mergedMeta,
-          true
-        );
+        applySupabaseSession(sessionData.session);
         return {
           status: 'verified',
           phone: data.phone,
@@ -757,139 +1203,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
 
       if (error || !data.user) {
-        return { success: false, error: 'Invalid email or password.' };
+        console.error('[Quickora Auth] Password sign-in error:', error);
+        const rawMsg = String(error?.message || '').toLowerCase();
+        const isNetwork =
+          rawMsg.includes('failed to fetch') ||
+          rawMsg.includes('network') ||
+          rawMsg.includes('load failed') ||
+          (error as any)?.name === 'AuthRetryableFetchError';
+        return {
+          success: false,
+          error: isNetwork
+            ? 'Unable to reach sign-in server. Check your connection and retry.'
+            : 'Invalid email or password.',
+        };
       }
 
-      applyImmediateAuthUser(
-        data.user.id,
-        data.user.email,
-        data.user.user_metadata
-      );
-      void fetchProfile(
-        data.user.id,
-        data.user.email,
-        data.user.user_metadata,
-        isTrustedEmailVerified(data.user)
-      );
+      applySupabaseSession(data.session);
       return { success: true };
-    } catch {
+    } catch (err) {
+      console.error('[Quickora Auth] Password sign-in exception:', err);
       return { success: false, error: 'Sign-in error. Please try again.' };
-    }
-  };
-
-  const signInWithGoogle = async () => {
-    try {
-      const redirectUrl = `${window.location.origin}/?popup=1`;
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: redirectUrl,
-          skipBrowserRedirect: true,
-          queryParams: {
-            access_type: 'offline',
-            prompt: 'select_account',
-          },
-        },
-      });
-      if (error || !data?.url) throw error || new Error('Could not start Google Sign-In');
-
-      // Open centered in-page popup so main page NEVER redirects and uses Supabase's pre-registered Google origin!
-      const width = 500;
-      const height = 640;
-      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-      const popup = window.open(
-        data.url,
-        'quickora_google_popup',
-        `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`
-      );
-
-      if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-        // Fallback if browser blocked popup
-        window.location.assign(data.url);
-        return;
-      }
-
-      // Listen for storage / session completion from the popup and close it cleanly
-      const checkTimer = window.setInterval(async () => {
-        if (popup.closed) {
-          window.clearInterval(checkTimer);
-          const { data: { session } } = await supabase.auth.getSession();
-          if (session?.user) {
-            applyImmediateAuthUser(
-              session.user.id,
-              session.user.email,
-              session.user.user_metadata
-            );
-            void fetchProfile(
-              session.user.id,
-              session.user.email,
-              session.user.user_metadata,
-              true
-            );
-          }
-          return;
-        }
-        try {
-          // Once popup lands back on our origin, read its session and close popup immediately
-          if (popup.location && popup.location.origin === window.location.origin) {
-            const href = popup.location.href;
-            if (href.includes('access_token=') || href.includes('code=') || href.includes('popup=1')) {
-              const { data: { session } } = await supabase.auth.getSession();
-              if (session?.user) {
-                window.clearInterval(checkTimer);
-                popup.close();
-                applyImmediateAuthUser(
-                  session.user.id,
-                  session.user.email,
-                  session.user.user_metadata
-                );
-                void fetchProfile(
-                  session.user.id,
-                  session.user.email,
-                  session.user.user_metadata,
-                  true
-                );
-              }
-            }
-          }
-        } catch {
-          // Cross-origin while user is choosing account on accounts.google.com — expected
-        }
-      }, 300);
-    } catch (err: any) {
-      if (import.meta.env.DEV) console.error('[Google OAuth Error]', err);
-    }
-  };
-
-  const signInWithGoogleIdToken = async (
-    idToken: string,
-    nonce?: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    setIsSigningIn(true);
-    setProfileSyncing(true);
-    try {
-      const { data, error } = await withAuthTimeout(
-        supabase.auth.signInWithIdToken({
-          provider: 'google',
-          token: idToken,
-          ...(nonce ? { nonce } : {}),
-        }),
-        AUTH_TIMEOUT_MS,
-        'Google ID token sign-in'
-      );
-
-      if (error || !data?.user) {
-        return { success: false, error: 'Google sign-in could not be completed. Please try again.' };
-      }
-
-      await fetchProfile(data.user.id, data.user.email, data.user.user_metadata, true);
-      return { success: true };
-    } catch {
-      return { success: false, error: 'Google sign-in failed. Please check your connection.' };
-    } finally {
-      setProfileSyncing(false);
-      setIsSigningIn(false);
     }
   };
 
@@ -899,9 +1232,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<boolean> => {
     if (!user) return false;
     try {
-      const updates = typeof updatesOrName === 'string'
-        ? { name: updatesOrName, phone: phoneFallback }
-        : updatesOrName;
+      const updates =
+        typeof updatesOrName === 'string'
+          ? { name: updatesOrName, phone: phoneFallback }
+          : updatesOrName;
 
       const payload: any = {
         updated_at: new Date().toISOString(),
@@ -916,8 +1250,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         payload.avatar = updates.avatar;
       }
 
-      // 1. Always persist name & phone in Supabase Auth user_metadata so it survives reloads
-      //    even if public.users has a legacy unique constraint on phone
       const authMetaUpdate: Record<string, any> = {};
       if (payload.name !== undefined) authMetaUpdate.full_name = payload.name;
       if (payload.phone !== undefined) authMetaUpdate.phone = payload.phone;
@@ -925,8 +1257,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await supabase.auth.updateUser({ data: authMetaUpdate }).catch(() => {});
       }
 
-      // 2. Persist in public.users table (try full payload first; if phone unique constraint 23505
-      //    is hit due to an older test row, still save name/email/avatar cleanly)
       const { error } = await supabase
         .from('users')
         .update(payload)
@@ -951,7 +1281,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshProfile = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
     if (session?.user) {
       await fetchProfile(
         session.user.id,
@@ -966,18 +1298,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     const currentUserId = user?.id;
-    // Clear local session & UI state immediately in 0ms so logout is instantaneous!
     setUser(null);
-    setProfileSyncing(false);
-    setIsSigningIn(false);
+    setAuthError(null);
+    setAuthPhase('idle');
+    dismissedInitialCardRef.current = false;
+    oneTapPromptedRef.current = false;
     localStorage.removeItem('quickora_web_user');
     localStorage.removeItem('quickora_active_order');
     AddressService.clearCache(currentUserId);
-    resetGoogleIdentitySession();
+    resetGoogleIdentityState();
+    setIsAuthModalOpen(true);
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } catch {
-      // ignore
+      // ignore local signout error
     }
     void supabase.auth.signOut().catch(() => {});
   };
@@ -986,9 +1320,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         user,
-        loading,
-        isSigningIn,
-        profileSyncing,
+        authChecked,
+        loading: !authChecked,
+        isSigningIn: authPhase === 'signing_in',
+        authPhase,
+        authError,
+        isAuthModalOpen,
+        openAuthModal,
+        closeAuthModal,
+        clearAuthError,
+        triggerAuthSuccess,
+        mountGoogleButton,
+        promptGoogleOneTap,
+        retryGoogleSetup,
         sendEmailOtp,
         verifyEmailOtp,
         startWhatsAppLogin,
